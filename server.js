@@ -660,6 +660,9 @@ app.get("/manage", verifyAuth, async (req, res) => {
   } catch (err) { res.redirect("/"); }
 });
 
+// Health check endpoint (Railway uses this)
+app.get("/health", (req, res) => { res.status(200).send("OK"); });
+
 app.get("/", verifyAuth, (req, res) => { res.sendFile(path.join(__dirname, "public", "app.html")); });
 
 // ── Page templates ──────────────────────────────────────────
@@ -728,7 +731,7 @@ function registerPage(error, email) {
 console.log("\nLoading data files...");
 loadDataFiles();
 
-app.listen(PORT, () => {
+app.listen(PORT, "0.0.0.0", () => {
   console.log(`\nData Explorer running at ${APP_URL}`);
   console.log(`${Object.keys(datasets).length} data files loaded`);
   console.log(`${Object.keys(loadUsers()).length} registered users\n`);
