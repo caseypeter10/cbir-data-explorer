@@ -96,6 +96,22 @@ function filterRows(rows) {
   });
 }
 
+// Sheet visibility overrides
+const SHEET_OVERRIDES = {
+  "PLB02": ["Combined"],
+  "PLB22": ["Combined"],
+  "ENV20": ["Data"],
+};
+
+function getVisibleSheets(filename, allSheetNames) {
+  for (const [key, allowed] of Object.entries(SHEET_OVERRIDES)) {
+    if (filename.toUpperCase().includes(key.toUpperCase())) {
+      return allSheetNames.filter((s) => allowed.includes(s));
+    }
+  }
+  return allSheetNames;
+}
+
 function loadDataFiles() {
   const dataDir = path.join(__dirname, "data");
   if (!fs.existsSync(dataDir)) { fs.mkdirSync(dataDir); return; }
@@ -111,7 +127,13 @@ function loadDataFiles() {
       const wb = XLSX.readFile(filepath, { cellDates: true });
       const sheets = {};
 
+      const visibleSheets = getVisibleSheets(filename, wb.SheetNames);
+
       wb.SheetNames.forEach((sheetName) => {
+        if (!visibleSheets.includes(sheetName)) {
+          console.log(`    Sheet "${sheetName}": skipped (hidden)`);
+          return;
+        }
         const rawRows = XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { defval: "", raw: false, dateNF: "yyyy-mm-dd" });
         let rows = rawRows.map((r) => {
           const c = {};
@@ -125,7 +147,7 @@ function loadDataFiles() {
         sheets[sheetName] = { rows, columns, dateCol, climateCol };
         console.log(`    Sheet "${sheetName}": ${rows.length} rows, date col: ${dateCol || "(none)"}, climate col: ${climateCol || "(none)"}`);      });
 
-      datasets[filename] = { sheets, sheetNames: wb.SheetNames };
+      datasets[filename] = { sheets, sheetNames: visibleSheets };
       const totalRows = Object.values(sheets).reduce((sum, s) => sum + s.rows.length, 0);
       console.log(`  ${filename}: ${wb.SheetNames.length} sheet(s), ${totalRows} total rows`);
     } catch (err) {
@@ -193,22 +215,6 @@ async function checkActiveSubscription(email) {
   if (subs.data.length > 0) return { active: true, customerId: customer.id };
   const trial = await stripe.subscriptions.list({ customer: customer.id, status: "trialing", limit: 1 });
   return { active: trial.data.length > 0, customerId: customer.id };
-}
-
-// Sheet visibility overrides: if filename contains the key, only show these sheets
-const SHEET_OVERRIDES = {
-  "PLB02": ["Combined"],
-  "PLB22": ["Combined"],
-  "ENV20": ["Data"],
-};
-
-function getVisibleSheets(filename, allSheetNames) {
-  for (const [key, allowed] of Object.entries(SHEET_OVERRIDES)) {
-    if (filename.toUpperCase().includes(key.toUpperCase())) {
-      return allSheetNames.filter((s) => allowed.includes(s));
-    }
-  }
-  return allSheetNames;
 }
 
 // ── API: File list ──────────────────────────────────────────
