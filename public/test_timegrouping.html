@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html><head><meta charset="UTF-8"/>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+body{font-family:sans-serif;padding:20px}
+.chart-box{height:400px;position:relative;border:1px solid #ccc;border-radius:8px;padding:16px;margin-top:16px}
+select,button{padding:6px 12px;margin-right:8px;font-size:14px}
+</style>
+</head>
+<body>
+<div>
+  <label>Time Group:
+    <select id="ch-time">
+      <option value="none">No time grouping</option>
+      <option value="yearquarter">Year + Quarter</option>
+      <option value="yearmonth">Year + Month</option>
+    </select>
+  </label>
+  <div id="xcol-wrap" style="display:inline">
+    <label>X Column: <select id="ch-xcol"></select></label>
+  </div>
+</div>
+<div class="chart-box">
+  <canvas id="main-chart"></canvas>
+</div>
+
+<script>
+let chartI=null, meta=null, currentFile="", currentSheet="";
+const COLORS=["#6366f1","#f43f5e","#10b981","#f59e0b","#3b82f6","#8b5cf6"];
+const $=id=>document.getElementById(id);
+
+async function api(url,opts){
+  try{const r=await fetch(url,opts);if(r.status===401){window.location="/login";return null;}if(!r.ok){console.error("API",r.status,await r.text());return null;}return r.json();}
+  catch(e){console.error(e);return null;}
+}
+
+async function loadFiles(){
+  const files=await api("/api/files");
+  if(!files)return;
+  const names=Object.keys(files);
+  if(!names.length)return;
+  currentFile=names[0];
+  currentSheet=(files[names[0]]||[])[0]||"";
+  meta=await api("/api/meta/"+encodeURIComponent(currentFile)+"?sheet="+encodeURIComponent(currentSheet));
+  if(!meta)return;
+  $("ch-xcol").innerHTML=meta.columns.map(c=>`<option>${c}</option>`).join("");
+  runQuery();
+}
+
+async function runQuery(){
+  if(!currentFile||!meta)return;
+  const timeGroup=$("ch-time").value;
+  const xcol=$("ch-xcol").value;
+  $("xcol-wrap").style.display=(timeGroup!=="none"&&meta.hasDateCol)?"none":"inline";
+  const body={filename:currentFile,sheet:currentSheet,filters:{},groupBy:timeGroup==="none"?xcol:null,splitBy:"__none__",timeGroup};
+  console.log("Sending body:",JSON.stringify(body));
+  const result=await api("/api/query",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+  if(!result){console.error("No result");return;}
+  console.log("Got result: totalFiltered="+result.totalFiltered+" data.length="+result.data.length+" series="+JSON.stringify(result.series));
+  renderChart(result);
+}
+
+function renderChart({data,series}){
+  const canvas=$("main-chart");
+  console.log("Before chart - canvas offsetWidth:",canvas.offsetWidth,"offsetHeight:",canvas.offsetHeight,"parent h:",canvas.parentElement.offsetHeight);
+  const labels=data.map(d=>d.name);
+  const datasets=series.map((s,i)=>({label:s,data:data.map(d=>d[s]||0),backgroundColor:COLORS[i%COLORS.length]+"CC",borderColor:COLORS[i%COLORS.length],borderWidth:2}));
+  if(chartI)chartI.destroy();
+  chartI=new Chart(canvas.getContext("2d"),{
+    type:"bar",
+    data:{labels,datasets},
+    options:{responsive:true,maintainAspectRatio:false,scales:{x:{ticks:{maxRotation:45}},y:{beginAtZero:true}}}
+  });
+  console.log("Chart created - canvas w:",canvas.width,"h:",canvas.height);
+}
+
+$("ch-time").onchange=runQuery;
+$("ch-xcol").onchange=runQuery;
+window.addEventListener("DOMContentLoaded",loadFiles);
+</script>
+</body></html>

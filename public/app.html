@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>CBIR Data Explorer</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js"></script>
+<style>
+  :root{--bg:#fff;--bg-alt:#f8f9fb;--border:#e2e5ea;--text:#1a1a2e;--text-sec:#6b7280;--accent:#6366f1;--accent-light:rgba(99,102,241,.12);--danger:#f43f5e;--success:#10b981}
+  @media(prefers-color-scheme:dark){:root{--bg:#0f1117;--bg-alt:#1a1d27;--border:#2a2d3a;--text:#e5e7eb;--text-sec:#9ca3af}}
+  *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text);line-height:1.5}
+  button{cursor:pointer;font-family:inherit}select{font-family:inherit;color:var(--text);background:var(--bg)}option{background:var(--bg);color:var(--text)}
+  .container{max-width:1200px;margin:0 auto;padding:16px}
+  .header{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;flex-wrap:wrap;gap:8px}
+  .logo{width:36px;height:36px;border-radius:10px;background:linear-gradient(135deg,#6366f1,#8b5cf6);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:16px}
+  .header-left{display:flex;align-items:center;gap:12px}.header-title{font-size:16px;font-weight:700}.header-sub{font-size:12px;color:var(--text-sec)}
+  .sel{padding:6px 10px;border-radius:8px;border:1px solid var(--border);font-size:13px}
+  .btn{padding:8px 16px;border-radius:8px;border:none;font-size:13px;font-weight:500;transition:all .15s}
+  .btn-active{background:var(--accent);color:#fff}.btn-inactive{background:var(--bg-alt);color:var(--text)}
+  .btn-outline{background:var(--bg-alt);color:var(--text);border:1px solid var(--border);display:inline-flex;align-items:center;gap:4px;text-decoration:none;font-size:13px}
+  .btn-apply{background:var(--accent);color:#fff;padding:10px 28px;font-size:14px;font-weight:600;border:none;border-radius:8px;margin-top:12px}
+  .btn-apply:hover{opacity:.9}
+  .btn-apply.pending{animation:pulse 1s infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.7}}
+  .chip{padding:5px 12px;border-radius:20px;font-size:12px;display:inline-flex;align-items:center;gap:4px;transition:all .15s;border:1px solid var(--border);background:var(--bg-alt);color:var(--text);cursor:pointer}
+  .chip.active{border:2px solid var(--accent);background:var(--accent-light);color:var(--accent);font-weight:600}
+  .panel{margin-bottom:16px;border:1px solid var(--border);border-radius:12px;overflow:hidden}
+  .panel.pending-changes{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+  .panel-header{width:100%;padding:10px 16px;background:var(--bg-alt);border:none;display:flex;align-items:center;justify-content:space-between;font-size:13px;font-weight:600;color:var(--text);cursor:pointer}
+  .panel-body{padding:16px}
+  .section-label{font-size:11px;font-weight:600;color:var(--text-sec);text-transform:uppercase;display:block;margin-bottom:6px}
+  .chip-row{display:flex;gap:6px;flex-wrap:wrap}
+  .link-btn{font-size:11px;background:none;border:none;cursor:pointer;font-weight:500}.link-accent{color:var(--accent)}.link-danger{color:var(--danger)}
+  .chart-controls{display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap;align-items:flex-end}
+  .chart-box{background:var(--bg-alt);border-radius:12px;padding:16px;border:1px solid var(--border)}
+  .file-selector{margin-bottom:16px;border:1px solid var(--border);border-radius:12px;overflow:hidden}
+  .file-list{display:flex;gap:8px;flex-wrap:wrap}
+  .file-btn{padding:8px 18px;border-radius:8px;font-size:13px;border:1px solid var(--border);background:var(--bg);color:var(--text);cursor:pointer}
+  .file-btn.active{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:600}
+  .file-btn:hover:not(.active){border-color:var(--accent)}
+  .badge{display:inline-block;border-radius:10px;padding:1px 8px;font-size:11px;color:#fff}.badge-accent{background:var(--accent)}.badge-warn{background:#f59e0b}
+  .loading-msg{padding:40px;text-align:center;color:var(--text-sec);font-size:14px}
+  .hidden{display:none}
+  .spinner-sm{display:inline-block;width:14px;height:14px;border:2px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin .6s linear infinite;vertical-align:middle;margin-right:6px}
+  @keyframes spin{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+<div class="container">
+  <!-- Header -->
+  <div class="header">
+    <div class="header-left"><div class="logo">DE</div><div><div class="header-title">CBIR Data Explorer</div><div class="header-sub" id="row-info">Loading...</div></div></div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <a href="/manage" class="btn btn-outline">Manage Subscription</a>
+      <a href="/logout" class="btn btn-outline" style="color:var(--danger)">Log Out</a>
+    </div>
+  </div>
+
+  <!-- File selector -->
+  <div class="file-selector"><div class="panel-body"><div class="section-label">📂 Data Files</div><div class="file-list" id="file-list"><span style="color:var(--text-sec);font-size:13px">Loading files...</span></div></div></div>
+
+  <!-- Sheet selector -->
+  <div id="sheet-panel" class="file-selector hidden"><div class="panel-body"><div class="section-label">📑 Sheets</div><div class="file-list" id="sheet-list"></div></div></div>
+
+  <!-- Time filter -->
+  <div id="time-panel" class="panel hidden">
+    <button class="panel-header" id="time-toggle"><span>📅 Time Filter <span id="time-badge" class="badge badge-accent hidden"></span><span id="time-pending" class="badge badge-warn hidden">unsaved</span></span><span id="time-arrow">▾</span></button>
+    <div class="panel-body" id="time-body">
+      <div style="margin-bottom:12px"><div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px"><span class="section-label" style="margin-bottom:0">Years</span><div style="display:flex;gap:6px"><button class="link-btn link-accent" id="toggle-all-years">Select all</button><button class="link-btn link-danger hidden" id="clear-all-time">Clear all</button></div></div><div class="chip-row" id="year-chips"></div></div>
+      <div style="margin-bottom:12px"><span class="section-label">Quarters</span><div class="chip-row" id="quarter-chips"></div></div>
+      <div><span class="section-label">Months</span><div id="month-sections"></div></div>
+      <button class="btn-apply" id="apply-time-btn">Apply Filter</button>
+    </div>
+  </div>
+
+  <!-- Climate Zone filter -->
+  <div id="climate-panel" class="panel hidden">
+    <button class="panel-header" id="climate-toggle"><span>🌡️ Climate Zone Filter <span id="climate-badge" class="badge badge-accent hidden"></span><span id="climate-pending" class="badge badge-warn hidden">unsaved</span></span><span id="climate-arrow">▾</span></button>
+    <div class="panel-body" id="climate-body">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px"><span class="section-label" style="margin-bottom:0">Select Climate Zones</span><div style="display:flex;gap:6px"><button class="link-btn link-accent" id="select-all-climate">Select all</button><button class="link-btn link-danger hidden" id="clear-climate">Clear</button></div></div>
+      <div class="chip-row" id="climate-chips"></div>
+      <button class="btn-apply" id="apply-climate-btn">Apply Filter</button>
+    </div>
+  </div>
+
+  <!-- Chart controls -->
+  <div class="chart-controls" id="chart-controls">
+    <div><label class="section-label">CHART TYPE</label><select class="sel" id="ch-type"><option value="bar">Bar</option><option value="line">Line</option><option value="pie">Pie</option></select></div>
+    <div><label class="section-label">TIME GROUPING</label><select class="sel" id="ch-time"><option value="full">Full Timespan</option><option value="year">Year</option><option value="quarter">Quarter</option><option value="month">Month</option><option value="yearquarter">Year + Quarter</option><option value="yearmonth">Year + Month</option></select></div>
+    <div><label class="section-label">SPLIT BY</label><select class="sel" id="ch-split"><option value="__none__">None</option></select></div>
+  </div>
+
+  <!-- Chart -->
+  <div class="chart-box" style="height:500px;position:relative">
+    <div id="chart-loading" class="loading-msg hidden"><span class="spinner-sm"></span>Loading chart...</div>
+    <canvas id="main-chart"></canvas>
+  </div>
+</div>
+
+<script>
+const COLORS=["#6366f1","#f43f5e","#10b981","#f59e0b","#3b82f6","#8b5cf6","#ec4899","#14b8a6","#f97316","#06b6d4"];
+const MN=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const $=id=>document.getElementById(id);
+
+// Display name mapping: if filename contains the key string, show the value instead
+const FILE_DISPLAY_NAMES = {
+  "ENV20": "Blower Door Test",
+  "ENV01": "Fenestration",
+  "MCH01": "HVAC",
+  "PLB02": "Water Heating",
+  "PLB22": "Water Heating",
+  "ENV03": "Envelope",
+  "PVB 02": "Battery",
+  "Solar Extraction": "Solar",
+};
+
+function getDisplayName(filename) {
+  for (const [key, name] of Object.entries(FILE_DISPLAY_NAMES)) {
+    if (filename.toUpperCase().includes(key.toUpperCase())) return name;
+  }
+  return filename;
+}
+
+if(typeof ChartDataLabels !== "undefined") Chart.register(ChartDataLabels);
+
+let currentFile="", currentSheet="", fileSheets={}, meta=null, chartI=null;
+
+// Applied filters
+let appliedYears=[], appliedQuarters=[], appliedMonths=[], appliedClimate=[];
+// Staged filters
+let stgYears=new Set, stgQuarters=new Set, stgMonths=new Set, stgClimate=new Set;
+
+// Chart settings (persist across filter changes)
+let cs={type:"bar",time:"full",split:"__none__"};
+
+function setsEqual(a,arr){if(a.size!==arr.length)return false;for(const v of arr)if(!a.has(v))return false;return true;}
+
+// ── API helpers ─────────────────────────────────────────────
+
+async function api(url,opts){
+  const r=await fetch(url,opts);
+  if(r.status===401){window.location="/login";return null;}
+  return r.json();
+}
+
+// ── File list ───────────────────────────────────────────────
+
+async function loadFiles(){
+  const files=await api("/api/files");
+  if(!files)return;
+  fileSheets=files;
+  const names=Object.keys(files);
+  const list=$("file-list");
+  if(!names.length){list.innerHTML='<span style="color:var(--text-sec);font-size:13px">No data files in the data folder</span>';return;}
+  list.innerHTML=names.map(f=>`<button class="file-btn ${f===currentFile?'active':''}" data-file="${f}">${getDisplayName(f)}</button>`).join("");
+  list.querySelectorAll(".file-btn").forEach(btn=>{btn.onclick=()=>{if(btn.dataset.file!==currentFile)selectFile(btn.dataset.file);};});
+  if(!currentFile)selectFile(names[0]);
+}
+
+function renderSheetSelector(){
+  const sheets=fileSheets[currentFile]||[];
+  const panel=$("sheet-panel");
+  if(sheets.length<=1){panel.classList.add("hidden");return;}
+  panel.classList.remove("hidden");
+  const list=$("sheet-list");
+  list.innerHTML=sheets.map(s=>`<button class="file-btn ${s===currentSheet?'active':''}" data-sheet="${s}">${s}</button>`).join("");
+  list.querySelectorAll(".file-btn").forEach(btn=>{btn.onclick=()=>{if(btn.dataset.sheet!==currentSheet)selectSheet(btn.dataset.sheet);};});
+}
+
+async function selectFile(filename){
+  currentFile=filename;
+  $("file-list").querySelectorAll(".file-btn").forEach(b=>b.classList.toggle("active",b.dataset.file===filename));
+  
+  const sheets=fileSheets[filename]||[];
+  currentSheet=sheets[0]||"";
+  renderSheetSelector();
+
+  // Reset filters
+  appliedYears=[];appliedQuarters=[];appliedMonths=[];appliedClimate=[];
+  stgYears=new Set;stgQuarters=new Set;stgMonths=new Set;stgClimate=new Set;
+
+  await loadMeta();
+}
+
+async function selectSheet(sheetName){
+  currentSheet=sheetName;
+  $("sheet-list").querySelectorAll(".file-btn").forEach(b=>b.classList.toggle("active",b.dataset.sheet===sheetName));
+
+  // Reset filters
+  appliedYears=[];appliedQuarters=[];appliedMonths=[];appliedClimate=[];
+  stgYears=new Set;stgQuarters=new Set;stgMonths=new Set;stgClimate=new Set;
+
+  await loadMeta();
+}
+
+async function loadMeta(){
+  $("row-info").textContent="Loading...";
+  meta=await api("/api/meta/"+encodeURIComponent(currentFile)+"?sheet="+encodeURIComponent(currentSheet));
+  if(!meta)return;
+
+  // Populate split dropdown
+  const split=$("ch-split");
+  split.innerHTML=`<option value="__none__">None</option>`+meta.columns.map(c=>`<option>${c}</option>`).join("");
+  if(cs.split&&(cs.split==="__none__"||meta.columns.includes(cs.split)))split.value=cs.split;
+
+  renderTimePanel();
+  renderClimatePanel();
+  updateBadges();
+  runQuery();
+}
+
+// ── Time filter ─────────────────────────────────────────────
+
+function mC(label,active){return`<button class="chip ${active?'active':''}">${active?'✓ ':''}${label}</button>`;}
+
+function renderTimePanel(){
+  if(!meta||!meta.hasDateCol||!meta.years.length){$("time-panel").classList.add("hidden");return;}
+  $("time-panel").classList.remove("hidden");
+  $("year-chips").innerHTML=meta.years.map(y=>mC(y,stgYears.has(y))).join("");
+  $("year-chips").querySelectorAll(".chip").forEach((el,i)=>{el.onclick=()=>{const y=meta.years[i];stgYears.has(y)?stgYears.delete(y):stgYears.add(y);renderTimePanel();updateBadges();};});
+  $("quarter-chips").innerHTML=[1,2,3,4].map(q=>mC("Q"+q,stgQuarters.has(q))).join("");
+  $("quarter-chips").querySelectorAll(".chip").forEach((el,i)=>{el.onclick=()=>{const q=i+1;stgQuarters.has(q)?stgQuarters.delete(q):stgQuarters.add(q);renderTimePanel();updateBadges();};});
+  const yrs=stgYears.size>0?[...stgYears].sort():meta.years;
+  $("month-sections").innerHTML=yrs.map(y=>{const ms=meta.monthsByYear[y]||[];return`<div style="margin-bottom:8px"><div style="display:flex;align-items:center;gap:6px;margin-bottom:4px"><span style="font-size:12px;font-weight:600">${y}</span><button class="link-btn link-accent" data-year="${y}">toggle all</button></div><div class="chip-row">${ms.map(m=>mC(MN[m],stgMonths.has(`${y}-${m}`))).join("")}</div></div>`;}).join("");
+  $("month-sections").querySelectorAll(".chip-row").forEach((row,yi)=>{const y=yrs[yi],ms=meta.monthsByYear[y]||[];row.querySelectorAll(".chip").forEach((el,mi)=>{el.onclick=()=>{const k=`${y}-${ms[mi]}`;stgMonths.has(k)?stgMonths.delete(k):stgMonths.add(k);renderTimePanel();updateBadges();};});});
+  $("month-sections").querySelectorAll("[data-year]").forEach(btn=>{btn.onclick=()=>{const y=Number(btn.dataset.year),ms=(meta.monthsByYear[y]||[]).map(m=>`${y}-${m}`);const all=ms.every(m=>stgMonths.has(m));ms.forEach(m=>all?stgMonths.delete(m):stgMonths.add(m));renderTimePanel();updateBadges();};});
+  $("toggle-all-years").textContent=stgYears.size===meta.years.length?"Deselect all":"Select all";
+}
+
+function renderClimatePanel(){
+  if(!meta||!meta.hasClimateCol||!meta.climateZones.length){$("climate-panel").classList.add("hidden");return;}
+  $("climate-panel").classList.remove("hidden");
+  $("climate-chips").innerHTML=meta.climateZones.map(z=>mC(z,stgClimate.has(z))).join("");
+  $("climate-chips").querySelectorAll(".chip").forEach((el,i)=>{el.onclick=()=>{const z=meta.climateZones[i];stgClimate.has(z)?stgClimate.delete(z):stgClimate.add(z);renderClimatePanel();updateBadges();};});
+}
+
+function timePending(){return!setsEqual(stgYears,appliedYears)||!setsEqual(stgQuarters,appliedQuarters)||!setsEqual(stgMonths,appliedMonths);}
+function climatePending(){return!setsEqual(stgClimate,appliedClimate);}
+
+function updateBadges(){
+  const tc=appliedYears.length+appliedQuarters.length+appliedMonths.length;
+  const tb=$("time-badge");if(tb){tc?tb.classList.remove("hidden"):tb.classList.add("hidden");tb.textContent=`${tc} active`;}
+  const tp=$("time-pending");if(tp){timePending()?tp.classList.remove("hidden"):tp.classList.add("hidden");}
+  $("time-panel").classList.toggle("pending-changes",timePending());
+  const applyT=$("apply-time-btn");if(applyT)applyT.classList.toggle("pending",timePending());
+
+  const cc=appliedClimate.length;
+  const cb=$("climate-badge");if(cb){cc?cb.classList.remove("hidden"):cb.classList.add("hidden");cb.textContent=`${cc} selected`;}
+  const cp=$("climate-pending");if(cp){climatePending()?cp.classList.remove("hidden"):cp.classList.add("hidden");}
+  $("climate-panel").classList.toggle("pending-changes",climatePending());
+  const applyC=$("apply-climate-btn");if(applyC)applyC.classList.toggle("pending",climatePending());
+
+  const ca=$("clear-all-time");if(ca)(tc>0)?ca.classList.remove("hidden"):ca.classList.add("hidden");
+  const ccl=$("clear-climate");if(ccl)cc>0?ccl.classList.remove("hidden"):ccl.classList.add("hidden");
+}
+
+// ── Query ───────────────────────────────────────────────────
+
+async function runQuery(){
+  if(!currentFile||!meta)return;
+
+  // Save chart settings
+  cs.type=$("ch-type").value;
+  cs.time=$("ch-time").value;
+  cs.split=$("ch-split").value;
+
+  $("chart-loading").classList.remove("hidden");
+
+  const body={
+    filename:currentFile,
+    sheet:currentSheet,
+    filters:{
+      climateZones:appliedClimate,
+      years:appliedYears,
+      quarters:appliedQuarters,
+      months:appliedMonths,
+    },
+    groupBy:null,
+    splitBy:cs.split,
+    timeGroup:cs.time,
+  };
+
+  const result=await api("/api/query",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+  $("chart-loading").classList.add("hidden");
+  if(!result)return;
+
+  $("row-info").textContent=`${result.totalFiltered.toLocaleString()} rows · ${getDisplayName(currentFile)}${currentSheet?" · "+currentSheet:""}`;
+  renderChart(result);
+}
+
+function renderChart(result){
+  const{data,series}=result;
+  if(!data.length)return;
+
+  const labels=data.map(d=>d.name.length>30?d.name.slice(0,30)+"…":d.name);
+  const type=cs.type==="pie"?"pie":cs.type;
+  const multi=series.length>1;
+
+  // Build climate zone subtitle
+  let czSubtitle="";
+  if(appliedClimate.length>0){
+    czSubtitle="Climate Zone"+(appliedClimate.length>1?"s":"")+" "+appliedClimate.join(", ");
+  }
+
+  let datasets;
+  if(type==="pie"){
+    datasets=[{data:data.map(d=>d[series[0]]||0),backgroundColor:COLORS.slice(0,data.length)}];
+  }else{
+    datasets=series.map((s,i)=>({
+      label:s,
+      data:data.map(d=>d[s]||0),
+      backgroundColor:COLORS[i%COLORS.length]+"CC",
+      borderColor:COLORS[i%COLORS.length],
+      borderWidth:2,
+      fill:false,
+    }));
+  }
+
+  if(chartI)chartI.destroy();
+  chartI=new Chart($("main-chart").getContext("2d"),{
+    type,
+    data:{labels,datasets},
+    options:{
+      responsive:true,
+      maintainAspectRatio:false,
+      plugins:{
+        legend:{display:multi||type==="pie"},
+        title:{
+          display:!!czSubtitle,
+          text:czSubtitle,
+          font:{size:14,weight:"normal"},
+          color:"#6b7280",
+          padding:{bottom:16}
+        },
+        datalabels:{
+          display:function(ctx){
+            if(type==="line")return false;
+            const totalBars=ctx.dataset.data.length*(multi?series.length:1);
+            if(totalBars>50)return false;
+            return ctx.dataset.data[ctx.dataIndex]>0;
+          },
+          anchor:type==="pie"?"center":"end",
+          align:type==="pie"?"center":"top",
+          offset:4,
+          color:type==="pie"?"#fff":"#1a1a2e",
+          font:{size:11,weight:"bold",family:"-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"},
+          formatter:function(value){
+            if(!value||value===0)return"";
+            return value.toLocaleString();
+          },
+          textStrokeColor:type==="pie"?"transparent":"#fff",
+          textStrokeWidth:type==="pie"?0:3
+        }
+      },
+      ...(type!=="pie"?{scales:{x:{ticks:{maxRotation:45}},y:{beginAtZero:true}}}:{}),
+    }
+  });
+}
+
+// ── Events ──────────────────────────────────────────────────
+
+$("time-toggle").onclick=()=>{const b=$("time-body");b.classList.toggle("hidden");$("time-arrow").textContent=b.classList.contains("hidden")?"▸":"▾";};
+$("climate-toggle").onclick=()=>{const b=$("climate-body");b.classList.toggle("hidden");$("climate-arrow").textContent=b.classList.contains("hidden")?"▸":"▾";};
+
+$("apply-time-btn").onclick=()=>{appliedYears=[...stgYears];appliedQuarters=[...stgQuarters];appliedMonths=[...stgMonths];updateBadges();runQuery();};
+$("apply-climate-btn").onclick=()=>{appliedClimate=[...stgClimate];updateBadges();runQuery();};
+
+$("toggle-all-years").onclick=()=>{if(meta){if(stgYears.size===meta.years.length){stgYears=new Set;stgMonths=new Set;}else stgYears=new Set(meta.years);renderTimePanel();updateBadges();}};
+$("clear-all-time").onclick=()=>{stgYears=new Set;stgQuarters=new Set;stgMonths=new Set;appliedYears=[];appliedQuarters=[];appliedMonths=[];renderTimePanel();updateBadges();runQuery();};
+$("select-all-climate").onclick=()=>{if(meta){stgClimate=new Set(meta.climateZones);renderClimatePanel();updateBadges();}};
+$("clear-climate").onclick=()=>{stgClimate=new Set;appliedClimate=[];renderClimatePanel();updateBadges();runQuery();};
+
+["ch-type","ch-time","ch-split"].forEach(id=>{const el=$(id);if(el)el.onchange=runQuery;});
+
+// ── Startup ─────────────────────────────────────────────────
+
+window.addEventListener("DOMContentLoaded",loadFiles);
+</script>
+</body>
+</html>
