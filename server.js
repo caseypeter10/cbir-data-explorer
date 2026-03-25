@@ -22,7 +22,7 @@ try {
 const stripe = require("stripe")(process.env.STRIPE_SECRET_KEY);
 
 const app = express();
-const PORT = process.env.PORT || 3000;
+const PORT = parseInt(process.env.PORT, 10) || 3000;
 const JWT_SECRET = process.env.JWT_SECRET || "change-me-please";
 const APP_URL = process.env.APP_URL || `http://localhost:${PORT}`;
 const PRICE_ID = process.env.STRIPE_PRICE_ID;
