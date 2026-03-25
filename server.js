@@ -135,17 +135,58 @@ function loadDataFiles() {
           return;
         }
         const rawRows = XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { defval: "", raw: false, dateNF: "yyyy-mm-dd" });
+
+        // Clean headers
         let rows = rawRows.map((r) => {
           const c = {};
           Object.keys(r).forEach((k) => { c[k.trim()] = r[k]; });
           return c;
         });
+
+        // Filter by date
         rows = filterRows(rows);
-        const columns = rows.length > 0 ? Object.keys(rows[0]) : [];
+
+        const allColumns = rows.length > 0 ? Object.keys(rows[0]) : [];
         const dateCol = findDateCol(rows);
-        const climateCol = findClimateCol(columns);
-        sheets[sheetName] = { rows, columns, dateCol, climateCol };
-        console.log(`    Sheet "${sheetName}": ${rows.length} rows, date col: ${dateCol || "(none)"}, climate col: ${climateCol || "(none)"}`);      });
+        const climateCol = findClimateCol(allColumns);
+
+        // Detect which columns are non-numeric (useful for split-by) 
+        // Keep: date col, climate col, and string/categorical columns
+        // Drop: large numeric-only columns that aren't useful for grouping
+        const keepCols = new Set();
+        if (dateCol) keepCols.add(dateCol);
+        if (climateCol) keepCols.add(climateCol);
+
+        allColumns.forEach((col) => {
+          // Always keep columns with short unique value counts (categorical)
+          const sample = rows.slice(0, 500).map((r) => r[col]).filter((v) => v !== "" && v != null);
+          const uniqueVals = new Set(sample);
+          // Keep if it's categorical (fewer than 200 unique values in sample)
+          // or if it's a known useful column (date, climate)
+          if (uniqueVals.size <= 200 || keepCols.has(col)) {
+            keepCols.add(col);
+          }
+          // Also keep numeric columns that might be useful for binned X-axis
+          const numCount = sample.filter((v) => typeof v === "number" || (!isNaN(Number(v)) && v !== "")).length;
+          if (sample.length > 0 && numCount / sample.length > 0.7) {
+            keepCols.add(col);
+          }
+        });
+
+        // Strip rows down to only kept columns
+        if (keepCols.size < allColumns.length) {
+          rows = rows.map((r) => {
+            const slim = {};
+            keepCols.forEach((col) => { slim[col] = r[col]; });
+            return slim;
+          });
+          console.log(`    Sheet "${sheetName}": ${rows.length} rows, ${keepCols.size}/${allColumns.length} cols kept, date: ${dateCol || "(none)"}, climate: ${climateCol || "(none)"}`);
+        } else {
+          console.log(`    Sheet "${sheetName}": ${rows.length} rows, ${allColumns.length} cols, date: ${dateCol || "(none)"}, climate: ${climateCol || "(none)"}`);
+        }
+
+        const columns = rows.length > 0 ? Object.keys(rows[0]) : [];
+        sheets[sheetName] = { rows, columns, dateCol, climateCol };      });
 
       datasets[filename] = { sheets, sheetNames: visibleSheets };
       const totalRows = Object.values(sheets).reduce((sum, s) => sum + s.rows.length, 0);
