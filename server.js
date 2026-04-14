@@ -17,6 +17,7 @@ try {
 
 const stripe = require("stripe")(process.env.STRIPE_SECRET_KEY);
 const app = express();
+app.set("trust proxy", 1);
 const PORT = parseInt(process.env.PORT, 10) || 3000;
 const JWT_SECRET = process.env.JWT_SECRET;
 if (!JWT_SECRET || JWT_SECRET === "change-me-please" || JWT_SECRET.length < 20) {
@@ -232,55 +233,89 @@ const EFFICIENCY_DISTRIBUTIONS = {
 // ── Database ────────────────────────────────────────────────
 
 const DB_PATH = path.join(__dirname, "data", "cheers_data.db");
+const DB_GDRIVE_ID = "1tkILCcpms_OxIBrHYYaE8fHfpoQHS28H";
 let db;
-try {
-  try {
-    const dbRW = new Database(DB_PATH, { readonly: false });
-    dbRW.exec("DROP VIEW IF EXISTS hvac_afue");
-    dbRW.exec("DROP VIEW IF EXISTS hvac_hspf2");
-    dbRW.exec("DROP VIEW IF EXISTS hvac_seer2");
-    dbRW.exec("DROP VIEW IF EXISTS water_heating_combined");
-    dbRW.exec(`CREATE VIEW water_heating_combined AS
-      SELECT registration_number, registration_date, signature_date, climate_zone, zip,
-        CASE WHEN wh_category IS NULL OR wh_category = '' THEN
-          CASE WHEN fuel_source = 'WaterHeatingHP' THEN 'Heat Pump' ELSE 'Unknown' END
-        ELSE wh_category END as wh_category,
-        CASE
-          WHEN fuel_source = 'WaterHeatingHP' OR wh_category = 'Heat Pump' THEN 'Heat Pump'
-          WHEN fuel_source = 'NaturalGas' AND wh_category = 'Gas Tankless' THEN 'Natural Gas Tankless'
-          WHEN fuel_source = 'NaturalGas' THEN 'Natural Gas Tanked'
-          WHEN fuel_source IN ('Propane','PropaneGas') AND wh_category = 'Gas Tankless' THEN 'Propane Tankless'
-          WHEN fuel_source IN ('Propane','PropaneGas') THEN 'Propane Tanked'
-          WHEN fuel_source = 'Electricity' OR wh_category LIKE '%Electric%' OR wh_category = 'Resistance' THEN 'Other Electric'
-          ELSE 'Unknown'
-        END as wh_type_detail,
-        fuel_source, 'Design (PLB02)' as form_type, source_file
-      FROM water_heating_design
-      UNION ALL
-      SELECT registration_number, registration_date, signature_date, climate_zone, zip,
-        CASE WHEN wh_category IS NULL OR wh_category = '' THEN
-          CASE WHEN fuel_source = 'WaterHeatingHP' THEN 'Heat Pump' ELSE 'Unknown' END
-        ELSE wh_category END as wh_category,
-        CASE
-          WHEN fuel_source = 'WaterHeatingHP' OR wh_category = 'Heat Pump' THEN 'Heat Pump'
-          WHEN fuel_source = 'NaturalGas' AND wh_category = 'Gas Tankless' THEN 'Natural Gas Tankless'
-          WHEN fuel_source = 'NaturalGas' THEN 'Natural Gas Tanked'
-          WHEN fuel_source IN ('Propane','PropaneGas') AND wh_category = 'Gas Tankless' THEN 'Propane Tankless'
-          WHEN fuel_source IN ('Propane','PropaneGas') THEN 'Propane Tanked'
-          WHEN fuel_source = 'Electricity' OR wh_category LIKE '%Electric%' OR wh_category = 'Resistance' THEN 'Other Electric'
-          ELSE 'Unknown'
-        END as wh_type_detail,
-        fuel_source, 'HERS (PLB22)' as form_type, source_file
-      FROM water_heating_hers`);
-    dbRW.close();
-    console.log("Database views created/verified.");
-  } catch (e) {
-    console.warn("Note: DB read-only. Views must be pre-created with create-views.js");
+
+async function downloadDatabase() {
+  if (fs.existsSync(DB_PATH) && fs.statSync(DB_PATH).size > 0) {
+    console.log("Database already exists, skipping download.");
+    return;
   }
-  db = new Database(DB_PATH, { readonly: true });
-  db.pragma("journal_mode = WAL");
-  console.log("Database connected (readonly):", DB_PATH);
-} catch (e) { console.error("Failed to open database:", e.message); }
+  console.log("Database not found. Downloading from Google Drive...");
+  const dir = path.dirname(DB_PATH);
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+  const https = require("https");
+  const url = `https://drive.google.com/uc?export=download&id=${DB_GDRIVE_ID}&confirm=t`;
+  return new Promise((resolve, reject) => {
+    const follow = (u, redirects) => {
+      if (redirects > 5) return reject(new Error("Too many redirects"));
+      https.get(u, { headers: { "User-Agent": "node" } }, (res) => {
+        if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+          return follow(res.headers.location, redirects + 1);
+        }
+        if (res.statusCode !== 200) return reject(new Error(`HTTP ${res.statusCode}`));
+        const file = fs.createWriteStream(DB_PATH);
+        let bytes = 0;
+        res.on("data", (chunk) => { bytes += chunk.length; });
+        res.pipe(file);
+        file.on("finish", () => { file.close(); console.log(`Database downloaded: ${(bytes/1024/1024).toFixed(1)} MB`); resolve(); });
+        file.on("error", reject);
+      }).on("error", reject);
+    };
+    follow(url, 0);
+  });
+}
+
+function initDatabase() {
+  try {
+    try {
+      const dbRW = new Database(DB_PATH, { readonly: false });
+      dbRW.exec("DROP VIEW IF EXISTS hvac_afue");
+      dbRW.exec("DROP VIEW IF EXISTS hvac_hspf2");
+      dbRW.exec("DROP VIEW IF EXISTS hvac_seer2");
+      dbRW.exec("DROP VIEW IF EXISTS water_heating_combined");
+      dbRW.exec(`CREATE VIEW water_heating_combined AS
+        SELECT registration_number, registration_date, signature_date, climate_zone, zip,
+          CASE WHEN wh_category IS NULL OR wh_category = '' THEN
+            CASE WHEN fuel_source = 'WaterHeatingHP' THEN 'Heat Pump' ELSE 'Unknown' END
+          ELSE wh_category END as wh_category,
+          CASE
+            WHEN fuel_source = 'WaterHeatingHP' OR wh_category = 'Heat Pump' THEN 'Heat Pump'
+            WHEN fuel_source = 'NaturalGas' AND wh_category = 'Gas Tankless' THEN 'Natural Gas Tankless'
+            WHEN fuel_source = 'NaturalGas' THEN 'Natural Gas Tanked'
+            WHEN fuel_source IN ('Propane','PropaneGas') AND wh_category = 'Gas Tankless' THEN 'Propane Tankless'
+            WHEN fuel_source IN ('Propane','PropaneGas') THEN 'Propane Tanked'
+            WHEN fuel_source = 'Electricity' OR wh_category LIKE '%Electric%' OR wh_category = 'Resistance' THEN 'Other Electric'
+            ELSE 'Unknown'
+          END as wh_type_detail,
+          fuel_source, 'Design (PLB02)' as form_type, source_file
+        FROM water_heating_design
+        UNION ALL
+        SELECT registration_number, registration_date, signature_date, climate_zone, zip,
+          CASE WHEN wh_category IS NULL OR wh_category = '' THEN
+            CASE WHEN fuel_source = 'WaterHeatingHP' THEN 'Heat Pump' ELSE 'Unknown' END
+          ELSE wh_category END as wh_category,
+          CASE
+            WHEN fuel_source = 'WaterHeatingHP' OR wh_category = 'Heat Pump' THEN 'Heat Pump'
+            WHEN fuel_source = 'NaturalGas' AND wh_category = 'Gas Tankless' THEN 'Natural Gas Tankless'
+            WHEN fuel_source = 'NaturalGas' THEN 'Natural Gas Tanked'
+            WHEN fuel_source IN ('Propane','PropaneGas') AND wh_category = 'Gas Tankless' THEN 'Propane Tankless'
+            WHEN fuel_source IN ('Propane','PropaneGas') THEN 'Propane Tanked'
+            WHEN fuel_source = 'Electricity' OR wh_category LIKE '%Electric%' OR wh_category = 'Resistance' THEN 'Other Electric'
+            ELSE 'Unknown'
+          END as wh_type_detail,
+          fuel_source, 'HERS (PLB22)' as form_type, source_file
+        FROM water_heating_hers`);
+      dbRW.close();
+      console.log("Database views created/verified.");
+    } catch (e) {
+      console.warn("Note: DB read-only. Views must be pre-created with create-views.js");
+    }
+    db = new Database(DB_PATH, { readonly: true });
+    db.pragma("journal_mode = WAL");
+    console.log("Database connected (readonly):", DB_PATH);
+  } catch (e) { console.error("Failed to open database:", e.message); }
+}
 
 // ── Security ────────────────────────────────────────────────
 
@@ -667,10 +702,14 @@ function termsPage(){
 
 // ── Start ───────────────────────────────────────────────────
 
-app.listen(PORT,"0.0.0.0",()=>{
-  console.log(`\nCBIR Data Explorer running at ${APP_URL}`);
-  console.log(`Database: ${DB_PATH}`);
-  VISIBLE_TABLES.forEach(t=>{try{const c=db.prepare(`SELECT COUNT(*) as c FROM "${t}"`).get().c;console.log(`  ${TABLE_DISPLAY_NAMES[t]||t}: ${c.toLocaleString()} rows`);}catch(e){console.log(`  ${t}: not found`);}});
-  console.log(`${Object.keys(loadUsers()).length} registered users\n`);
-  if(!PRICE_ID||PRICE_ID.includes("xxxx"))console.log("STRIPE_PRICE_ID not set.\n");
-});
+(async () => {
+  await downloadDatabase();
+  initDatabase();
+  app.listen(PORT,"0.0.0.0",()=>{
+    console.log(`\nCBIR Data Explorer running at ${APP_URL}`);
+    console.log(`Database: ${DB_PATH}`);
+    VISIBLE_TABLES.forEach(t=>{try{const c=db.prepare(`SELECT COUNT(*) as c FROM "${t}"`).get().c;console.log(`  ${TABLE_DISPLAY_NAMES[t]||t}: ${c.toLocaleString()} rows`);}catch(e){console.log(`  ${t}: not found`);}});
+    console.log(`${Object.keys(loadUsers()).length} registered users\n`);
+    if(!PRICE_ID||PRICE_ID.includes("xxxx"))console.log("STRIPE_PRICE_ID not set.\n");
+  });
+})();
