@@ -244,73 +244,21 @@ async function downloadDatabase() {
   console.log("Database not found. Downloading from Google Drive...");
   const dir = path.dirname(DB_PATH);
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-
-  // Delete any failed partial download
   if (fs.existsSync(DB_PATH)) fs.unlinkSync(DB_PATH);
 
-  const https = require("https");
-  const http = require("http");
-
-  function get(url) {
-    const mod = url.startsWith("https") ? https : http;
-    return new Promise((resolve, reject) => {
-      mod.get(url, { headers: { "User-Agent": "Mozilla/5.0", "Cookie": "download_warning_token=t" } }, resolve).on("error", reject);
-    });
-  }
-
-  async function download(url, redirects) {
-    if (redirects > 10) throw new Error("Too many redirects");
-    const res = await get(url);
-    if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-      return download(res.headers.location, redirects + 1);
-    }
-    if (res.statusCode !== 200) throw new Error(`HTTP ${res.statusCode}`);
-
-    // Check if we got the HTML warning page instead of the actual file
-    const contentType = res.headers["content-type"] || "";
-    if (contentType.includes("text/html")) {
-      // Read the HTML to extract the confirm URL
-      let html = "";
-      for await (const chunk of res) html += chunk;
-      // Look for the confirm download link
-      const match = html.match(/href="(\/uc\?export=download[^"]+)"/);
-      if (match) {
-        const confirmUrl = "https://drive.google.com" + match[1].replace(/&amp;/g, "&");
-        console.log("Following virus scan confirmation...");
-        return download(confirmUrl, redirects + 1);
-      }
-      // Try the direct download URL with confirm=t
-      const directUrl = `https://drive.google.com/uc?export=download&id=${DB_GDRIVE_ID}&confirm=t`;
-      if (url !== directUrl) {
-        return download(directUrl, redirects + 1);
-      }
-      throw new Error("Could not bypass Google Drive virus scan page");
-    }
-
-    // Got the actual file — pipe to disk
-    return new Promise((resolve, reject) => {
-      const file = fs.createWriteStream(DB_PATH);
-      let bytes = 0;
-      res.on("data", (chunk) => { bytes += chunk.length; });
-      res.pipe(file);
-      file.on("finish", () => {
-        file.close();
-        console.log(`Database downloaded: ${(bytes / 1024 / 1024).toFixed(1)} MB`);
-        if (bytes < 10000) {
-          console.error("Download too small — likely not the real file. Removing.");
-          fs.unlinkSync(DB_PATH);
-          reject(new Error("Downloaded file too small"));
-        } else {
-          resolve();
-        }
-      });
-      file.on("error", reject);
-    });
-  }
-
+  const { execSync } = require("child_process");
   try {
-    const startUrl = `https://drive.google.com/uc?export=download&id=${DB_GDRIVE_ID}`;
-    await download(startUrl, 0);
+    // Use curl which handles redirects and cookies properly
+    execSync(
+      `curl -L -o "${DB_PATH}" "https://drive.google.com/uc?export=download&id=${DB_GDRIVE_ID}&confirm=t"`,
+      { stdio: "inherit", timeout: 300000 }
+    );
+    const size = fs.existsSync(DB_PATH) ? fs.statSync(DB_PATH).size : 0;
+    console.log(`Database downloaded: ${(size / 1024 / 1024).toFixed(1)} MB`);
+    if (size < 10000) {
+      console.error("Download too small — likely not the real file. Removing.");
+      fs.unlinkSync(DB_PATH);
+    }
   } catch (e) {
     console.error("Database download failed:", e.message);
     if (fs.existsSync(DB_PATH)) fs.unlinkSync(DB_PATH);
