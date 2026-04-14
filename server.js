@@ -233,7 +233,7 @@ const EFFICIENCY_DISTRIBUTIONS = {
 // ── Database ────────────────────────────────────────────────
 
 const DB_PATH = path.join(__dirname, "data", "cheers_data.db");
-const DB_GDRIVE_ID = "1tkILCcpms_OxIBrHYYaE8fHfpoQHS28H";
+const DB_DOWNLOAD_URL = "https://www.dropbox.com/scl/fi/8r2yjf5siyejij44kmgj3/cheers_data.db?rlkey=fxvqqgi27epsry8afwe2uj53f&dl=1";
 let db;
 
 async function downloadDatabase() {
@@ -241,22 +241,31 @@ async function downloadDatabase() {
     console.log("Database already exists, skipping download.");
     return;
   }
-  console.log("Database not found. Downloading from Google Drive...");
+  console.log("Database not found. Downloading from Dropbox...");
   const dir = path.dirname(DB_PATH);
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
   if (fs.existsSync(DB_PATH)) fs.unlinkSync(DB_PATH);
 
-  const { execSync } = require("child_process");
   try {
-    // Use curl which handles redirects and cookies properly
-    execSync(
-      `curl -L -o "${DB_PATH}" "https://drive.google.com/uc?export=download&id=${DB_GDRIVE_ID}&confirm=t"`,
-      { stdio: "inherit", timeout: 300000 }
-    );
-    const size = fs.existsSync(DB_PATH) ? fs.statSync(DB_PATH).size : 0;
-    console.log(`Database downloaded: ${(size / 1024 / 1024).toFixed(1)} MB`);
-    if (size < 10000) {
-      console.error("Download too small — likely not the real file. Removing.");
+    const res = await fetch(DB_DOWNLOAD_URL, { redirect: "follow" });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const fileStream = fs.createWriteStream(DB_PATH);
+    const reader = res.body.getReader();
+    let bytes = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      fileStream.write(value);
+      bytes += value.length;
+      if (bytes % (10 * 1024 * 1024) < value.length) {
+        console.log(`  Downloaded ${(bytes / 1024 / 1024).toFixed(0)} MB...`);
+      }
+    }
+    fileStream.end();
+    await new Promise((resolve) => fileStream.on("finish", resolve));
+    console.log(`Database downloaded: ${(bytes / 1024 / 1024).toFixed(1)} MB`);
+    if (bytes < 10000) {
+      console.error("Download too small. Removing.");
       fs.unlinkSync(DB_PATH);
     }
   } catch (e) {
