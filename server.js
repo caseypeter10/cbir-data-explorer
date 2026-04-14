@@ -233,15 +233,24 @@ const EFFICIENCY_DISTRIBUTIONS = {
 // ── Database ────────────────────────────────────────────────
 
 const DB_PATH = path.join(__dirname, "data", "cheers_data.db");
-const DB_DOWNLOAD_URL = "https://www.dropbox.com/scl/fi/8r2yjf5siyejij44kmgj3/cheers_data.db?rlkey=fxvqqgi27epsry8afwe2uj53f&dl=1";
+const DB_VERSION_FILE = path.join(__dirname, "data", ".db_version");
+const DB_DOWNLOAD_URL = "https://www.dropbox.com/scl/fi/lzbcqid08g22uu6tvt199/cheers_data.db?rlkey=r1gxb5eumds6x6na03e9zv9wc&dl=1";
 let db;
 
 async function downloadDatabase() {
-  if (fs.existsSync(DB_PATH) && fs.statSync(DB_PATH).size > 1000) {
-    console.log("Database already exists, skipping download.");
+  const wantVersion = process.env.DB_VERSION || "1";
+  const haveVersion = fs.existsSync(DB_VERSION_FILE) ? fs.readFileSync(DB_VERSION_FILE, "utf8").trim() : "";
+  const needsDownload = !fs.existsSync(DB_PATH) || fs.statSync(DB_PATH).size < 1000 || wantVersion !== haveVersion;
+
+  if (!needsDownload) {
+    console.log(`Database exists (version ${haveVersion}), skipping download.`);
     return;
   }
-  console.log("Database not found. Downloading from Dropbox...");
+  if (wantVersion !== haveVersion && haveVersion) {
+    console.log(`DB_VERSION changed (${haveVersion} -> ${wantVersion}), re-downloading...`);
+  } else {
+    console.log("Database not found. Downloading from Dropbox...");
+  }
   const dir = path.dirname(DB_PATH);
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
   if (fs.existsSync(DB_PATH)) fs.unlinkSync(DB_PATH);
@@ -267,6 +276,8 @@ async function downloadDatabase() {
     if (bytes < 10000) {
       console.error("Download too small. Removing.");
       fs.unlinkSync(DB_PATH);
+    } else {
+      fs.writeFileSync(DB_VERSION_FILE, wantVersion);
     }
   } catch (e) {
     console.error("Database download failed:", e.message);

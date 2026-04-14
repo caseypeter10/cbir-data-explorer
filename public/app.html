@@ -34,7 +34,7 @@
   .chip-row{display:flex;gap:6px;flex-wrap:wrap}
   .link-btn{font-size:11px;background:none;border:none;cursor:pointer;font-weight:500}.link-accent{color:var(--accent)}.link-danger{color:var(--danger)}
   .chart-controls{display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap;align-items:flex-end}
-  .chart-box{background:var(--bg-alt);border-radius:12px;padding:16px;border:1px solid var(--border)}
+  .chart-box{background:#fff;border-radius:12px;padding:16px;border:1px solid var(--border)}
   .file-selector{margin-bottom:16px;border:1px solid var(--border);border-radius:12px;overflow:hidden}
   .file-list{display:flex;gap:8px;flex-wrap:wrap}
   .file-btn{padding:8px 18px;border-radius:8px;font-size:13px;border:1px solid var(--border);background:var(--bg);color:var(--text);cursor:pointer}
@@ -283,12 +283,12 @@ function renderChart(result){
       responsive:true,
       maintainAspectRatio:false,
       plugins:{
-        legend:{display:multi||type==="pie"},
+        legend:{display:multi||type==="pie",labels:{color:"#000"}},
         title:{
           display:true,
           text:chartTitle,
           font:{size:14,family:"-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",weight:"bold"},
-          color:"#1a1a2e",
+          color:"#000",
           padding:{top:10,bottom:20},
           align:"center"
         },
@@ -302,14 +302,14 @@ function renderChart(result){
           anchor:type==="pie"?"center":"end",
           align:type==="pie"?"center":"top",
           offset:4,
-          color:type==="pie"?"#fff":"#1a1a2e",
+          color:type==="pie"?"#fff":"#000",
           font:{size:11,weight:"bold",family:"-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"},
           formatter:function(value){if(!value||value===0)return"";return value.toLocaleString();},
           textStrokeColor:type==="pie"?"transparent":"#fff",
           textStrokeWidth:type==="pie"?0:3
         }
       },
-      ...(type!=="pie"?{scales:{x:{ticks:{maxRotation:45},grid:{offset:true}},y:{beginAtZero:true}}}:{}),
+      ...(type!=="pie"?{scales:{x:{ticks:{maxRotation:45,color:"#000"},grid:{offset:true}},y:{beginAtZero:true,ticks:{color:"#000"}}}}:{}),
     }
   });
 }
