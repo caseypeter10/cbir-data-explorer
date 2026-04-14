@@ -575,7 +575,7 @@ function buildQuery(tableName, filters, splitBy, timeGroup) {
 
 // ── User store ──────────────────────────────────────────────
 
-const USERS_FILE = path.join(__dirname, "users.json");
+const USERS_FILE = path.join(__dirname, "data", "users.json");
 function loadUsers() { try { return JSON.parse(fs.readFileSync(USERS_FILE, "utf8")); } catch(e) { return {}; } }
 function saveUsers(u) { fs.writeFileSync(USERS_FILE, JSON.stringify(u, null, 2)); }
 function hashPassword(p, salt) { if(!salt)salt=crypto.randomBytes(16).toString("hex"); const hash=crypto.pbkdf2Sync(p,salt,10000,64,"sha512").toString("hex"); return {hash,salt}; }
