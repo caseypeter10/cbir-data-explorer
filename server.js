@@ -4,736 +4,673 @@ const jwt = require("jsonwebtoken");
 const crypto = require("crypto");
 const path = require("path");
 const fs = require("fs");
-const XLSX = require("xlsx");
+const Database = require("better-sqlite3");
+const rateLimit = require("express-rate-limit");
 
-// Load .env
 try {
   const env = fs.readFileSync(path.join(__dirname, ".env"), "utf8");
   env.split("\n").forEach((line) => {
     const [key, ...val] = line.split("=");
-    if (key && !key.startsWith("#") && key.trim()) {
-      process.env[key.trim()] = val.join("=").trim();
-    }
+    if (key && !key.startsWith("#") && key.trim()) process.env[key.trim()] = val.join("=").trim();
   });
-} catch (e) {
-  console.warn("No .env file found.");
-}
+} catch (e) { console.warn("No .env file found."); }
 
 const stripe = require("stripe")(process.env.STRIPE_SECRET_KEY);
-
 const app = express();
 const PORT = parseInt(process.env.PORT, 10) || 3000;
-const JWT_SECRET = process.env.JWT_SECRET || "change-me-please";
+const JWT_SECRET = process.env.JWT_SECRET;
+if (!JWT_SECRET || JWT_SECRET === "change-me-please" || JWT_SECRET.length < 20) {
+  console.error("\nJWT_SECRET must be set to a random string of at least 20 characters.");
+  console.error('Generate: node -e "console.log(require(\'crypto\').randomBytes(32).toString(\'hex\'))"');
+  process.exit(1);
+}
 const APP_URL = process.env.APP_URL || `http://localhost:${PORT}`;
 const PRICE_ID = process.env.STRIPE_PRICE_ID;
 
-// ── Constants ───────────────────────────────────────────────
+const DATE_COL = "signature_date";
+const CLIMATE_COL = "climate_zone";
+const MN = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 
-const CLIMATE_COL = "DocumentData.cF2RMCH01aE.Section_A.A02_ClimateZone";
-
-// All possible climate zone column names
-const CLIMATE_COL_CANDIDATES = [
-  "DocumentData.cF2RMCH01aE.Section_A.A02_ClimateZone",
-  "DocumentData.cF2RPVB01E.Section_A.A03_ClimateZone",
-  "DocumentData.cF2RPVB02E.Section_A.A03_ClimateZone",
-  "CZ",
-  "cz",
-  "Climate Zone",
-  "ClimateZone",
-  "climate zone",
-  "Climate_Zone",
-];
-
-function findClimateCol(columns) {
-  for (const candidate of CLIMATE_COL_CANDIDATES) {
-    if (columns.includes(candidate)) return candidate;
-  }
-  // Case-insensitive partial match
-  for (const col of columns) {
-    const lower = col.toLowerCase().trim();
-    if (lower === "cz" || lower === "climate zone" || lower === "climatezone" || lower === "climate_zone") return col;
-  }
-  // Also check if any column ends with "ClimateZone" or "climatezone"
-  for (const col of columns) {
-    if (col.toLowerCase().endsWith("climatezone")) return col;
-  }
-  return null;
-}
-const MN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const DATE_COL_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/;
-
-// ── Data helpers ────────────────────────────────────────────
-
-const datasets = {};
-
-function parseDate(val) {
-  if (!val) return null;
-  const d = new Date(val);
-  return isNaN(d) ? null : d;
-}
-
-function findDateCol(rows) {
-  if (!rows.length) return null;
-  for (let i = 0; i < Math.min(rows.length, 10); i++) {
-    for (const col of Object.keys(rows[i])) {
-      const val = String(rows[i][col] ?? "");
-      if (DATE_COL_PATTERN.test(val)) return col;
-    }
-  }
-  return null;
-}
-
-function filterRows(rows) {
-  const dc = findDateCol(rows);
-  if (!dc) return rows;
-  return rows.filter((r) => {
-    const d = parseDate(r[dc]);
-    if (!d) return true;
-    const y = d.getFullYear(), m = d.getMonth();
-    if (y < 2024) return false;
-    if (y === 2024 && m < 9) return false;
-    return true;
-  });
-}
-
-// Sheet visibility overrides
-const SHEET_OVERRIDES = {
-  "PLB02": ["Combined"],
-  "PLB22": ["Combined"],
-  "ENV20": ["Data"],
+const TABLE_DISPLAY_NAMES = {
+  hvac: "HVAC",
+  fenestration: "Fenestration",
+  blower_door: "Blower Door Test",
+  insulation: "Insulation",
+  water_heating_combined: "Water Heating",
+  solar_pv: "Solar",
+  battery: "Battery",
+  all_electric: "Electric DHW & HVAC",
 };
 
-function getVisibleSheets(filename, allSheetNames) {
-  for (const [key, allowed] of Object.entries(SHEET_OVERRIDES)) {
-    if (filename.toUpperCase().includes(key.toUpperCase())) {
-      return allSheetNames.filter((s) => allowed.includes(s));
-    }
+const TABLE_DESCRIPTIONS = {
+  hvac: "The HVAC data shows the count of gas, heat pump and other electric (resistance) HVAC systems. Note that gas fueled heat pumps (a rare configuration) are not separated out from the rest of the heat pump data. Efficiency distributions (AFUE, HSPF2, SEER2) are available as split-by options.",
+  fenestration: "Windows and sliding glass doors are all stored as windows in the Title 24 compliance database. Data includes window counts, total area, U-Factor and SHGC distributions across climate zones.",
+  blower_door: "The blower door test indicates how much air leakage occurs in a home. Holding home size equal, a higher CFM50 value indicates that a home is less tightly sealed than a home with a lower value.",
+  insulation: "Insulation data covers ceiling, wall, and slab insulation. R-value charts represent specific installed values, not ranges. For example, homes in the \"19\" column had R-19 cavity insulation installed. Wall framing and insulation type counts are based on exterior walls, not homes.",
+  water_heating_combined: "Water heaters are divided into 4 top level categories (heat pump, natural gas, other electric, and propane). The \"other electric\" category represents non-heat pump electric water heating solutions, such as electric resistance. Note that gas fueled heat pumps (a very rare option) are not split out independently of the heat pump column.",
+  solar_pv: "Solar photovoltaic (PV) array data with system output in kW. Each size band in the distribution represents a 3kW range.",
+  battery: "Battery storage system data with capacity in kWh. Split-by options include installed capacity, design capacity, and battery control type. Not all climate zones have every size of battery represented. Design capacity and control type data is available for records from 2026 onward.",
+  all_electric: "The following data features counts of homes in which both the HVAC and hot water systems were installed between the beginning of Q4 2024 and the end of Q4 2025. Mixed fuel homes have one major appliance (HVAC or water heating) fueled by gas and one powered by electricity.",
+};
+
+const VISIBLE_TABLES = ["hvac","fenestration","blower_door","insulation","water_heating_combined","solar_pv","battery","all_electric"];
+
+const SPLIT_BY_WHITELIST = {
+  hvac: ["heating_unit_type","cooling_unit_type","_afue_distribution","_hspf2_distribution","_seer2_distribution"],
+  fenestration: ["window_count","total_window_area__sq_ft","avg_u_factor","avg_u_factor_detail","avg_shgc","avg_shgc_detail"],
+  blower_door: ["cfm50_corrected"],
+  insulation: ["ceiling_insulation_type","ceiling_framing","ceiling_max_r_value","wall_insulation_type","wall_framing","wall_max_r_value","slab_insulation_type","slab_max_r_value"],
+  water_heating_combined: ["wh_type_detail","wh_category"],
+  solar_pv: ["pv_system_output_kw__installed"],
+  battery: ["battery_capacity_kwh__installed"],
+  all_electric: ["all_electric"],
+};
+
+const COLUMN_DISPLAY_NAMES = {
+  heating_unit_type: "Heating Unit Type",
+  cooling_unit_type: "Cooling Unit Type",
+  _afue_distribution: "AFUE Distribution",
+  _hspf2_distribution: "HSPF2 Distribution",
+  _seer2_distribution: "SEER2 Distribution",
+  window_count: "Window Count",
+  total_window_area__sq_ft: "Total Window Area (sq ft)",
+  avg_u_factor: "U-Factor",
+  avg_u_factor_detail: "U-Factor (Detail 0.24-0.34)",
+  avg_shgc: "SHGC",
+  avg_shgc_detail: "SHGC (Detail 0.20-0.34)",
+  cfm50_corrected: "CFM50",
+  ceiling_insulation_type: "Ceiling Insulation Type",
+  ceiling_framing: "Ceiling Framing",
+  ceiling_max_r_value: "Ceiling R-Value",
+  wall_insulation_type: "Wall Insulation Type",
+  wall_framing: "Wall Framing",
+  wall_max_r_value: "Wall R-Value",
+  slab_insulation_type: "Slab Insulation Type",
+  slab_max_r_value: "Slab R-Value",
+  mass_wall_insulation_type: "Mass Wall Insulation Type",
+  mass_wall_max_r_value: "Mass Wall R-Value",
+  wh_category: "Water Heater Type",
+  wh_type_detail: "Water Heater Type (Detailed)",
+  pv_system_output_kw__installed: "System Output (kW)",
+  battery_capacity_kwh__installed: "Capacity - Installed (kWh)",
+  battery_capacity_kwh_design: "Capacity - Design (kWh)",
+  battery_control_installed: "Battery Control Type",
+  all_electric: "Electric DHW & HVAC",
+};
+
+const COLUMN_VALUE_OVERRIDES = {
+  ceiling_insulation_type: ["SprayFoam","Fiberglass","Cellulose"],
+  ceiling_framing: ["2x6 24InchOC","2x6 16InchOC","2x4 16InchOC","2x4 24InchOC","2x10 16InchOC","2x12 16InchOC"],
+  wall_insulation_type: ["SprayFoam","Cellulose","Fiberglass"],
+  wall_framing: ["2x6 16InchOC","2x4 16InchOC","2x6 24InchOC"],
+};
+
+const COLUMN_PATTERN_OVERRIDES = {
+  heating_unit_type: [
+    { pattern: /HeatPump|HP/i, label: "Heat Pump" },
+    { pattern: /Furnace|Boiler|Hydronic/i, label: "Gas" },
+    { pattern: /Electric/i, label: "Other Electric" },
+  ],
+  cooling_unit_type: [
+    { pattern: /AC|SPVAC/i, label: "Air Conditioner" },
+    { pattern: /HP|HeatPump|VCHP|PTHP|SPVHP/i, label: "Heat Pump" },
+    { pattern: /NoCooling/i, label: "No Cooling" },
+  ],
+};
+
+const EXCLUDE_EMPTY_COLS = ["slab_insulation_type","slab_max_r_value","wh_category","heating_unit_type","wh_type_detail"];
+
+const COLUMN_ALIASES = {
+  avg_shgc_detail: "avg_shgc",
+  avg_u_factor_detail: "avg_u_factor",
+};
+
+const BIN_OVERRIDES = {
+  avg_u_factor: { type:"custom", bins:[
+    {label:"< 0.19",min:0,max:0.19},{label:"0.19-0.24",min:0.19,max:0.24},{label:"0.24-0.29",min:0.24,max:0.29},
+    {label:"0.29-0.34",min:0.29,max:0.34},{label:"0.34-0.39",min:0.34,max:0.39},{label:"0.39-0.44",min:0.39,max:0.44},
+    {label:"0.44-0.50",min:0.44,max:0.50},{label:"> 0.50",min:0.50,max:10.0}
+  ], outlierMax:10.0 },
+  avg_u_factor_detail: { type:"custom", bins:[
+    {label:"< 0.24",min:0,max:0.24},
+    {label:"0.2400-0.2525",min:0.24,max:0.2525},{label:"0.2525-0.2650",min:0.2525,max:0.265},
+    {label:"0.2650-0.2775",min:0.265,max:0.2775},{label:"0.2775-0.2900",min:0.2775,max:0.29},
+    {label:"0.2900-0.3025",min:0.29,max:0.3025},{label:"0.3025-0.3150",min:0.3025,max:0.315},
+    {label:"0.3150-0.3275",min:0.315,max:0.3275},{label:"0.3275-0.3400",min:0.3275,max:0.34},
+    {label:"0.34+",min:0.34,max:10.0}
+  ], outlierMax:10.0 },
+  avg_shgc: { type:"custom", bins:[
+    {label:"< 0.20",min:0,max:0.20},{label:"0.20-0.25",min:0.20,max:0.25},{label:"0.25-0.30",min:0.25,max:0.30},
+    {label:"0.30-0.35",min:0.30,max:0.35},{label:"0.35-0.40",min:0.35,max:0.40},{label:"0.40-0.45",min:0.40,max:0.45},
+    {label:"0.45-0.50",min:0.45,max:0.50},{label:"> 0.50",min:0.50,max:1.0}
+  ], outlierMax:1.0 },
+  avg_shgc_detail: { type:"custom", bins:[
+    {label:"< 0.20",min:0,max:0.20},
+    {label:"0.20-0.22",min:0.20,max:0.22},{label:"0.22-0.24",min:0.22,max:0.24},{label:"0.24-0.26",min:0.24,max:0.26},{label:"0.26-0.28",min:0.26,max:0.28},
+    {label:"0.28-0.30",min:0.28,max:0.30},{label:"0.30-0.32",min:0.30,max:0.32},{label:"0.32-0.34",min:0.32,max:0.34},
+    {label:"0.34+",min:0.34,max:1.0}
+  ], outlierMax:1.0 },
+  window_count: { type:"custom", bins:[
+    {label:"1-5",min:1,max:6},{label:"6-10",min:6,max:11},{label:"11-15",min:11,max:16},{label:"16-20",min:16,max:21},
+    {label:"21-25",min:21,max:26},{label:"26-30",min:26,max:31},{label:"31-35",min:31,max:36},{label:"35+",min:36,max:99999}
+  ], outlierMax:99999 },
+  cfm50_corrected: { type:"custom", bins:[
+    {label:"0-250",min:0,max:250},{label:"250-500",min:250,max:500},{label:"500-750",min:500,max:750},{label:"750-1000",min:750,max:1000},
+    {label:"1000-1250",min:1000,max:1250},{label:"1250-1500",min:1250,max:1500},{label:"1500-1750",min:1500,max:1750},
+    {label:"1750-2000",min:1750,max:2000},{label:"2000+",min:2000,max:99999}
+  ], outlierMax:99999 },
+  ceiling_max_r_value: { type:"custom", bins:[
+    {label:"< 20",min:0,max:20},{label:"20-25",min:20,max:25},{label:"25-30",min:25,max:30},{label:"30-35",min:30,max:35},
+    {label:"35-40",min:35,max:40},{label:"40-45",min:40,max:45},{label:"45-50",min:45,max:50},{label:"50+",min:50,max:99999}
+  ], outlierMax:99999 },
+  wall_max_r_value: { type:"custom", bins:[
+    {label:"0-4",min:0,max:4},{label:"4-8",min:4,max:8},{label:"8-12",min:8,max:12},{label:"12-16",min:12,max:16},
+    {label:"16-18",min:16,max:18},{label:"18-20",min:18,max:20},{label:"20-22",min:20,max:22},{label:"22+",min:22,max:99999}
+  ], outlierMax:99999 },
+  pv_system_output_kw__installed: { type:"custom", bins:[
+    {label:"0-3",min:0,max:3},{label:"3-6",min:3,max:6},{label:"6-9",min:6,max:9},
+    {label:"9-12",min:9,max:12},{label:"12-15",min:12,max:15},{label:"15-18",min:15,max:18}
+  ], outlierMax:99999 },
+};
+
+const EFFICIENCY_DISTRIBUTIONS = {
+  _afue_distribution: {
+    filterCol: "heating_efficiency_type",
+    filterVal: "AFUE",
+    valueExpr: "CAST(heating_efficiency_value AS REAL)",
+    nullCheck: "heating_efficiency_value IS NOT NULL AND heating_efficiency_value != ''",
+    maxValue: 100,
+    customBins: [
+      { label: "< 80", min: 0, max: 80 },
+      { label: "80-82.5", min: 80, max: 82.5 },
+      { label: "82.5-85", min: 82.5, max: 85 },
+      { label: "85-87.5", min: 85, max: 87.5 },
+      { label: "87.5-90", min: 87.5, max: 90 },
+      { label: "90-92.5", min: 90, max: 92.5 },
+      { label: "92.5-95", min: 92.5, max: 95 },
+      { label: "95-97.5", min: 95, max: 97.5 },
+      { label: "97.5-100", min: 97.5, max: 100 },
+    ],
+  },
+  _hspf2_distribution: {
+    filterCol: "heating_efficiency_type",
+    filterVals: ["HSPF","HSPF2"],
+    valueExpr: "CASE WHEN heating_efficiency_type = 'HSPF' THEN ROUND(CAST(heating_efficiency_value AS REAL) * 0.85, 2) ELSE CAST(heating_efficiency_value AS REAL) END",
+    nullCheck: "heating_efficiency_value IS NOT NULL AND heating_efficiency_value != ''",
+    minValue: 2.5,
+    maxValue: 15,
+    customBins: [
+      { label: "< 7", min: 0, max: 7 },
+      { label: "7-8", min: 7, max: 8 },
+      { label: "8-9", min: 8, max: 9 },
+      { label: "9-10", min: 9, max: 10 },
+      { label: "10-11", min: 10, max: 11 },
+      { label: "> 11", min: 11, max: 100 },
+    ],
+  },
+  _seer2_distribution: {
+    filterCol: "cooling_efficiency_type",
+    filterVals: ["SEER","SEER2"],
+    valueExpr: "CASE WHEN cooling_efficiency_type = 'SEER' THEN ROUND(CAST(cooling_efficiency_value AS REAL) * 0.95, 2) ELSE CAST(cooling_efficiency_value AS REAL) END",
+    nullCheck: "cooling_efficiency_value IS NOT NULL AND cooling_efficiency_value != ''",
+    minValue: 10,
+    maxValue: 30,
+    customBins: [
+      { label: "< 13", min: 0, max: 13 },
+      { label: "13-14", min: 13, max: 14 },
+      { label: "14-15", min: 14, max: 15 },
+      { label: "15-16", min: 15, max: 16 },
+      { label: "16-17", min: 16, max: 17 },
+      { label: "17-18", min: 17, max: 18 },
+      { label: "18-19", min: 18, max: 19 },
+      { label: "19-20", min: 19, max: 20 },
+      { label: "20+", min: 20, max: 100 },
+    ],
+  },
+};
+
+// ── Database ────────────────────────────────────────────────
+
+const DB_PATH = path.join(__dirname, "data", "cheers_data.db");
+let db;
+try {
+  try {
+    const dbRW = new Database(DB_PATH, { readonly: false });
+    dbRW.exec("DROP VIEW IF EXISTS hvac_afue");
+    dbRW.exec("DROP VIEW IF EXISTS hvac_hspf2");
+    dbRW.exec("DROP VIEW IF EXISTS hvac_seer2");
+    dbRW.exec("DROP VIEW IF EXISTS water_heating_combined");
+    dbRW.exec(`CREATE VIEW water_heating_combined AS
+      SELECT registration_number, registration_date, signature_date, climate_zone, zip,
+        CASE WHEN wh_category IS NULL OR wh_category = '' THEN
+          CASE WHEN fuel_source = 'WaterHeatingHP' THEN 'Heat Pump' ELSE 'Unknown' END
+        ELSE wh_category END as wh_category,
+        CASE
+          WHEN fuel_source = 'WaterHeatingHP' OR wh_category = 'Heat Pump' THEN 'Heat Pump'
+          WHEN fuel_source = 'NaturalGas' AND wh_category = 'Gas Tankless' THEN 'Natural Gas Tankless'
+          WHEN fuel_source = 'NaturalGas' THEN 'Natural Gas Tanked'
+          WHEN fuel_source IN ('Propane','PropaneGas') AND wh_category = 'Gas Tankless' THEN 'Propane Tankless'
+          WHEN fuel_source IN ('Propane','PropaneGas') THEN 'Propane Tanked'
+          WHEN fuel_source = 'Electricity' OR wh_category LIKE '%Electric%' OR wh_category = 'Resistance' THEN 'Other Electric'
+          ELSE 'Unknown'
+        END as wh_type_detail,
+        fuel_source, 'Design (PLB02)' as form_type, source_file
+      FROM water_heating_design
+      UNION ALL
+      SELECT registration_number, registration_date, signature_date, climate_zone, zip,
+        CASE WHEN wh_category IS NULL OR wh_category = '' THEN
+          CASE WHEN fuel_source = 'WaterHeatingHP' THEN 'Heat Pump' ELSE 'Unknown' END
+        ELSE wh_category END as wh_category,
+        CASE
+          WHEN fuel_source = 'WaterHeatingHP' OR wh_category = 'Heat Pump' THEN 'Heat Pump'
+          WHEN fuel_source = 'NaturalGas' AND wh_category = 'Gas Tankless' THEN 'Natural Gas Tankless'
+          WHEN fuel_source = 'NaturalGas' THEN 'Natural Gas Tanked'
+          WHEN fuel_source IN ('Propane','PropaneGas') AND wh_category = 'Gas Tankless' THEN 'Propane Tankless'
+          WHEN fuel_source IN ('Propane','PropaneGas') THEN 'Propane Tanked'
+          WHEN fuel_source = 'Electricity' OR wh_category LIKE '%Electric%' OR wh_category = 'Resistance' THEN 'Other Electric'
+          ELSE 'Unknown'
+        END as wh_type_detail,
+        fuel_source, 'HERS (PLB22)' as form_type, source_file
+      FROM water_heating_hers`);
+    dbRW.close();
+    console.log("Database views created/verified.");
+  } catch (e) {
+    console.warn("Note: DB read-only. Views must be pre-created with create-views.js");
   }
-  return allSheetNames;
+  db = new Database(DB_PATH, { readonly: true });
+  db.pragma("journal_mode = WAL");
+  console.log("Database connected (readonly):", DB_PATH);
+} catch (e) { console.error("Failed to open database:", e.message); }
+
+// ── Security ────────────────────────────────────────────────
+
+function validateColumn(t, c) { if (!c || c === "__none__") return false; const w = SPLIT_BY_WHITELIST[t]; return w ? w.includes(c) : false; }
+function validateTable(t) { return VISIBLE_TABLES.includes(t); }
+function escapeHtml(s) { return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;"); }
+
+// ── Helpers ─────────────────────────────────────────────────
+
+function getTableMeta(tableName) {
+  const whitelist = SPLIT_BY_WHITELIST[tableName] || [];
+  const splitColumns = whitelist.map(c => ({ value: c, label: COLUMN_DISPLAY_NAMES[c] || c }));
+  const allColumns = db.prepare(`PRAGMA table_info("${tableName}")`).all().map(c => c.name);
+  const hasDateCol = allColumns.includes(DATE_COL);
+  const hasClimateCol = allColumns.includes(CLIMATE_COL);
+  let years = [], monthsByYear = {};
+  if (hasDateCol) {
+    const yr = db.prepare(`SELECT DISTINCT CAST(substr("${DATE_COL}",1,4) AS INTEGER) as y FROM "${tableName}" WHERE "${DATE_COL}" IS NOT NULL AND "${DATE_COL}" != '' AND (CAST(substr("${DATE_COL}",1,4) AS INTEGER) > 2024 OR (CAST(substr("${DATE_COL}",1,4) AS INTEGER) = 2024 AND CAST(substr("${DATE_COL}",6,2) AS INTEGER) >= 10)) ORDER BY y`).all();
+    years = yr.map(r => r.y);
+    years.forEach(y => {
+      const mr = db.prepare(`SELECT DISTINCT CAST(substr("${DATE_COL}",6,2) AS INTEGER)-1 as m FROM "${tableName}" WHERE CAST(substr("${DATE_COL}",1,4) AS INTEGER)=? AND "${DATE_COL}" IS NOT NULL AND "${DATE_COL}" != '' ORDER BY m`).all(y);
+      monthsByYear[y] = mr.map(r => r.m);
+    });
+  }
+  let climateZones = [];
+  if (hasClimateCol) {
+    const cz = db.prepare(`SELECT DISTINCT "${CLIMATE_COL}" as cz FROM "${tableName}" WHERE "${CLIMATE_COL}" IS NOT NULL AND "${CLIMATE_COL}" != ''`).all();
+    climateZones = cz.map(r => r.cz).sort((a,b) => { const na=parseFloat(a),nb=parseFloat(b); if(!isNaN(na)&&!isNaN(nb))return na-nb; return String(a).localeCompare(String(b)); });
+  }
+  let totalRows;
+  if (hasDateCol) {
+    totalRows = db.prepare(`SELECT COUNT(*) as c FROM "${tableName}" WHERE ("${DATE_COL}" IS NULL OR "${DATE_COL}" = '' OR CAST(substr("${DATE_COL}",1,4) AS INTEGER) > 2024 OR (CAST(substr("${DATE_COL}",1,4) AS INTEGER) = 2024 AND CAST(substr("${DATE_COL}",6,2) AS INTEGER) >= 10))`).get().c;
+  } else { totalRows = db.prepare(`SELECT COUNT(*) as c FROM "${tableName}"`).get().c; }
+  return { splitColumns, totalRows, hasDateCol, hasClimateCol, years, monthsByYear, climateZones, description: TABLE_DESCRIPTIONS[tableName] || "" };
 }
 
-function loadDataFiles() {
-  const dataDir = path.join(__dirname, "data");
-  if (!fs.existsSync(dataDir)) { fs.mkdirSync(dataDir); return; }
+function makeValueGroupExpr(colName) {
+  const patterns = COLUMN_PATTERN_OVERRIDES[colName];
+  if (patterns) {
+    const tbl = colName.includes("heating") ? "hvac" : "hvac";
+    const dv = db.prepare(`SELECT DISTINCT "${colName}" as v FROM hvac WHERE "${colName}" IS NOT NULL AND "${colName}" != ''`).all().map(r=>r.v);
+    const mapping = {};
+    dv.forEach(v => { for (const p of patterns) { if (p.pattern.test(v)) { mapping[v] = p.label; break; } } });
+    const cases = Object.entries(mapping).map(([v,l]) => `WHEN "${colName}" = '${v}' THEN '${l}'`).join("\n    ");
+    return `CASE\n    ${cases}\n    ELSE NULL\n  END`;
+  }
+  const allowed = COLUMN_VALUE_OVERRIDES[colName];
+  if (!allowed) return null;
+  const cases = allowed.map(v => `WHEN "${colName}" = '${v}' THEN '${v}'`).join("\n    ");
+  return `CASE\n    ${cases}\n    ELSE 'Other'\n  END`;
+}
 
-  const files = fs.readdirSync(dataDir).filter((f) => {
-    const ext = path.extname(f).toLowerCase();
-    return [".csv", ".xlsx", ".xls"].includes(ext) && !f.startsWith("~$");
-  });
-
-  files.forEach((filename) => {
-    try {
-      const filepath = path.join(dataDir, filename);
-      const wb = XLSX.readFile(filepath, { cellDates: true });
-      const sheets = {};
-
-      const visibleSheets = getVisibleSheets(filename, wb.SheetNames);
-
-      wb.SheetNames.forEach((sheetName) => {
-        if (!visibleSheets.includes(sheetName)) {
-          console.log(`    Sheet "${sheetName}": skipped (hidden)`);
-          return;
-        }
-        const rawRows = XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { defval: "", raw: false, dateNF: "yyyy-mm-dd" });
-
-        // Clean headers
-        let rows = rawRows.map((r) => {
-          const c = {};
-          Object.keys(r).forEach((k) => { c[k.trim()] = r[k]; });
-          return c;
-        });
-
-        // Filter by date
-        rows = filterRows(rows);
-
-        const allColumns = rows.length > 0 ? Object.keys(rows[0]) : [];
-        const dateCol = findDateCol(rows);
-        const climateCol = findClimateCol(allColumns);
-
-        // Detect which columns are non-numeric (useful for split-by) 
-        // Keep: date col, climate col, and string/categorical columns
-        // Drop: large numeric-only columns that aren't useful for grouping
-        const keepCols = new Set();
-        if (dateCol) keepCols.add(dateCol);
-        if (climateCol) keepCols.add(climateCol);
-
-        allColumns.forEach((col) => {
-          // Always keep columns with short unique value counts (categorical)
-          const sample = rows.slice(0, 500).map((r) => r[col]).filter((v) => v !== "" && v != null);
-          const uniqueVals = new Set(sample);
-          // Keep if it's categorical (fewer than 200 unique values in sample)
-          // or if it's a known useful column (date, climate)
-          if (uniqueVals.size <= 200 || keepCols.has(col)) {
-            keepCols.add(col);
-          }
-          // Also keep numeric columns that might be useful for binned X-axis
-          const numCount = sample.filter((v) => typeof v === "number" || (!isNaN(Number(v)) && v !== "")).length;
-          if (sample.length > 0 && numCount / sample.length > 0.7) {
-            keepCols.add(col);
-          }
-        });
-
-        // Strip rows down to only kept columns
-        if (keepCols.size < allColumns.length) {
-          rows = rows.map((r) => {
-            const slim = {};
-            keepCols.forEach((col) => { slim[col] = r[col]; });
-            return slim;
-          });
-          console.log(`    Sheet "${sheetName}": ${rows.length} rows, ${keepCols.size}/${allColumns.length} cols kept, date: ${dateCol || "(none)"}, climate: ${climateCol || "(none)"}`);
-        } else {
-          console.log(`    Sheet "${sheetName}": ${rows.length} rows, ${allColumns.length} cols, date: ${dateCol || "(none)"}, climate: ${climateCol || "(none)"}`);
-        }
-
-        const columns = rows.length > 0 ? Object.keys(rows[0]) : [];
-        sheets[sheetName] = { rows, columns, dateCol, climateCol };      });
-
-      datasets[filename] = { sheets, sheetNames: visibleSheets };
-      const totalRows = Object.values(sheets).reduce((sum, s) => sum + s.rows.length, 0);
-      console.log(`  ${filename}: ${wb.SheetNames.length} sheet(s), ${totalRows} total rows`);
-    } catch (err) {
-      console.error(`  Failed to load ${filename}:`, err.message);
+function detectNumericAndBin(tableName, colName) {
+  if (!validateColumn(tableName, colName)) return { isNumeric: false };
+  const override = BIN_OVERRIDES[colName];
+  if (override) {
+    if (override.type === "custom") return { isNumeric: true, custom: true, override };
+    const binSize = (override.max - override.min) / override.bins;
+    return { isNumeric: true, binSize, binMin: override.min, lowerFence: override.min, upperFence: override.max };
+  }
+  try {
+    const sample = db.prepare(`SELECT "${colName}" as v FROM "${tableName}" WHERE "${colName}" IS NOT NULL AND "${colName}" != '' LIMIT 200`).all();
+    const nc = sample.filter(r => !isNaN(Number(r.v)) && r.v !== "").length;
+    if (sample.length === 0 || nc / sample.length <= 0.7) return { isNumeric: false };
+  } catch (e) { return { isNumeric: false }; }
+  try {
+    const stats = db.prepare(`SELECT COUNT(*) as cnt FROM "${tableName}" WHERE "${colName}" IS NOT NULL AND "${colName}" != ''`).get();
+    if (!stats || stats.cnt === 0) return { isNumeric: false };
+    const q1r = db.prepare(`SELECT CAST("${colName}" AS REAL) as v FROM "${tableName}" WHERE "${colName}" IS NOT NULL AND "${colName}" != '' ORDER BY CAST("${colName}" AS REAL) LIMIT 1 OFFSET ${Math.floor(stats.cnt*0.25)}`).get();
+    const q3r = db.prepare(`SELECT CAST("${colName}" AS REAL) as v FROM "${tableName}" WHERE "${colName}" IS NOT NULL AND "${colName}" != '' ORDER BY CAST("${colName}" AS REAL) LIMIT 1 OFFSET ${Math.floor(stats.cnt*0.75)}`).get();
+    if (!q1r || !q3r) return { isNumeric: false };
+    const iqr = q3r.v - q1r.v, lf = q1r.v - 3*iqr, uf = q3r.v + 3*iqr;
+    const fenced = db.prepare(`SELECT MIN(CAST("${colName}" AS REAL)) as mn, MAX(CAST("${colName}" AS REAL)) as mx, COUNT(*) as cnt FROM "${tableName}" WHERE "${colName}" IS NOT NULL AND "${colName}" != '' AND CAST("${colName}" AS REAL) >= ? AND CAST("${colName}" AS REAL) <= ?`).get(lf, uf);
+    if (!fenced || fenced.cnt === 0) return { isNumeric: false };
+    let mn = fenced.mn, mx = fenced.mx, range = mx - mn;
+    const numBins = Math.min(Math.max(Math.ceil(Math.log2(fenced.cnt)+1),5),10);
+    let binSize = range / numBins;
+    if (binSize > 0) {
+      const mag = Math.pow(10, Math.floor(Math.log10(binSize))), res = binSize / mag;
+      if (res <= 1.5) binSize = mag; else if (res <= 3.5) binSize = 2.5*mag; else if (res <= 7.5) binSize = 5*mag; else binSize = 10*mag;
+      mn = Math.floor(mn/binSize)*binSize;
+      while ((mx-mn)/binSize > 10) { binSize *= 2; mn = Math.floor(mn/binSize)*binSize; }
     }
-  });
+    return { isNumeric: true, binSize, binMin: mn, lowerFence: lf, upperFence: uf };
+  } catch (e) { return { isNumeric: false }; }
+}
+
+function makeCustomBinExpr(col, ov) {
+  const cases = ov.bins.map(b => `WHEN CAST("${col}" AS REAL) >= ${b.min} AND CAST("${col}" AS REAL) < ${b.max} THEN '${b.label}'`).join("\n    ");
+  const last = ov.bins[ov.bins.length-1];
+  return `CASE\n    ${cases}\n    WHEN CAST("${col}" AS REAL) >= ${last.min} AND CAST("${col}" AS REAL) <= ${last.max} THEN '${last.label}'\n    ELSE 'Outliers'\n  END`;
+}
+function makeCustomBinSortExpr(col, ov) {
+  const cases = ov.bins.map((b,i) => `WHEN CAST("${col}" AS REAL) >= ${b.min} AND CAST("${col}" AS REAL) < ${b.max} THEN ${i}`).join("\n    ");
+  const last = ov.bins[ov.bins.length-1];
+  return `CASE\n    ${cases}\n    WHEN CAST("${col}" AS REAL) >= ${last.min} AND CAST("${col}" AS REAL) <= ${last.max} THEN ${ov.bins.length-1}\n    ELSE ${ov.bins.length}\n  END`;
+}
+function makeBinExpr(col, bs, bm, lf, uf) {
+  const fmt = Number.isInteger(bs) ? 0 : 2;
+  return `CASE WHEN CAST("${col}" AS REAL) < ${lf} OR CAST("${col}" AS REAL) > ${uf} THEN 'Outliers' ELSE CAST(ROUND(FLOOR((CAST("${col}" AS REAL)-${bm})/${bs})*${bs}+${bm},${fmt}) AS TEXT)||'-'||CAST(ROUND(FLOOR((CAST("${col}" AS REAL)-${bm})/${bs})*${bs}+${bm}+${bs},${fmt}) AS TEXT) END`;
+}
+function makeBinSortExpr(col, bs, bm, lf, uf) {
+  return `CASE WHEN CAST("${col}" AS REAL)<${lf} OR CAST("${col}" AS REAL)>${uf} THEN 99999 ELSE FLOOR((CAST("${col}" AS REAL)-${bm})/${bs}) END`;
+}
+
+// ── Query builder ───────────────────────────────────────────
+
+function buildQuery(tableName, filters, splitBy, timeGroup) {
+  const VALID_TG = ["none","full","year","quarter","month","yearquarter","yearmonth"];
+  if (timeGroup && !VALID_TG.includes(timeGroup)) timeGroup = "full";
+
+  const conditions = [], params = [];
+  const allCols = db.prepare(`PRAGMA table_info("${tableName}")`).all().map(c => c.name);
+
+  if (allCols.includes(DATE_COL)) {
+    conditions.push(`("${DATE_COL}" IS NULL OR "${DATE_COL}"='' OR CAST(substr("${DATE_COL}",1,4) AS INTEGER)>2024 OR (CAST(substr("${DATE_COL}",1,4) AS INTEGER)=2024 AND CAST(substr("${DATE_COL}",6,2) AS INTEGER)>=10))`);
+  }
+  if (tableName === "all_electric") conditions.push(`"all_electric" IN ('Yes','No')`);
+
+  if (allCols.includes(CLIMATE_COL) && filters.climateZones && filters.climateZones.length > 0) {
+    conditions.push(`"${CLIMATE_COL}" IN (${filters.climateZones.map(()=>"?").join(",")})`);
+    params.push(...filters.climateZones);
+  }
+  if (allCols.includes(DATE_COL) && filters.years && filters.years.length > 0) {
+    conditions.push(`CAST(substr("${DATE_COL}",1,4) AS INTEGER) IN (${filters.years.map(()=>"?").join(",")})`);
+    params.push(...filters.years);
+  }
+  if (allCols.includes(DATE_COL) && filters.quarters && filters.quarters.length > 0) {
+    conditions.push(`(${filters.quarters.map(()=>`CAST(CEIL(CAST(substr("${DATE_COL}",6,2) AS REAL)/3.0) AS INTEGER)=?`).join(" OR ")})`);
+    params.push(...filters.quarters);
+  }
+  if (allCols.includes(DATE_COL) && filters.months && filters.months.length > 0) {
+    conditions.push(`(${filters.months.map(()=>`(CAST(substr("${DATE_COL}",1,4) AS INTEGER)=? AND CAST(substr("${DATE_COL}",6,2) AS INTEGER)-1=?)`).join(" OR ")})`);
+    filters.months.forEach(m => { const [y,mo] = m.split("-"); params.push(parseInt(y),parseInt(mo)); });
+  }
+
+  const useTime = timeGroup && timeGroup !== "none" && timeGroup !== "full" && allCols.includes(DATE_COL);
+  let groupExpr, sortExpr;
+  if (useTime) {
+    switch (timeGroup) {
+      case "year": groupExpr=`substr("${DATE_COL}",1,4)`; sortExpr=groupExpr; break;
+      case "quarter": groupExpr=`'Q'||CAST(CEIL(CAST(substr("${DATE_COL}",6,2) AS REAL)/3.0) AS INTEGER)`; sortExpr=`CEIL(CAST(substr("${DATE_COL}",6,2) AS REAL)/3.0)`; break;
+      case "month": groupExpr=`CASE CAST(substr("${DATE_COL}",6,2) AS INTEGER) WHEN 1 THEN 'Jan' WHEN 2 THEN 'Feb' WHEN 3 THEN 'Mar' WHEN 4 THEN 'Apr' WHEN 5 THEN 'May' WHEN 6 THEN 'Jun' WHEN 7 THEN 'Jul' WHEN 8 THEN 'Aug' WHEN 9 THEN 'Sep' WHEN 10 THEN 'Oct' WHEN 11 THEN 'Nov' WHEN 12 THEN 'Dec' END`; sortExpr=`substr("${DATE_COL}",6,2)`; break;
+      case "yearquarter": groupExpr=`substr("${DATE_COL}",1,4)||' Q'||CAST(CEIL(CAST(substr("${DATE_COL}",6,2) AS REAL)/3.0) AS INTEGER)`; sortExpr=`substr("${DATE_COL}",1,4)||'-'||CAST(CEIL(CAST(substr("${DATE_COL}",6,2) AS REAL)/3.0) AS INTEGER)`; break;
+      case "yearmonth": groupExpr=`substr("${DATE_COL}",1,7)`; sortExpr=groupExpr; break;
+      default: groupExpr="'All'"; sortExpr="'0'";
+    }
+  } else { groupExpr="'All'"; sortExpr="'0'"; }
+
+  if (useTime && (timeGroup === "quarter" || timeGroup === "yearquarter")) {
+    conditions.push(`CAST(substr("${DATE_COL}",6,2) AS INTEGER) BETWEEN 1 AND 12`);
+  }
+
+  const useSplit = splitBy && splitBy !== "__none__" && validateColumn(tableName, splitBy);
+
+  // ── EFFICIENCY DISTRIBUTIONS ──
+  const effDist = useSplit ? EFFICIENCY_DISTRIBUTIONS[splitBy] : null;
+  if (effDist) {
+    if (effDist.filterVal) {
+      conditions.push(`"${effDist.filterCol}"='${effDist.filterVal}'`);
+    } else if (effDist.filterVals) {
+      conditions.push(`"${effDist.filterCol}" IN (${effDist.filterVals.map(v=>`'${v}'`).join(",")})`);
+    }
+    conditions.push(effDist.nullCheck);
+    if (effDist.minValue != null) {
+      conditions.push(`(${effDist.valueExpr}) >= ${effDist.minValue}`);
+    }
+    if (effDist.maxValue != null) {
+      conditions.push(`(${effDist.valueExpr}) <= ${effDist.maxValue}`);
+    }
+
+    const where = "WHERE " + conditions.join(" AND ");
+
+    // ── Custom bins (explicit bin definitions) ──
+    if (effDist.customBins) {
+      const ve = effDist.valueExpr;
+      const bins = effDist.customBins;
+      const binCases = bins.map((b, i) => {
+        if (i === bins.length - 1) {
+          return `WHEN (${ve}) >= ${b.min} AND (${ve}) <= ${b.max} THEN '${b.label}'`;
+        }
+        return `WHEN (${ve}) >= ${b.min} AND (${ve}) < ${b.max} THEN '${b.label}'`;
+      }).join("\n      ");
+      const sortCases = bins.map((b, i) => {
+        if (i === bins.length - 1) {
+          return `WHEN (${ve}) >= ${b.min} AND (${ve}) <= ${b.max} THEN ${i}`;
+        }
+        return `WHEN (${ve}) >= ${b.min} AND (${ve}) < ${b.max} THEN ${i}`;
+      }).join("\n      ");
+      const binExpr = `CASE\n      ${binCases}\n      ELSE 'Other'\n    END`;
+      const binSort = `CASE\n      ${sortCases}\n      ELSE ${bins.length}\n    END`;
+      return { sql: `SELECT ${groupExpr} as name, ${sortExpr} as sort_key, ${binExpr} as series, ${binSort} as series_sort, COUNT(*) as cnt FROM "${tableName}" ${where} GROUP BY name, series ORDER BY sort_key, series_sort`, params, useSplit: true };
+    }
+
+    try {
+      const range = db.prepare(`SELECT MIN(${effDist.valueExpr}) as mn, MAX(${effDist.valueExpr}) as mx, COUNT(*) as cnt FROM "${tableName}" ${where}`).all(...params)[0];
+      if (range && range.cnt > 0 && range.mn !== null && range.mx !== null) {
+        let mn, mx, binSize;
+        if (effDist.fixedBinSize) {
+          binSize = effDist.fixedBinSize;
+          mn = effDist.minValue != null ? effDist.minValue : Math.floor(range.mn / binSize) * binSize;
+          mx = effDist.maxValue != null ? effDist.maxValue : range.mx;
+        } else {
+          mn = range.mn; mx = range.mx;
+          binSize = (mx - mn) / Math.min(10, Math.max(5, Math.ceil(Math.log2(range.cnt)+1)));
+          if (binSize > 0) {
+            const mag = Math.pow(10, Math.floor(Math.log10(binSize))), res = binSize/mag;
+            if (res<=1.5) binSize=mag; else if (res<=3.5) binSize=2.5*mag; else if (res<=7.5) binSize=5*mag; else binSize=10*mag;
+            mn = Math.floor(mn/binSize)*binSize;
+            while ((mx-mn)/binSize > 10) { binSize*=2; mn=Math.floor(mn/binSize)*binSize; }
+          } else { binSize=1; mn=Math.floor(range.mn); }
+        }
+        const fmt = Number.isInteger(binSize)?0:1;
+        const binExpr = `CAST(ROUND(FLOOR((${effDist.valueExpr}-${mn})/${binSize})*${binSize}+${mn},${fmt}) AS TEXT)||'-'||CAST(ROUND(FLOOR((${effDist.valueExpr}-${mn})/${binSize})*${binSize}+${mn}+${binSize},${fmt}) AS TEXT)`;
+        const binSort = `FLOOR((${effDist.valueExpr}-${mn})/${binSize})`;
+        return { sql: `SELECT ${groupExpr} as name, ${sortExpr} as sort_key, ${binExpr} as series, ${binSort} as series_sort, COUNT(*) as cnt FROM "${tableName}" ${where} GROUP BY name, series ORDER BY sort_key, series_sort`, params, useSplit: true };
+      }
+    } catch (e) { console.error("Efficiency dist error:", e.message); }
+    return { sql: `SELECT ${groupExpr} as name, ${sortExpr} as sort_key, COUNT(*) as cnt FROM "${tableName}" ${where} GROUP BY name ORDER BY sort_key`, params, useSplit: false };
+  }
+
+  // ── NORMAL SPLIT ──
+  const realSplitBy = COLUMN_ALIASES[splitBy] || splitBy;
+  if (useSplit && EXCLUDE_EMPTY_COLS.includes(realSplitBy)) conditions.push(`"${realSplitBy}" IS NOT NULL AND "${realSplitBy}" != ''`);
+  const where = conditions.length > 0 ? "WHERE "+conditions.join(" AND ") : "";
+
+  if (useSplit) {
+    const splitBin = detectNumericAndBin(tableName, splitBy);
+    let splitExpr, splitSortExpr;
+    if (splitBin.isNumeric && splitBin.custom) { splitExpr=makeCustomBinExpr(realSplitBy,splitBin.override); splitSortExpr=makeCustomBinSortExpr(realSplitBy,splitBin.override); }
+    else if (splitBin.isNumeric) { splitExpr=makeBinExpr(realSplitBy,splitBin.binSize,splitBin.binMin,splitBin.lowerFence,splitBin.upperFence); splitSortExpr=makeBinSortExpr(realSplitBy,splitBin.binSize,splitBin.binMin,splitBin.lowerFence,splitBin.upperFence); }
+    else { const vg=makeValueGroupExpr(realSplitBy); if(vg){splitExpr=vg;splitSortExpr=vg;}else{splitExpr=`"${realSplitBy}"`;splitSortExpr=`"${realSplitBy}"`;} }
+    const hasNullElse=makeValueGroupExpr(realSplitBy)&&COLUMN_PATTERN_OVERRIDES[realSplitBy];
+    return { sql: `SELECT ${groupExpr} as name, ${sortExpr} as sort_key, ${splitExpr} as series, ${splitSortExpr} as series_sort, COUNT(*) as cnt FROM "${tableName}" ${where} GROUP BY name, series ${hasNullElse?"HAVING series IS NOT NULL":""} ORDER BY sort_key, series_sort`, params, useSplit: true };
+  }
+  return { sql: `SELECT ${groupExpr} as name, ${sortExpr} as sort_key, COUNT(*) as cnt FROM "${tableName}" ${where} GROUP BY name ORDER BY sort_key`, params, useSplit: false };
 }
 
 // ── User store ──────────────────────────────────────────────
 
 const USERS_FILE = path.join(__dirname, "users.json");
-function loadUsers() { try { return JSON.parse(fs.readFileSync(USERS_FILE, "utf8")); } catch (e) { return {}; } }
-function saveUsers(users) { fs.writeFileSync(USERS_FILE, JSON.stringify(users, null, 2)); }
-function hashPassword(password, salt) {
-  if (!salt) salt = crypto.randomBytes(16).toString("hex");
-  const hash = crypto.pbkdf2Sync(password, salt, 10000, 64, "sha512").toString("hex");
-  return { hash, salt };
-}
-function verifyPassword(password, stored) { const { hash } = hashPassword(password, stored.salt); return hash === stored.hash; }
+function loadUsers() { try { return JSON.parse(fs.readFileSync(USERS_FILE, "utf8")); } catch(e) { return {}; } }
+function saveUsers(u) { fs.writeFileSync(USERS_FILE, JSON.stringify(u, null, 2)); }
+function hashPassword(p, salt) { if(!salt)salt=crypto.randomBytes(16).toString("hex"); const hash=crypto.pbkdf2Sync(p,salt,10000,64,"sha512").toString("hex"); return {hash,salt}; }
+function verifyPassword(p, stored) { return hashPassword(p,stored.salt).hash === stored.hash; }
 
 // ── Middleware ───────────────────────────────────────────────
 
 app.use(cookieParser());
 app.use(express.urlencoded({ extended: true }));
-
-app.post("/webhook", express.raw({ type: "application/json" }), async (req, res) => {
-  const sig = req.headers["stripe-signature"];
-  const whSecret = process.env.STRIPE_WEBHOOK_SECRET;
-  let event;
-  try { event = whSecret ? stripe.webhooks.constructEvent(req.body, sig, whSecret) : JSON.parse(req.body); }
-  catch (err) { return res.status(400).send(`Webhook Error: ${err.message}`); }
-  switch (event.type) {
-    case "checkout.session.completed": console.log("New sub:", event.data.object.customer_email); break;
-    case "customer.subscription.deleted": console.log("Sub cancelled:", event.data.object.id); break;
-  }
-  res.json({ received: true });
+app.post("/webhook", express.raw({type:"application/json"}), async (req,res) => {
+  let event; try { const whS=process.env.STRIPE_WEBHOOK_SECRET; event=whS?stripe.webhooks.constructEvent(req.body,req.headers["stripe-signature"],whS):JSON.parse(req.body); } catch(e){return res.status(400).send("Error");}
+  if(event.type==="checkout.session.completed")console.log("New sub:",event.data.object.customer_email);
+  res.json({received:true});
 });
-
 app.use(express.json());
-app.use("/static", express.static(path.join(__dirname, "public")));
+app.use("/static", express.static(path.join(__dirname,"public")));
 
-// ── Auth ────────────────────────────────────────────────────
-
-function createToken(email, stripeCustomerId) { return jwt.sign({ email, stripeCustomerId }, JWT_SECRET, { expiresIn: "24h" }); }
-
-function verifyAuth(req, res, next) {
-  const token = req.cookies.session;
-  if (!token) return res.redirect("/login");
-  try { req.user = jwt.verify(token, JWT_SECRET); next(); }
-  catch (e) { res.clearCookie("session"); return res.redirect("/login"); }
+function createToken(e,s){return jwt.sign({email:e,stripeCustomerId:s},JWT_SECRET,{expiresIn:"24h"});}
+function verifyAuth(req,res,next){const t=req.cookies.session;if(!t)return res.redirect("/login");try{req.user=jwt.verify(t,JWT_SECRET);next();}catch(e){res.clearCookie("session");res.redirect("/login");}}
+function verifyAuthAPI(req,res,next){const t=req.cookies.session;if(!t)return res.status(401).json({error:"Not authenticated"});try{req.user=jwt.verify(t,JWT_SECRET);next();}catch(e){res.clearCookie("session");res.status(401).json({error:"Session expired"});}}
+async function checkActiveSubscription(email){
+  const customers=await stripe.customers.list({email,limit:1});if(!customers.data.length)return{active:false,customerId:null};
+  const c=customers.data[0];const subs=await stripe.subscriptions.list({customer:c.id,status:"active",limit:1});
+  if(subs.data.length>0)return{active:true,customerId:c.id};
+  const trial=await stripe.subscriptions.list({customer:c.id,status:"trialing",limit:1});
+  return{active:trial.data.length>0,customerId:c.id};
 }
 
-function verifyAuthAPI(req, res, next) {
-  const token = req.cookies.session;
-  if (!token) return res.status(401).json({ error: "Not authenticated" });
-  try { req.user = jwt.verify(token, JWT_SECRET); next(); }
-  catch (e) { res.clearCookie("session"); return res.status(401).json({ error: "Session expired" }); }
-}
+const authLimiter=rateLimit({windowMs:15*60*1000,max:10,message:"Too many attempts.",standardHeaders:true,legacyHeaders:false});
+const apiLimiter=rateLimit({windowMs:60*1000,max:120,message:{error:"Too many requests."},standardHeaders:true,legacyHeaders:false});
 
-async function checkActiveSubscription(email) {
-  const customers = await stripe.customers.list({ email, limit: 1 });
-  if (!customers.data.length) return { active: false, customerId: null };
-  const customer = customers.data[0];
-  const subs = await stripe.subscriptions.list({ customer: customer.id, status: "active", limit: 1 });
-  if (subs.data.length > 0) return { active: true, customerId: customer.id };
-  const trial = await stripe.subscriptions.list({ customer: customer.id, status: "trialing", limit: 1 });
-  return { active: trial.data.length > 0, customerId: customer.id };
-}
+// ── API ─────────────────────────────────────────────────────
 
-// ── API: File list ──────────────────────────────────────────
-
-app.get("/api/files", verifyAuthAPI, (req, res) => {
-  const result = {};
-  Object.keys(datasets).forEach((f) => {
-    const visible = getVisibleSheets(f, datasets[f].sheetNames);
-    if (visible.length > 0) result[f] = visible;
-  });
+app.get("/api/files",verifyAuthAPI,apiLimiter,(req,res)=>{
+  const result={};VISIBLE_TABLES.forEach(t=>{try{db.prepare(`SELECT 1 FROM "${t}" LIMIT 1`).get();result[t]=[TABLE_DISPLAY_NAMES[t]||t];}catch(e){}});
   res.json(result);
 });
 
-// ── API: Metadata ───────────────────────────────────────────
-
-app.get("/api/meta/:filename", verifyAuthAPI, (req, res) => {
-  const file = datasets[req.params.filename];
-  if (!file) return res.status(404).json({ error: "File not found" });
-
-  const sheetName = req.query.sheet || file.sheetNames[0];
-  const ds = file.sheets[sheetName];
-  if (!ds) return res.status(404).json({ error: "Sheet not found" });
-
-  const columns = ds.columns;
-  const dateCol = ds.dateCol;
-  const climateCol = ds.climateCol;
-  const hasDateCol = !!dateCol;
-  const hasClimateCol = !!climateCol;
-
-  // Detect numeric columns
-  const numericCols = [];
-  columns.forEach((col) => {
-    const sample = ds.rows.slice(0, 100).map((r) => r[col]).filter((v) => v !== "" && v != null);
-    const numCount = sample.filter((v) => typeof v === "number" || (!isNaN(Number(v)) && v !== "")).length;
-    if (sample.length > 0 && numCount / sample.length > 0.7) numericCols.push(col);
-  });
-
-  // Extract years/months
-  let years = [], monthsByYear = {};
-  if (hasDateCol) {
-    const ySet = new Set(), mByY = {};
-    ds.rows.forEach((r) => {
-      const d = parseDate(r[dateCol]);
-      if (!d) return;
-      const y = d.getFullYear(), m = d.getMonth();
-      ySet.add(y);
-      if (!mByY[y]) mByY[y] = new Set();
-      mByY[y].add(m);
-    });
-    years = [...ySet].sort((a, b) => a - b);
-    years.forEach((y) => { monthsByYear[y] = [...(mByY[y] || [])].sort((a, b) => a - b); });
-  }
-
-  // Extract climate zones
-  let climateZones = [];
-  if (hasClimateCol) {
-    const czSet = new Set();
-    ds.rows.forEach((r) => { const v = String(r[climateCol] ?? "").trim(); if (v) czSet.add(v); });
-    climateZones = [...czSet].sort((a, b) => {
-      const na = parseFloat(a), nb = parseFloat(b);
-      if (!isNaN(na) && !isNaN(nb)) return na - nb;
-      return a.localeCompare(b);
-    });
-  }
-
-  res.json({ columns, numericCols, dateCol, totalRows: ds.rows.length, hasDateCol, hasClimateCol, years, monthsByYear, climateZones });
+app.get("/api/meta/:table",verifyAuthAPI,apiLimiter,(req,res)=>{
+  if(!validateTable(req.params.table))return res.status(404).json({error:"Not found"});
+  try{const m=getTableMeta(req.params.table);m.dateCol=DATE_COL;res.json(m);}catch(e){console.error("Meta error:",e.message);res.status(500).json({error:"Failed"});}
 });
 
-// ── API: Query ──────────────────────────────────────────────
-
-app.post("/api/query", verifyAuthAPI, (req, res) => {
-  const start = Date.now();
-  const { filename, sheet, filters, groupBy, splitBy, timeGroup } = req.body;
-
-  const file = datasets[filename];
-  if (!file) return res.status(404).json({ error: "File not found" });
-
-  const sheetName = sheet || file.sheetNames[0];
-  const ds = file.sheets[sheetName];
-  if (!ds) return res.status(404).json({ error: "Sheet not found" });
-
-  let rows = ds.rows;
-  const dateCol = ds.dateCol;
-  const climateCol = ds.climateCol;
-
-  // ── Apply filters ──
-
-  if (filters) {
-    if (climateCol && filters.climateZones && filters.climateZones.length > 0) {
-      const czSet = new Set(filters.climateZones);
-      rows = rows.filter((r) => czSet.has(String(r[climateCol] ?? "").trim()));
-    }
-    if (dateCol && filters.years && filters.years.length > 0) {
-      const ySet = new Set(filters.years);
-      rows = rows.filter((r) => { const d = parseDate(r[dateCol]); return d && ySet.has(d.getFullYear()); });
-    }
-    if (dateCol && filters.quarters && filters.quarters.length > 0) {
-      const qSet = new Set(filters.quarters);
-      rows = rows.filter((r) => { const d = parseDate(r[dateCol]); return d && qSet.has(Math.floor(d.getMonth() / 3) + 1); });
-    }
-    if (dateCol && filters.months && filters.months.length > 0) {
-      const mSet = new Set(filters.months);
-      rows = rows.filter((r) => { const d = parseDate(r[dateCol]); return d && mSet.has(`${d.getFullYear()}-${d.getMonth()}`); });
-    }
-  }
-
-  // ── Time key helpers ──
-
-  function getTimeKey(d) {
-    if (!d) return "No date";
-    const y = d.getFullYear(), m = d.getMonth(), q = Math.floor(m / 3) + 1;
-    switch (timeGroup) {
-      case "year": return `${y}`;
-      case "quarter": return `Q${q}`;
-      case "month": return MN[m];
-      case "yearquarter": return `${y} Q${q}`;
-      case "yearmonth": return `${y}-${String(m + 1).padStart(2, "0")}`;
-      default: return "";
-    }
-  }
-
-  function getTimeSortKey(d) {
-    if (!d) return "9999";
-    const y = d.getFullYear(), m = d.getMonth(), q = Math.floor(m / 3) + 1;
-    switch (timeGroup) {
-      case "year": return `${y}`;
-      case "quarter": return `${q}`;
-      case "month": return `${String(m).padStart(2, "0")}`;
-      case "yearquarter": return `${y}-${q}`;
-      case "yearmonth": return `${y}-${String(m).padStart(2, "0")}`;
-      default: return "";
-    }
-  }
-
-  const useTime = timeGroup && timeGroup !== "none" && timeGroup !== "full" && !!dateCol;
-  const useSplit = splitBy && splitBy !== "__none__";
-
-  // ── Numeric binning ──
-
-  // Column-specific bin overrides: { columnName: { min, max, bins } }
-  const BIN_OVERRIDES = {
-    "Table.DocumentData.cF2RENV01E.Section_A.TableFenestration.Row.A06_UFactor": { min: 0.1, max: 1, bins: 10 },
-    "Table.DocumentData.cF2RENV01E.Section_A.TableFenestration.Row.A08_SHGC": { min: 0, max: 1, bins: 10 },
-  };
-
-  function detectAndBin(colName, maxBins) {
-    // Check for column-specific override
-    const override = BIN_OVERRIDES[colName];
-    if (override) {
-      const binSize = (override.max - override.min) / override.bins;
-      return {
-        isNumeric: true,
-        binSize,
-        binMin: override.min,
-        lowerFence: override.min,
-        upperFence: override.max,
-      };
-    }
-
-    const sample = rows.slice(0, 200).map((r) => r[colName]).filter((v) => v !== "" && v != null);
-    const numCount = sample.filter((v) => typeof v === "number" || (!isNaN(Number(v)) && v !== "")).length;
-    const isNumeric = sample.length > 0 && numCount / sample.length > 0.7;
-    if (!isNumeric) return { isNumeric: false };
-
-    // Collect all numeric values
-    const allVals = [];
-    for (let i = 0; i < rows.length; i++) {
-      const n = Number(rows[i][colName]);
-      if (!isNaN(n)) allVals.push(n);
-    }
-    if (allVals.length === 0) return { isNumeric: false };
-
-    // Sort for percentile calculation
-    allVals.sort((a, b) => a - b);
-
-    // IQR outlier detection
-    const q1Idx = Math.floor(allVals.length * 0.25);
-    const q3Idx = Math.floor(allVals.length * 0.75);
-    const q1 = allVals[q1Idx];
-    const q3 = allVals[q3Idx];
-    const iqr = q3 - q1;
-    const lowerFence = q1 - 3 * iqr;
-    const upperFence = q3 + 3 * iqr;
-
-    // Find range excluding outliers
-    let mn = Infinity, mx = -Infinity, count = 0;
-    for (let i = 0; i < allVals.length; i++) {
-      if (allVals[i] >= lowerFence && allVals[i] <= upperFence) {
-        if (allVals[i] < mn) mn = allVals[i];
-        if (allVals[i] > mx) mx = allVals[i];
-        count++;
-      }
-    }
-    if (count === 0) return { isNumeric: false };
-
-    const range = mx - mn;
-    const numBins = Math.min(Math.max(Math.ceil(Math.log2(count) + 1), 5), Math.min(maxBins, 10));
-    let binSize = range / numBins;
-
-    if (binSize > 0) {
-      const mag = Math.pow(10, Math.floor(Math.log10(binSize)));
-      const residual = binSize / mag;
-      if (residual <= 1.5) binSize = mag;
-      else if (residual <= 3.5) binSize = 2.5 * mag;
-      else if (residual <= 7.5) binSize = 5 * mag;
-      else binSize = 10 * mag;
-      mn = Math.floor(mn / binSize) * binSize;
-      // Ensure we don't exceed 10 bins after nice-number rounding
-      const actualRange = mx - mn;
-      while (actualRange / binSize > 10) {
-        binSize = binSize * 2;
-        mn = Math.floor(mn / binSize) * binSize;
-      }
-    }
-
-    return { isNumeric: true, binSize, binMin: mn, lowerFence, upperFence };
-  }
-
-  const groupBin = (!useTime && groupBy) ? detectAndBin(groupBy, 10) : { isNumeric: false };
-  const splitBin = useSplit ? detectAndBin(splitBy, 10) : { isNumeric: false };
-
-  function getBinLabel(val, bSize, bMin, lFence, uFence) {
-    const n = Number(val);
-    if (isNaN(n)) return String(val);
-    if (lFence !== undefined && uFence !== undefined) {
-      if (n < lFence || n > uFence) return "__outlier__";
-    }
-    const binStart = Math.floor((n - bMin) / bSize) * bSize + bMin;
-    const binEnd = binStart + bSize;
-    const fmt = (v) => Number.isInteger(bSize) ? Math.round(v).toString() : v.toFixed(1);
-    return `${fmt(binStart)}-${fmt(binEnd)}`;
-  }
-
-  function getBinSortKey(val, bSize, bMin, lFence, uFence) {
-    const n = Number(val);
-    if (isNaN(n)) return "9999999";
-    if (lFence !== undefined && uFence !== undefined) {
-      if (n < lFence || n > uFence) return "9999998";
-    }
-    const binStart = Math.floor((n - bMin) / bSize) * bSize + bMin;
-    return binStart.toFixed(6).padStart(15, "0");
-  }
-
-  // ── Aggregate ──
-
-  const buckets = {};
-  const splitVals = new Set();
-
-  rows.forEach((row) => {
-    let xKey, sortKey;
-
-    if (useTime) {
-      const d = parseDate(row[dateCol]);
-      xKey = getTimeKey(d);
-      sortKey = getTimeSortKey(d);
-    } else if (groupBy) {
-      if (groupBin.isNumeric && groupBin.binSize > 0) {
-        xKey = getBinLabel(row[groupBy], groupBin.binSize, groupBin.binMin, groupBin.lowerFence, groupBin.upperFence);
-        sortKey = getBinSortKey(row[groupBy], groupBin.binSize, groupBin.binMin, groupBin.lowerFence, groupBin.upperFence);
-      } else {
-        xKey = String(row[groupBy] ?? "");
-        sortKey = xKey;
-      }
-    } else {
-      xKey = "All";
-      sortKey = "0";
-    }
-
-    let sKey;
-    if (useSplit) {
-      if (splitBin.isNumeric && splitBin.binSize > 0) {
-        sKey = getBinLabel(row[splitBy], splitBin.binSize, splitBin.binMin, splitBin.lowerFence, splitBin.upperFence);
-      } else {
-        sKey = String(row[splitBy] ?? "(empty)");
-      }
-      splitVals.add(sKey);
-    } else {
-      sKey = "__all__";
-    }
-
-    if (!buckets[xKey]) buckets[xKey] = { _sort: sortKey };
-    if (!buckets[xKey][sKey]) buckets[xKey][sKey] = 0;
-    buckets[xKey][sKey]++;
-  });
-
-  // ── Build response ──
-
-  let seriesArr;
-  if (useSplit && splitBin.isNumeric) {
-    seriesArr = [...splitVals].sort((a, b) => {
-      const na = parseFloat(a), nb = parseFloat(b);
-      if (!isNaN(na) && !isNaN(nb)) return na - nb;
-      return a.localeCompare(b);
-    }).slice(0, 15);
-  } else {
-    seriesArr = useSplit ? [...splitVals].sort().slice(0, 15) : ["__all__"];
-  }
-
-  const data = Object.entries(buckets)
-    .sort((a, b) => a[1]._sort.localeCompare(b[1]._sort))
-    .map(([name, bucket]) => {
-      const entry = { name: name === "__outlier__" ? "Outliers" : name };
-      seriesArr.forEach((s) => { entry[s === "__outlier__" ? "Outliers" : s] = bucket[s] || 0; });
-      return entry;
-    });
-
-  // Rename outlier series
-  const finalSeries = seriesArr.map((s) => {
-    if (s === "__all__") return "Count";
-    if (s === "__outlier__") return "Outliers";
-    return s;
-  });
-
-  const elapsed = Date.now() - start;
-  console.log(`  Query: ${sheetName} | ${rows.length} rows filtered | ${data.length} groups | ${elapsed}ms`);
-
-  res.json({
-    data: data.slice(0, 100),
-    series: finalSeries,
-    totalFiltered: rows.length,
-  });
+app.post("/api/query",verifyAuthAPI,apiLimiter,(req,res)=>{
+  const start=Date.now();const{filename,filters,splitBy,timeGroup}=req.body;
+  if(!validateTable(filename))return res.status(404).json({error:"Not found"});
+  const safeSplit=(splitBy&&splitBy!=="__none__"&&validateColumn(filename,splitBy))?splitBy:null;
+  try{
+    const{sql,params,useSplit}=buildQuery(filename,filters||{},safeSplit,timeGroup);
+    const rows=db.prepare(sql).all(...params);
+    let data,series;
+    if(useSplit){
+      const buckets={},seriesSet=new Set();
+      rows.forEach(r=>{if(!buckets[r.name])buckets[r.name]={name:r.name,sort_key:r.sort_key};const sk=r.series||"(empty)";seriesSet.add(sk);buckets[r.name][sk]=r.cnt;});
+      let sa=[...seriesSet];
+      sa.sort((a,b)=>{if(a==="Outliers")return 1;if(b==="Outliers")return-1;if(a==="Other")return 1;if(b==="Other")return-1;if(a.startsWith(">") || a.endsWith("+"))return 1;if(b.startsWith(">") || b.endsWith("+"))return-1;if(a.startsWith("<"))return-1;if(b.startsWith("<"))return 1;const na=parseFloat(a),nb=parseFloat(b);if(!isNaN(na)&&!isNaN(nb))return na-nb;return a.localeCompare(b);});
+      sa=sa.slice(0,15);
+      data=Object.values(buckets).sort((a,b)=>String(a.sort_key).localeCompare(String(b.sort_key))).map(b=>{const e={name:b.name};sa.forEach(s=>{e[s]=b[s]||0;});return e;});
+      series=sa;
+    }else{data=rows.map(r=>({name:r.name,Count:r.cnt}));series=["Count"];}
+    const totalFiltered=data.reduce((s,d)=>s+series.reduce((x,k)=>x+(d[k]||0),0),0);
+    console.log(`  Query: ${filename} | ${totalFiltered} rows | ${data.length} groups | ${Date.now()-start}ms`);
+    res.json({data:data.slice(0,100),series,totalFiltered});
+  }catch(e){console.error("Query error:",e.message);res.status(500).json({error:"Query failed"});}
 });
+
+app.get("/health",(req,res)=>{res.status(200).send("OK");});
 
 // ── Auth routes ─────────────────────────────────────────────
 
-app.get("/login", (req, res) => { res.send(loginPage(req.query.error, req.query.success, req.query.email)); });
-
-app.post("/login", async (req, res) => {
-  const email = (req.body.email || "").trim().toLowerCase();
-  const password = req.body.password || "";
-  if (!email || !email.includes("@")) return res.redirect("/login?error=invalid-email");
-  if (!password) return res.redirect("/login?error=missing-password&email=" + encodeURIComponent(email));
-  try {
-    const users = loadUsers();
-    const user = users[email];
-    if (!user) return res.redirect("/login?error=no-account&email=" + encodeURIComponent(email));
-    if (!verifyPassword(password, user.password)) return res.redirect("/login?error=wrong-password&email=" + encodeURIComponent(email));
-    const { active, customerId } = await checkActiveSubscription(email);
-    if (active) {
-      const token = createToken(email, customerId);
-      res.cookie("session", token, { httpOnly: true, secure: process.env.NODE_ENV === "production", maxAge: 86400000, sameSite: "lax" });
-      return res.redirect("/");
-    }
-    return res.redirect("/login?error=no-subscription&email=" + encodeURIComponent(email));
-  } catch (err) {
-    console.error("Login error:", err.message);
-    return res.redirect("/login?error=server-error");
-  }
+app.get("/login",(req,res)=>{res.send(loginPage(req.query.error,req.query.success,req.query.email));});
+app.post("/login",authLimiter,async(req,res)=>{
+  const email=(req.body.email||"").trim().toLowerCase(),password=req.body.password||"";
+  if(!email||!email.includes("@"))return res.redirect("/login?error=invalid-email");
+  if(!password)return res.redirect("/login?error=missing-password&email="+encodeURIComponent(email));
+  try{const users=loadUsers(),user=users[email];if(!user)return res.redirect("/login?error=no-account&email="+encodeURIComponent(email));
+  if(!verifyPassword(password,user.password))return res.redirect("/login?error=wrong-password&email="+encodeURIComponent(email));
+  const{active,customerId}=await checkActiveSubscription(email);
+  if(active){res.cookie("session",createToken(email,customerId),{httpOnly:true,secure:process.env.NODE_ENV==="production",maxAge:86400000,sameSite:"lax"});return res.redirect("/");}
+  return res.redirect("/login?error=no-subscription&email="+encodeURIComponent(email));
+  }catch(e){console.error("Login error:",e.message);return res.redirect("/login?error=server-error");}
 });
-
-app.get("/register", (req, res) => { res.send(registerPage(req.query.error, req.query.email)); });
-
-app.post("/register", async (req, res) => {
-  const email = (req.body.email || "").trim().toLowerCase();
-  const password = req.body.password || "";
-  const confirm = req.body.confirm || "";
-  if (!email || !email.includes("@")) return res.redirect("/register?error=invalid-email");
-  if (password.length < 8) return res.redirect("/register?error=short-password&email=" + encodeURIComponent(email));
-  if (password !== confirm) return res.redirect("/register?error=mismatch&email=" + encodeURIComponent(email));
-  const users = loadUsers();
-  if (users[email]) return res.redirect("/login?error=already-registered&email=" + encodeURIComponent(email));
-  const { hash, salt } = hashPassword(password);
-  users[email] = { password: { hash, salt }, created: new Date().toISOString() };
-  saveUsers(users);
-  console.log("New user:", email);
-  try {
-    const session = await stripe.checkout.sessions.create({
-      mode: "subscription", payment_method_types: ["card"], customer_email: email,
-      line_items: [{ price: PRICE_ID, quantity: 1 }],
-      success_url: `${APP_URL}/login?success=subscribed&email=${encodeURIComponent(email)}`,
-      cancel_url: `${APP_URL}/login?error=checkout-cancelled&email=${encodeURIComponent(email)}`,
-    });
-    res.redirect(303, session.url);
-  } catch (err) {
-    console.error("Checkout error:", err.message);
-    res.redirect("/login?error=checkout-failed");
-  }
+app.get("/register",(req,res)=>{res.send(registerPage(req.query.error,req.query.email));});
+app.post("/register",authLimiter,async(req,res)=>{
+  const email=(req.body.email||"").trim().toLowerCase(),password=req.body.password||"",confirm=req.body.confirm||"";
+  if(!email||!email.includes("@"))return res.redirect("/register?error=invalid-email");
+  if(password.length<8)return res.redirect("/register?error=short-password&email="+encodeURIComponent(email));
+  if(password!==confirm)return res.redirect("/register?error=mismatch&email="+encodeURIComponent(email));
+  const users=loadUsers();if(users[email])return res.redirect("/login?error=already-registered&email="+encodeURIComponent(email));
+  const{hash,salt}=hashPassword(password);users[email]={password:{hash,salt},created:new Date().toISOString()};saveUsers(users);
+  try{const session=await stripe.checkout.sessions.create({mode:"subscription",payment_method_types:["card"],customer_email:email,line_items:[{price:PRICE_ID,quantity:1}],success_url:`${APP_URL}/login?success=subscribed&email=${encodeURIComponent(email)}`,cancel_url:`${APP_URL}/login?error=checkout-cancelled&email=${encodeURIComponent(email)}`});res.redirect(303,session.url);}
+  catch(e){res.redirect("/login?error=checkout-failed");}
 });
-
-app.post("/create-checkout", async (req, res) => {
-  const email = (req.body.email || "").trim().toLowerCase();
-  try {
-    const session = await stripe.checkout.sessions.create({
-      mode: "subscription", payment_method_types: ["card"], customer_email: email,
-      line_items: [{ price: PRICE_ID, quantity: 1 }],
-      success_url: `${APP_URL}/login?success=subscribed&email=${encodeURIComponent(email)}`,
-      cancel_url: `${APP_URL}/login?error=checkout-cancelled&email=${encodeURIComponent(email)}`,
-    });
-    res.redirect(303, session.url);
-  } catch (err) {
-    console.error("Checkout error:", err.message);
-    res.redirect("/login?error=checkout-failed");
-  }
+app.post("/create-checkout",authLimiter,async(req,res)=>{
+  const email=(req.body.email||"").trim().toLowerCase();
+  try{const session=await stripe.checkout.sessions.create({mode:"subscription",payment_method_types:["card"],customer_email:email,line_items:[{price:PRICE_ID,quantity:1}],success_url:`${APP_URL}/login?success=subscribed&email=${encodeURIComponent(email)}`,cancel_url:`${APP_URL}/login?error=checkout-cancelled&email=${encodeURIComponent(email)}`});res.redirect(303,session.url);}
+  catch(e){res.redirect("/login?error=checkout-failed");}
 });
+app.get("/logout",(req,res)=>{res.clearCookie("session");res.redirect("/login");});
+app.get("/manage",verifyAuth,async(req,res)=>{try{const ps=await stripe.billingPortal.sessions.create({customer:req.user.stripeCustomerId,return_url:`${APP_URL}/`});res.redirect(303,ps.url);}catch(e){res.redirect("/");}});
+app.get("/explorer",verifyAuth,(req,res)=>{res.sendFile(path.join(__dirname,"public","app.html"));});
+app.get("/help",verifyAuth,(req,res)=>{res.send(helpPage());});
+app.get("/terms",verifyAuth,(req,res)=>{res.send(termsPage());});
+app.get("/",verifyAuth,(req,res)=>{res.send(landingPage());});
 
-app.get("/logout", (req, res) => { res.clearCookie("session"); res.redirect("/login"); });
+// ── Pages ───────────────────────────────────────────────────
 
-app.get("/manage", verifyAuth, async (req, res) => {
-  try {
-    const ps = await stripe.billingPortal.sessions.create({ customer: req.user.stripeCustomerId, return_url: `${APP_URL}/` });
-    res.redirect(303, ps.url);
-  } catch (err) { res.redirect("/"); }
-});
+const PS=`:root{--bg:#fff;--bg-alt:#f8f9fb;--border:#e2e5ea;--text:#1a1a2e;--text-sec:#6b7280;--accent:#6366f1;--danger:#f43f5e;--success:#10b981}@media(prefers-color-scheme:dark){:root{--bg:#0f1117;--bg-alt:#1a1d27;--border:#2a2d3a;--text:#e5e7eb;--text-sec:#9ca3af}}*{box-sizing:border-box;margin:0;padding:0}body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text);min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}.card{max-width:420px;width:100%;background:var(--bg-alt);border:1px solid var(--border);border-radius:16px;padding:40px;text-align:center}.logo{width:56px;height:56px;border-radius:14px;background:linear-gradient(135deg,#6366f1,#8b5cf6);display:flex;align-items:center;justify-content:center;margin:0 auto 20px;color:#fff;font-weight:700;font-size:20px}h1{font-size:22px;margin-bottom:6px}.sub{color:var(--text-sec);font-size:14px;margin-bottom:24px}label{display:block;text-align:left;font-size:13px;font-weight:600;color:var(--text-sec);margin-bottom:4px}input[type=email],input[type=password]{width:100%;padding:10px 14px;border:1px solid var(--border);border-radius:8px;font-size:15px;background:var(--bg);color:var(--text);margin-bottom:16px}input:focus{outline:none;border-color:var(--accent)}.btn{display:block;width:100%;padding:12px;border:none;border-radius:8px;font-size:15px;font-weight:600;cursor:pointer}.btn-primary{background:var(--accent);color:#fff}.btn-subscribe{background:var(--success);color:#fff;margin-top:10px}.msg{padding:12px;border-radius:8px;font-size:13px;margin-bottom:20px;text-align:left}.msg-error{background:#fef2f2;color:#dc2626;border:1px solid #fecaca}.msg-warn{background:#fffbeb;color:#92400e;border:1px solid #fcd34d}.msg-success{background:#f0fdf4;color:#166534;border:1px solid #bbf7d0}.divider{margin:20px 0;border-top:1px solid var(--border);position:relative}.divider span{position:absolute;top:-10px;left:50%;transform:translateX(-50%);background:var(--bg-alt);padding:0 12px;font-size:12px;color:var(--text-sec)}.footer{margin-top:24px;font-size:12px;color:var(--text-sec)}a{color:var(--accent);text-decoration:none}.pw-req{font-size:11px;color:var(--text-sec);text-align:left;margin-top:-12px;margin-bottom:16px}`;
 
-// Health check endpoint (Railway uses this)
-app.get("/health", (req, res) => { res.status(200).send("OK"); });
-
-app.get("/", verifyAuth, (req, res) => { res.sendFile(path.join(__dirname, "public", "app.html")); });
-
-// ── Page templates ──────────────────────────────────────────
-
-const PAGE_STYLES = `
-  :root{--bg:#fff;--bg-alt:#f8f9fb;--border:#e2e5ea;--text:#1a1a2e;--text-sec:#6b7280;--accent:#6366f1;--danger:#f43f5e;--success:#10b981;--warn:#f59e0b}
-  @media(prefers-color-scheme:dark){:root{--bg:#0f1117;--bg-alt:#1a1d27;--border:#2a2d3a;--text:#e5e7eb;--text-sec:#9ca3af}}
-  *{box-sizing:border-box;margin:0;padding:0}
-  body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text);min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}
-  .card{max-width:420px;width:100%;background:var(--bg-alt);border:1px solid var(--border);border-radius:16px;padding:40px;text-align:center}
-  .logo{width:56px;height:56px;border-radius:14px;background:linear-gradient(135deg,#6366f1,#8b5cf6);display:flex;align-items:center;justify-content:center;margin:0 auto 20px;color:#fff;font-weight:700;font-size:20px}
-  h1{font-size:22px;margin-bottom:6px}
-  .sub{color:var(--text-sec);font-size:14px;margin-bottom:24px}
-  label{display:block;text-align:left;font-size:13px;font-weight:600;color:var(--text-sec);margin-bottom:4px}
-  input[type=email],input[type=password]{width:100%;padding:10px 14px;border:1px solid var(--border);border-radius:8px;font-size:15px;background:var(--bg);color:var(--text);margin-bottom:16px}
-  input:focus{outline:none;border-color:var(--accent)}
-  .btn{display:block;width:100%;padding:12px;border:none;border-radius:8px;font-size:15px;font-weight:600;cursor:pointer;transition:all .15s}
-  .btn-primary{background:var(--accent);color:#fff}.btn-primary:hover{opacity:.9}
-  .btn-subscribe{background:var(--success);color:#fff;margin-top:10px}.btn-subscribe:hover{opacity:.9}
-  .msg{padding:12px;border-radius:8px;font-size:13px;margin-bottom:20px;text-align:left}
-  .msg-error{background:#fef2f2;color:#dc2626;border:1px solid #fecaca}
-  .msg-warn{background:#fffbeb;color:#92400e;border:1px solid #fcd34d}
-  .msg-success{background:#f0fdf4;color:#166534;border:1px solid #bbf7d0}
-  .divider{margin:20px 0;border-top:1px solid var(--border);position:relative}
-  .divider span{position:absolute;top:-10px;left:50%;transform:translateX(-50%);background:var(--bg-alt);padding:0 12px;font-size:12px;color:var(--text-sec)}
-  .footer{margin-top:24px;font-size:12px;color:var(--text-sec)}
-  a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
-  .pw-req{font-size:11px;color:var(--text-sec);text-align:left;margin-top:-12px;margin-bottom:16px}
-`;
-
-function loginPage(error, success, email) {
-  email = email || "";
-  let msg = "";
-  if (success === "subscribed") msg = '<div class="msg msg-success">Subscription activated! Log in below.</div>';
-  else if (error === "no-subscription") msg = '<div class="msg msg-warn">No active subscription found. Subscribe below to get access.</div>';
-  else if (error === "no-account") msg = `<div class="msg msg-warn">No account found. <a href="/register?email=${encodeURIComponent(email)}">Create an account</a> to get started.</div>`;
-  else if (error === "wrong-password") msg = '<div class="msg msg-error">Incorrect password.</div>';
-  else if (error === "invalid-email") msg = '<div class="msg msg-error">Please enter a valid email.</div>';
-  else if (error === "missing-password") msg = '<div class="msg msg-error">Please enter your password.</div>';
-  else if (error === "already-registered") msg = '<div class="msg msg-warn">Account already exists. Log in below.</div>';
-  else if (error === "checkout-cancelled") msg = '<div class="msg msg-warn">Checkout cancelled.</div>';
-  else if (error === "server-error" || error === "checkout-failed") msg = '<div class="msg msg-error">Something went wrong. Please try again.</div>';
-  return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>CBIR Data Explorer - Login</title><style>${PAGE_STYLES}</style></head><body>
-<div class="card"><div class="logo">DE</div><h1>CBIR Data Explorer</h1><p class="sub">Log in to access the dashboard</p>${msg}
-<form method="POST" action="/login"><label for="email">Email Address</label><input type="email" name="email" id="email" placeholder="you@company.com" value="${email}" required autofocus /><label for="password">Password</label><input type="password" name="password" id="password" placeholder="Enter your password" required /><button type="submit" class="btn btn-primary">Log In</button></form>
-${error === "no-subscription" ? `<div class="divider"><span>or</span></div><form method="POST" action="/create-checkout"><input type="hidden" name="email" value="${email}" /><button type="submit" class="btn btn-subscribe">Subscribe - Get Access</button></form>` : ""}
-<div class="divider"><span>new here?</span></div><a href="/register${email ? "?email=" + encodeURIComponent(email) : ""}">Create an account</a>
-<div class="footer">Access requires an active subscription</div></div></body></html>`;
+function loginPage(error,success,email){
+  email=escapeHtml(email||"");let msg="";
+  if(success==="subscribed")msg='<div class="msg msg-success">Subscription activated! Log in below.</div>';
+  else if(error==="no-subscription")msg='<div class="msg msg-warn">No active subscription. Subscribe below.</div>';
+  else if(error==="no-account")msg=`<div class="msg msg-warn">No account found. <a href="/register?email=${encodeURIComponent(email)}">Create one</a>.</div>`;
+  else if(error==="wrong-password")msg='<div class="msg msg-error">Incorrect password.</div>';
+  else if(error==="invalid-email")msg='<div class="msg msg-error">Enter a valid email.</div>';
+  else if(error==="missing-password")msg='<div class="msg msg-error">Enter your password.</div>';
+  else if(error==="already-registered")msg='<div class="msg msg-warn">Account exists. Log in below.</div>';
+  else if(error==="checkout-cancelled")msg='<div class="msg msg-warn">Checkout cancelled.</div>';
+  else if(error)msg='<div class="msg msg-error">Something went wrong.</div>';
+  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>CBIR Data Explorer</title><style>${PS}</style></head><body><div class="card"><div class="logo">CB</div><h1>CBIR Data Explorer</h1><p class="sub">Log in to access the dashboard</p>${msg}<form method="POST" action="/login"><label>Email</label><input type="email" name="email" placeholder="you@company.com" value="${email}" required autofocus /><label>Password</label><input type="password" name="password" placeholder="Enter password" required /><button class="btn btn-primary">Log In</button></form>${error==="no-subscription"?`<div class="divider"><span>or</span></div><form method="POST" action="/create-checkout"><input type="hidden" name="email" value="${email}"/><button class="btn btn-subscribe">Subscribe</button></form>`:""}<div class="divider"><span>new here?</span></div><a href="/register${email?"?email="+encodeURIComponent(email):""}">Create an account</a><div class="footer">Active subscription required</div></div></body></html>`;
 }
 
-function registerPage(error, email) {
-  email = email || "";
-  let msg = "";
-  if (error === "invalid-email") msg = '<div class="msg msg-error">Please enter a valid email.</div>';
-  else if (error === "short-password") msg = '<div class="msg msg-error">Password must be at least 8 characters.</div>';
-  else if (error === "mismatch") msg = '<div class="msg msg-error">Passwords don\'t match.</div>';
-  return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>CBIR Data Explorer - Create Account</title><style>${PAGE_STYLES}</style></head><body>
-<div class="card"><div class="logo">DE</div><h1>Create Account</h1><p class="sub">Set up your account, then subscribe</p>${msg}
-<form method="POST" action="/register"><label for="email">Email Address</label><input type="email" name="email" id="email" placeholder="you@company.com" value="${email}" required autofocus /><label for="password">Password</label><input type="password" name="password" id="password" placeholder="Create a password" required /><div class="pw-req">Must be at least 8 characters</div><label for="confirm">Confirm Password</label><input type="password" name="confirm" id="confirm" placeholder="Confirm your password" required /><button type="submit" class="btn btn-primary">Create Account and Subscribe</button></form>
-<div class="divider"><span>already have an account?</span></div><a href="/login${email ? "?email=" + encodeURIComponent(email) : ""}">Log in</a>
-<div class="footer">You will be taken to checkout after creating your account</div></div></body></html>`;
+function registerPage(error,email){
+  email=escapeHtml(email||"");let msg="";
+  if(error==="invalid-email")msg='<div class="msg msg-error">Enter a valid email.</div>';
+  else if(error==="short-password")msg='<div class="msg msg-error">Password must be 8+ characters.</div>';
+  else if(error==="mismatch")msg='<div class="msg msg-error">Passwords don\'t match.</div>';
+  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>CBIR Data Explorer</title><style>${PS}</style></head><body><div class="card"><div class="logo">CB</div><h1>Create Account</h1><p class="sub">Set up your account, then subscribe</p>${msg}<form method="POST" action="/register"><label>Email</label><input type="email" name="email" placeholder="you@company.com" value="${email}" required autofocus /><label>Password</label><input type="password" name="password" placeholder="Create password" required /><div class="pw-req">At least 8 characters</div><label>Confirm</label><input type="password" name="confirm" placeholder="Confirm password" required /><button class="btn btn-primary">Create Account and Subscribe</button></form><div class="divider"><span>have an account?</span></div><a href="/login${email?"?email="+encodeURIComponent(email):""}">Log in</a></div></body></html>`;
+}
+
+function landingPage(){
+  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>CBIR Data Explorer</title><style>${PS} .landing{max-width:600px;text-align:center} .landing h1{font-size:32px;margin-bottom:12px} .landing .sub{font-size:16px;margin-bottom:40px} .btn-explore{display:inline-block;padding:16px 40px;background:var(--accent);color:#fff;border-radius:10px;font-size:17px;font-weight:600;text-decoration:none;transition:opacity .15s} .btn-explore:hover{opacity:.9} .landing-links{margin-top:32px;display:flex;gap:16px;justify-content:center} .landing-links a{font-size:13px;color:var(--text-sec);text-decoration:none} .landing-links a:hover{color:var(--accent)}</style></head><body><div class="card landing"><div class="logo" style="width:72px;height:72px;border-radius:18px;font-size:26px;margin-bottom:28px">CB</div><h1>CBIR Data Explorer</h1><p class="sub">California Building Industry Research<br>Residential New Construction Energy Code Data</p><a href="/explorer" class="btn-explore">Begin Exploring Data</a><div class="landing-links"><a href="/manage">Manage Subscription</a><a href="/logout" style="color:var(--danger)">Log Out</a></div></div></body></html>`;
+}
+
+function helpPage(){
+  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Help / FAQ - CBIR Data Explorer</title><style>${PS} .help-card{max-width:700px;text-align:left;padding:32px 40px} .help-card h1{font-size:24px;margin-bottom:20px;text-align:center} .help-card h2{font-size:16px;margin-top:24px;margin-bottom:8px;color:var(--accent)} .help-card p{font-size:14px;color:var(--text-sec);line-height:1.7;margin-bottom:12px} .help-card .back{display:inline-block;margin-bottom:20px;font-size:13px;color:var(--accent);text-decoration:none} .help-card .back:hover{text-decoration:underline}</style></head><body><div class="card help-card"><a href="/explorer" class="back">&larr; Back to Explorer</a><h1>Help / FAQ</h1><h2>What is the CBIR Data Explorer?</h2><p>The CBIR Data Explorer is a web-based platform that provides aggregated analysis and visualization of California CHEERS CF2R building energy compliance data. It covers HVAC systems, fenestration, insulation, water heating, solar PV, battery storage, and all-electric analysis for residential single family new construction.</p><h2>What time period does the data cover?</h2><p>The data spans from Q4 2024 onward, based on the signature date of compliance documents filed with a California Energy Commission approved registry.</p><h2>How do I use the filters?</h2><p>Select a data file (e.g., HVAC, Water Heating) to view its chart. Use the Time Filter to narrow by year, quarter, or month. Use the Climate Zone Filter to focus on specific California climate zones. Changes require clicking "Apply Filter" to take effect.</p><h2>What does "Split By" do?</h2><p>The Split By dropdown breaks the chart into multiple series by a secondary attribute. For example, splitting HVAC data by "Heating Unit Type" shows separate bars for heat pumps, gas furnaces, and other electric systems within each time period.</p><h2>How do I download a chart?</h2><p>Click the download button (arrow icon) to the right of the chart. This saves the current chart as a PNG image file.</p><h2>What are the chart types?</h2><p>Bar charts show counts or distributions across categories. Line charts show trends over time. Pie charts show proportional breakdowns for a single time period.</p><h2>Why do some climate zones have no data?</h2><p>Not all climate zones have construction activity in every quarter. If a climate zone shows no data for a selected time period, it means no compliance documents were filed for that zone during that period.</p><h2>What does "Full Timespan" mean?</h2><p>Full Timespan aggregates all data across the selected time period into a single group, without breaking it down by quarter or month. This is useful for seeing overall distributions.</p><h2>Contact</h2><p>For questions or support, contact <strong>cbir@consol.org</strong></p></div></body></html>`;
+}
+
+function termsPage(){
+  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Key Terms - CBIR Data Explorer</title><style>${PS} .terms-card{max-width:700px;text-align:left;padding:32px 40px} .terms-card h1{font-size:24px;margin-bottom:8px;text-align:center} .terms-card .intro{font-size:13px;color:var(--text-sec);text-align:center;margin-bottom:24px} .terms-card .back{display:inline-block;margin-bottom:20px;font-size:13px;color:var(--accent);text-decoration:none} .terms-card .back:hover{text-decoration:underline} .terms-card dl{margin:0} .terms-card dt{font-size:15px;font-weight:600;margin-top:16px;padding-top:16px;border-top:1px solid var(--border)} .terms-card dt:first-of-type{border-top:none;padding-top:0;margin-top:0} .terms-card dd{font-size:14px;color:var(--text-sec);line-height:1.7;margin:4px 0 0 0}</style></head><body><div class="card terms-card"><a href="/explorer" class="back">&larr; Back to Explorer</a><h1>Key Terms</h1><p class="intro">Definitions of acronyms and technical terms used in the Data Explorer.</p><dl><dt>AFUE — Annual Fuel Utilization Efficiency</dt><dd>A measure of how efficiently a gas furnace converts fuel to heat over the course of a year. Expressed as a percentage; higher values indicate greater efficiency. For example, a 95 AFUE furnace converts 95% of its fuel into usable heat.</dd><dt>Blower Door Test</dt><dd>A diagnostic test used to measure the airtightness of a building envelope. A calibrated fan is mounted in an exterior doorway and depressurizes the home to 50 Pascals, while instruments measure the resulting airflow in cubic feet per minute (CFM50). A lower CFM50 reading indicates a tighter home with less air leakage.</dd><dt>CFA — Conditioned Floor Area</dt><dd>The total floor area in square feet of a home that is heated or cooled by the HVAC system. Does not include unconditioned spaces such as garages or unheated storage areas.</dd><dt>CFM50 — Cubic Feet per Minute at 50 Pascals</dt><dd>A measurement of air leakage in a home, obtained through a blower door test. The test pressurizes the home to 50 Pascals and measures how much air escapes. Lower values indicate a tighter, more energy-efficient building envelope.</dd><dt>CF2R — Compliance Form 2R</dt><dd>California Title 24 compliance documentation forms used for residential buildings. Each form type covers a specific building system (e.g., HVAC, water heating, envelope).</dd><dt>CHEERS — California Home Energy Efficiency Rating Services</dt><dd>A California Energy Commission approved registry that houses building energy compliance documents for new residential construction.</dd><dt>DHW — Domestic Hot Water</dt><dd>The hot water system used in a home for bathing, cooking, cleaning, and other household purposes. In the context of this tool, DHW refers to the water heating system type and fuel source.</dd><dt>HSPF2 — Heating Seasonal Performance Factor 2</dt><dd>A measure of the heating efficiency of a heat pump over an entire heating season. Higher values indicate greater efficiency. HSPF2 is the updated metric under the 2023 federal testing standard; older HSPF values are converted to HSPF2 by multiplying by 0.85.</dd><dt>HVAC — Heating, Ventilation, and Air Conditioning</dt><dd>The mechanical systems responsible for heating, cooling, and ventilating a home. In this tool, HVAC data includes system type (heat pump, gas furnace, electric resistance), heating efficiency (AFUE, HSPF2), and cooling efficiency (SEER2).</dd><dt>kW — Kilowatt</dt><dd>A unit of electrical power equal to 1,000 watts. Used in this tool to describe the rated output capacity of solar photovoltaic (PV) arrays.</dd><dt>kWh — Kilowatt-hour</dt><dd>A unit of energy equal to one kilowatt of power sustained for one hour. Used in this tool to describe the storage capacity of battery systems.</dd><dt>PV — Photovoltaic</dt><dd>A technology that converts sunlight directly into electricity using semiconductor materials. Solar PV arrays are the solar panel systems installed on residential rooftops.</dd><dt>R-Value</dt><dd>A measure of thermal resistance used to rate insulation effectiveness. Higher R-values indicate better insulating performance. Used for ceiling, wall, and slab insulation in this tool.</dd><dt>SEER2 — Seasonal Energy Efficiency Ratio 2</dt><dd>A measure of the cooling efficiency of an air conditioner or heat pump over an entire cooling season. Higher values indicate greater efficiency. SEER2 is the updated metric under the 2023 federal testing standard; older SEER values are converted to SEER2 by multiplying by 0.95.</dd><dt>SHGC — Solar Heat Gain Coefficient</dt><dd>A measure of how much solar radiation passes through a window or sliding glass door. Expressed as a value between 0 and 1; lower values mean less solar heat enters the home. In hot climates, lower SHGC values are preferred to reduce cooling loads.</dd><dt>U-Factor</dt><dd>A measure of how well a window or sliding glass door insulates. Expressed in BTU/(hr·ft²·°F); lower values indicate better insulating performance. U-Factor measures total heat transfer including conduction, convection, and radiation through the glazing assembly.</dd><dt>UEF — Uniform Energy Factor</dt><dd>A measure of water heater energy efficiency that accounts for standby losses, cycling losses, and recovery efficiency. Higher values indicate greater efficiency. UEF replaced the older Energy Factor (EF) metric.</dd></dl></div></body></html>`;
 }
 
 // ── Start ───────────────────────────────────────────────────
 
-console.log("\nLoading data files...");
-loadDataFiles();
-
-app.listen(PORT, "0.0.0.0", () => {
-  console.log(`\nData Explorer running at ${APP_URL}`);
-  console.log(`${Object.keys(datasets).length} data files loaded`);
+app.listen(PORT,"0.0.0.0",()=>{
+  console.log(`\nCBIR Data Explorer running at ${APP_URL}`);
+  console.log(`Database: ${DB_PATH}`);
+  VISIBLE_TABLES.forEach(t=>{try{const c=db.prepare(`SELECT COUNT(*) as c FROM "${t}"`).get().c;console.log(`  ${TABLE_DISPLAY_NAMES[t]||t}: ${c.toLocaleString()} rows`);}catch(e){console.log(`  ${t}: not found`);}});
   console.log(`${Object.keys(loadUsers()).length} registered users\n`);
-  if (!PRICE_ID || PRICE_ID.includes("xxxx")) console.log("STRIPE_PRICE_ID not set. Run: node setup-stripe.js\n");
+  if(!PRICE_ID||PRICE_ID.includes("xxxx"))console.log("STRIPE_PRICE_ID not set.\n");
 });

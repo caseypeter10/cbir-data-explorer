@@ -4,14 +4,15 @@
   "description": "MCH01 Data Explorer with Stripe subscription access",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js",
+    "start": "node --max-old-space-size=1024 server.js",
     "dev": "node server.js"
   },
   "dependencies": {
+    "better-sqlite3": "^11.0.0",
     "cookie-parser": "^1.4.6",
     "express": "^4.18.2",
+    "express-rate-limit": "^7.1.5",
     "jsonwebtoken": "^9.0.2",
-    "stripe": "^14.11.0",
-    "xlsx": "^0.18.5"
+    "stripe": "^14.11.0"
   }
 }
