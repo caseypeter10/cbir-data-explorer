@@ -40,7 +40,7 @@ const TABLE_DISPLAY_NAMES = {
   water_heating_combined: "Water Heating",
   solar_pv: "Solar",
   battery: "Battery",
-  all_electric: "Electric Hot Water Electric DHW & HVAC HVAC",
+  all_electric: "Electric Hot Water & HVAC",
 };
 
 const TABLE_DESCRIPTIONS = {
@@ -96,7 +96,7 @@ const COLUMN_DISPLAY_NAMES = {
   battery_capacity_kwh__installed: "Capacity - Installed (kWh)",
   battery_capacity_kwh_design: "Capacity - Design (kWh)",
   battery_control_installed: "Battery Control Type",
-  all_electric: "Electric Hot Water Electric DHW & HVAC HVAC",
+  all_electric: "Electric Hot Water & HVAC",
 };
 
 const COLUMN_VALUE_OVERRIDES = {
@@ -169,10 +169,10 @@ const BIN_OVERRIDES = {
     {label:"16-18",min:16,max:18},{label:"18-20",min:18,max:20},{label:"20-22",min:20,max:22},{label:"22+",min:22,max:99999}
   ], outlierMax:99999 },
   pv_system_output_kw__installed: { type:"custom", bins:[
-    {label:"0-1",min:0,max:1},{label:"1-2",min:1,max:2},{label:"2-3",min:2,max:3},{label:"3-4",min:3,max:4},{label:"4-5",min:4,max:5},
+    {label:"0",min:0,max:0.001},{label:"0-1",min:0.001,max:1},{label:"1-2",min:1,max:2},{label:"2-3",min:2,max:3},{label:"3-4",min:3,max:4},{label:"4-5",min:4,max:5},
     {label:"5-6",min:5,max:6},{label:"6-7",min:6,max:7},{label:"7-8",min:7,max:8},{label:"8-9",min:8,max:9},{label:"9-10",min:9,max:10},
-    {label:"10+",min:10,max:99999}
-  ], outlierMax:99999 },
+    {label:"10+",min:10,max:999999}
+  ], outlierMax:999999 },
 };
 
 const EFFICIENCY_DISTRIBUTIONS = {
@@ -356,9 +356,10 @@ function getTableMeta(tableName) {
     const yr = db.prepare(`SELECT DISTINCT CAST(substr("${DATE_COL}",1,4) AS INTEGER) as y FROM "${tableName}" WHERE "${DATE_COL}" IS NOT NULL AND "${DATE_COL}" != '' AND (CAST(substr("${DATE_COL}",1,4) AS INTEGER) > 2024 OR (CAST(substr("${DATE_COL}",1,4) AS INTEGER) = 2024 AND CAST(substr("${DATE_COL}",6,2) AS INTEGER) >= 10)) ORDER BY y`).all();
     years = yr.map(r => r.y);
     years.forEach(y => {
-      const mr = db.prepare(`SELECT DISTINCT CAST(substr("${DATE_COL}",6,2) AS INTEGER)-1 as m FROM "${tableName}" WHERE CAST(substr("${DATE_COL}",1,4) AS INTEGER)=? AND "${DATE_COL}" IS NOT NULL AND "${DATE_COL}" != '' ORDER BY m`).all(y);
+      const dateFilter = y === 2024 ? ` AND CAST(substr("${DATE_COL}",6,2) AS INTEGER) >= 10` : '';
+      const mr = db.prepare(`SELECT DISTINCT CAST(substr("${DATE_COL}",6,2) AS INTEGER)-1 as m FROM "${tableName}" WHERE CAST(substr("${DATE_COL}",1,4) AS INTEGER)=? AND "${DATE_COL}" IS NOT NULL AND "${DATE_COL}" != ''${dateFilter} ORDER BY m`).all(y);
       monthsByYear[y] = mr.map(r => r.m);
-      const qr = db.prepare(`SELECT DISTINCT CAST(CEIL(CAST(substr("${DATE_COL}",6,2) AS REAL)/3.0) AS INTEGER) as q FROM "${tableName}" WHERE CAST(substr("${DATE_COL}",1,4) AS INTEGER)=? AND "${DATE_COL}" IS NOT NULL AND "${DATE_COL}" != '' AND CAST(substr("${DATE_COL}",6,2) AS INTEGER) BETWEEN 1 AND 12 ORDER BY q`).all(y);
+      const qr = db.prepare(`SELECT DISTINCT CAST(CEIL(CAST(substr("${DATE_COL}",6,2) AS REAL)/3.0) AS INTEGER) as q FROM "${tableName}" WHERE CAST(substr("${DATE_COL}",1,4) AS INTEGER)=? AND "${DATE_COL}" IS NOT NULL AND "${DATE_COL}" != '' AND CAST(substr("${DATE_COL}",6,2) AS INTEGER) BETWEEN 1 AND 12${dateFilter} ORDER BY q`).all(y);
       quartersByYear[y] = qr.map(r => r.q);
     });
   }
