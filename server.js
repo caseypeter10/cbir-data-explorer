@@ -173,6 +173,11 @@ const BIN_OVERRIDES = {
     {label:"5-6",min:5,max:6},{label:"6-7",min:6,max:7},{label:"7-8",min:7,max:8},{label:"8-9",min:8,max:9},{label:"9-10",min:9,max:10},
     {label:"10+",min:10,max:999999}
   ], outlierMax:999999 },
+  battery_capacity_kwh__installed: { type:"custom", bins:[
+    {label:"0-2",min:0,max:2},{label:"2-4",min:2,max:4},{label:"4-6",min:4,max:6},{label:"6-8",min:6,max:8},
+    {label:"8-10",min:8,max:10},{label:"10-12",min:10,max:12},{label:"12-14",min:12,max:14},{label:"14-16",min:14,max:16},
+    {label:"16+",min:16,max:999999}
+  ], outlierMax:999999 },
 };
 
 const EFFICIENCY_DISTRIBUTIONS = {
