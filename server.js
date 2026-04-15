@@ -62,7 +62,7 @@ const SPLIT_BY_WHITELIST = {
   blower_door: ["cfm50_corrected"],
   insulation: ["ceiling_insulation_type","ceiling_framing","ceiling_max_r_value","wall_insulation_type","wall_framing","wall_max_r_value","slab_insulation_type","slab_max_r_value"],
   water_heating_combined: ["wh_type_detail","wh_category"],
-  solar_pv: ["pv_system_output_kw__installed"],
+  solar_pv: ["pv_system_output_kw__installed","pv_system_output_kw__installed_detail"],
   battery: ["battery_capacity_kwh__installed"],
   all_electric: ["all_electric"],
 };
@@ -76,7 +76,7 @@ const COLUMN_DISPLAY_NAMES = {
   window_count: "Window Count",
   total_window_area__sq_ft: "Total Window Area (sq ft)",
   avg_u_factor: "U-Factor",
-  avg_u_factor_detail: "U-Factor (Detail 0.24-0.34)",
+  avg_u_factor_detail: "U-Factor (Detail 0.27-0.35)",
   avg_shgc: "SHGC",
   avg_shgc_detail: "SHGC (Detail 0.20-0.34)",
   cfm50_corrected: "CFM50",
@@ -93,6 +93,7 @@ const COLUMN_DISPLAY_NAMES = {
   wh_category: "Water Heater Type",
   wh_type_detail: "Water Heater Type (Detailed)",
   pv_system_output_kw__installed: "System Output (kW)",
+  pv_system_output_kw__installed_detail: "System Output (Detail 10-20 kW)",
   battery_capacity_kwh__installed: "Capacity - Installed (kWh)",
   battery_capacity_kwh_design: "Capacity - Design (kWh)",
   battery_control_installed: "Battery Control Type",
@@ -117,6 +118,10 @@ const COLUMN_PATTERN_OVERRIDES = {
     { pattern: /HP|HeatPump|VCHP|PTHP|SPVHP/i, label: "Heat Pump" },
     { pattern: /NoCooling/i, label: "No Cooling" },
   ],
+  all_electric: [
+    { pattern: /^Yes$/i, label: "Dual Electric" },
+    { pattern: /^No$/i, label: "Mixed Fuel / Gas Only" },
+  ],
 };
 
 const EXCLUDE_EMPTY_COLS = ["slab_insulation_type","slab_max_r_value","wh_category","heating_unit_type","wh_type_detail"];
@@ -124,6 +129,7 @@ const EXCLUDE_EMPTY_COLS = ["slab_insulation_type","slab_max_r_value","wh_catego
 const COLUMN_ALIASES = {
   avg_shgc_detail: "avg_shgc",
   avg_u_factor_detail: "avg_u_factor",
+  pv_system_output_kw__installed_detail: "pv_system_output_kw__installed",
 };
 
 const BIN_OVERRIDES = {
@@ -133,12 +139,10 @@ const BIN_OVERRIDES = {
     {label:"0.44-0.50",min:0.44,max:0.50},{label:"> 0.50",min:0.50,max:10.0}
   ], outlierMax:10.0 },
   avg_u_factor_detail: { type:"custom", bins:[
-    {label:"< 0.24",min:0,max:0.24},
-    {label:"0.2400-0.2525",min:0.24,max:0.2525},{label:"0.2525-0.2650",min:0.2525,max:0.265},
-    {label:"0.2650-0.2775",min:0.265,max:0.2775},{label:"0.2775-0.2900",min:0.2775,max:0.29},
-    {label:"0.2900-0.3025",min:0.29,max:0.3025},{label:"0.3025-0.3150",min:0.3025,max:0.315},
-    {label:"0.3150-0.3275",min:0.315,max:0.3275},{label:"0.3275-0.3400",min:0.3275,max:0.34},
-    {label:"0.34+",min:0.34,max:10.0}
+    {label:"< 0.27",min:0,max:0.27},
+    {label:"0.27-0.28",min:0.27,max:0.28},{label:"0.28-0.29",min:0.28,max:0.29},{label:"0.29-0.30",min:0.29,max:0.30},
+    {label:"0.30-0.31",min:0.30,max:0.31},{label:"0.31-0.32",min:0.31,max:0.32},{label:"0.32-0.33",min:0.32,max:0.33},
+    {label:"0.33-0.34",min:0.33,max:0.34},{label:"0.34-0.35",min:0.34,max:0.35},{label:"0.35+",min:0.35,max:10.0}
   ], outlierMax:10.0 },
   avg_shgc: { type:"custom", bins:[
     {label:"< 0.20",min:0,max:0.20},{label:"0.20-0.25",min:0.20,max:0.25},{label:"0.25-0.30",min:0.25,max:0.30},
@@ -172,6 +176,11 @@ const BIN_OVERRIDES = {
     {label:"0",min:0,max:0.001},{label:"0-1",min:0.001,max:1},{label:"1-2",min:1,max:2},{label:"2-3",min:2,max:3},{label:"3-4",min:3,max:4},{label:"4-5",min:4,max:5},
     {label:"5-6",min:5,max:6},{label:"6-7",min:6,max:7},{label:"7-8",min:7,max:8},{label:"8-9",min:8,max:9},{label:"9-10",min:9,max:10},
     {label:"10+",min:10,max:999999}
+  ], outlierMax:999999 },
+  pv_system_output_kw__installed_detail: { type:"custom", bins:[
+    {label:"10-11",min:10,max:11},{label:"11-12",min:11,max:12},{label:"12-13",min:12,max:13},{label:"13-14",min:13,max:14},{label:"14-15",min:14,max:15},
+    {label:"15-16",min:15,max:16},{label:"16-17",min:16,max:17},{label:"17-18",min:17,max:18},{label:"18-19",min:18,max:19},{label:"19-20",min:19,max:20},
+    {label:"20+",min:20,max:999999}
   ], outlierMax:999999 },
   battery_capacity_kwh__installed: { type:"custom", bins:[
     {label:"0-2",min:0,max:2},{label:"2-4",min:2,max:4},{label:"4-6",min:4,max:6},{label:"6-8",min:6,max:8},
@@ -380,11 +389,11 @@ function getTableMeta(tableName) {
   return { splitColumns, totalRows, hasDateCol, hasClimateCol, years, monthsByYear, quartersByYear, climateZones, description: TABLE_DESCRIPTIONS[tableName] || "" };
 }
 
-function makeValueGroupExpr(colName) {
+function makeValueGroupExpr(colName, tableName) {
   const patterns = COLUMN_PATTERN_OVERRIDES[colName];
   if (patterns) {
-    const tbl = colName.includes("heating") ? "hvac" : "hvac";
-    const dv = db.prepare(`SELECT DISTINCT "${colName}" as v FROM hvac WHERE "${colName}" IS NOT NULL AND "${colName}" != ''`).all().map(r=>r.v);
+    const tbl = tableName || "hvac";
+    const dv = db.prepare(`SELECT DISTINCT "${colName}" as v FROM "${tbl}" WHERE "${colName}" IS NOT NULL AND "${colName}" != ''`).all().map(r=>r.v);
     const mapping = {};
     dv.forEach(v => { for (const p of patterns) { if (p.pattern.test(v)) { mapping[v] = p.label; break; } } });
     const cases = Object.entries(mapping).map(([v,l]) => `WHEN "${colName}" = '${v}' THEN '${l}'`).join("\n    ");
@@ -583,8 +592,8 @@ function buildQuery(tableName, filters, splitBy, timeGroup) {
     let splitExpr, splitSortExpr;
     if (splitBin.isNumeric && splitBin.custom) { splitExpr=makeCustomBinExpr(realSplitBy,splitBin.override); splitSortExpr=makeCustomBinSortExpr(realSplitBy,splitBin.override); }
     else if (splitBin.isNumeric) { splitExpr=makeBinExpr(realSplitBy,splitBin.binSize,splitBin.binMin,splitBin.lowerFence,splitBin.upperFence); splitSortExpr=makeBinSortExpr(realSplitBy,splitBin.binSize,splitBin.binMin,splitBin.lowerFence,splitBin.upperFence); }
-    else { const vg=makeValueGroupExpr(realSplitBy); if(vg){splitExpr=vg;splitSortExpr=vg;}else{splitExpr=`"${realSplitBy}"`;splitSortExpr=`"${realSplitBy}"`;} }
-    const hasNullElse=makeValueGroupExpr(realSplitBy)&&COLUMN_PATTERN_OVERRIDES[realSplitBy];
+    else { const vg=makeValueGroupExpr(realSplitBy,tableName); if(vg){splitExpr=vg;splitSortExpr=vg;}else{splitExpr=`"${realSplitBy}"`;splitSortExpr=`"${realSplitBy}"`;} }
+    const hasNullElse=makeValueGroupExpr(realSplitBy,tableName)&&COLUMN_PATTERN_OVERRIDES[realSplitBy];
     return { sql: `SELECT ${groupExpr} as name, ${sortExpr} as sort_key, ${splitExpr} as series, ${splitSortExpr} as series_sort, COUNT(*) as cnt FROM "${tableName}" ${where} GROUP BY name, series ${hasNullElse?"HAVING series IS NOT NULL":""} ORDER BY sort_key, series_sort`, params, useSplit: true };
   }
   return { sql: `SELECT ${groupExpr} as name, ${sortExpr} as sort_key, COUNT(*) as cnt FROM "${tableName}" ${where} GROUP BY name ORDER BY sort_key`, params, useSplit: false };
@@ -648,7 +657,7 @@ app.post("/api/query",verifyAuthAPI,apiLimiter,(req,res)=>{
       const buckets={},seriesSet=new Set();
       rows.forEach(r=>{if(!buckets[r.name])buckets[r.name]={name:r.name,sort_key:r.sort_key};const sk=r.series||"(empty)";seriesSet.add(sk);buckets[r.name][sk]=r.cnt;});
       let sa=[...seriesSet];
-      sa.sort((a,b)=>{if(a==="Other")return 1;if(b==="Other")return-1;if(a.endsWith("+"))return 1;if(b.endsWith("+"))return-1;if(a.startsWith("<"))return-1;if(b.startsWith("<"))return 1;const na=parseFloat(a),nb=parseFloat(b);if(!isNaN(na)&&!isNaN(nb))return na-nb;return a.localeCompare(b);});
+      sa.sort((a,b)=>{if(a==="Other")return 1;if(b==="Other")return-1;if(a.endsWith("+") || a.startsWith(">"))return 1;if(b.endsWith("+") || b.startsWith(">"))return-1;if(a.startsWith("<"))return-1;if(b.startsWith("<"))return 1;const na=parseFloat(a),nb=parseFloat(b);if(!isNaN(na)&&!isNaN(nb))return na-nb;return a.localeCompare(b);});
       sa=sa.slice(0,15);
       data=Object.values(buckets).sort((a,b)=>String(a.sort_key).localeCompare(String(b.sort_key))).map(b=>{const e={name:b.name};sa.forEach(s=>{e[s]=b[s]||0;});return e;});
       series=sa;
