@@ -52,6 +52,7 @@
   <div class="header">
     <div class="header-left"><div class="logo">CB</div><div><div class="header-title">CBIR Data Explorer</div><div class="header-sub" id="row-info">Loading...</div></div></div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <a href="/" class="btn btn-outline">Home</a>
       <a href="/terms" class="btn btn-outline">Key Terms</a>
       <a href="/help" class="btn btn-outline">Help / FAQ</a>
       <a href="/manage" class="btn btn-outline">Manage Subscription</a>
@@ -66,8 +67,8 @@
   <div id="time-panel" class="panel hidden">
     <button class="panel-header" id="time-toggle"><span>Time Filter <span id="time-badge" class="badge badge-accent hidden"></span><span id="time-pending" class="badge badge-warn hidden">unsaved</span></span><span id="time-arrow">▾</span></button>
     <div class="panel-body" id="time-body">
-      <div style="margin-bottom:12px"><div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px"><span class="section-label" style="margin-bottom:0">Years</span><div style="display:flex;gap:6px"><button class="link-btn link-accent" id="toggle-all-years">Select all</button><button class="link-btn link-danger hidden" id="clear-all-time">Clear all</button></div></div><div class="chip-row" id="year-chips"></div></div>
-      <div style="margin-bottom:12px"><span class="section-label">Quarters</span><div class="chip-row" id="quarter-chips"></div></div>
+      <div style="margin-bottom:12px"><div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px"><span class="section-label" style="margin-bottom:0">Years</span><div style="display:flex;gap:6px"><button class="link-btn link-accent" id="toggle-all-years">Select all</button></div></div><div class="chip-row" id="year-chips"></div></div>
+      <div style="margin-bottom:12px"><div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px"><span class="section-label" style="margin-bottom:0">Quarters</span><div style="display:flex;gap:6px"><button class="link-btn link-accent" id="toggle-all-quarters">Select all</button></div></div><div id="quarter-sections"></div></div>
       <div><span class="section-label">Months</span><div id="month-sections"></div></div>
       <button class="btn-apply" id="apply-time-btn">Apply Filter</button>
     </div>
@@ -107,8 +108,8 @@ const $=id=>document.getElementById(id);
 if(typeof ChartDataLabels!=="undefined")Chart.register(ChartDataLabels);
 
 let currentFile="",fileSheets={},meta=null,chartI=null;
-let appliedYears=[],appliedQuarters=[],appliedMonths=[],appliedClimate=[];
-let stgYears=new Set,stgQuarters=new Set,stgMonths=new Set,stgClimate=new Set;
+let appliedYears=[],appliedQuarters=[],appliedMonths=[],appliedClimate=[],appliedYearQuarters=[];
+let stgYears=new Set,stgQuarters=new Set,stgMonths=new Set,stgClimate=new Set,stgYearQuarters=new Set;
 let cs={type:"bar",time:"full",split:"__none__"};
 
 function setsEqual(a,arr){if(a.size!==arr.length)return false;for(const v of arr)if(!a.has(v))return false;return true;}
@@ -136,8 +137,8 @@ async function loadFiles(){
 async function selectFile(tableName){
   currentFile=tableName;
   $("file-list").querySelectorAll(".file-btn").forEach(b=>b.classList.toggle("active",b.dataset.file===tableName));
-  appliedYears=[];appliedQuarters=[];appliedMonths=[];appliedClimate=[];
-  stgYears=new Set;stgQuarters=new Set;stgMonths=new Set;stgClimate=new Set;
+  appliedYears=[];appliedQuarters=[];appliedMonths=[];appliedClimate=[];appliedYearQuarters=[];
+  stgYears=new Set;stgQuarters=new Set;stgMonths=new Set;stgClimate=new Set;stgYearQuarters=new Set;
   cs.split="__none__";
   await loadMeta();
 }
@@ -151,6 +152,20 @@ async function loadMeta(){
   const descEl=$("file-description");
   if(meta.description){descEl.textContent=meta.description;descEl.classList.remove("hidden");}
   else{descEl.classList.add("hidden");}
+
+  // Auto-select all years, quarters, and climate zones
+  stgYears=new Set(meta.years);
+  appliedYears=[...meta.years];
+  const allYQ=[];
+  meta.years.forEach(y=>{(meta.quartersByYear[y]||[]).forEach(q=>{allYQ.push(`${y}-Q${q}`);});});
+  stgYearQuarters=new Set(allYQ);
+  appliedYearQuarters=[...allYQ];
+  stgQuarters=new Set;appliedQuarters=[];
+  stgMonths=new Set;appliedMonths=[];
+  if(meta.climateZones&&meta.climateZones.length){
+    stgClimate=new Set(meta.climateZones);
+    appliedClimate=[...meta.climateZones];
+  }
 
   // Populate split dropdown with display names
   const split=$("ch-split");
@@ -176,15 +191,32 @@ function mC(label,active){return`<button class="chip ${active?'active':''}">${ac
 function renderTimePanel(){
   if(!meta||!meta.hasDateCol||!meta.years.length){$("time-panel").classList.add("hidden");return;}
   $("time-panel").classList.remove("hidden");
+
+  // Years
   $("year-chips").innerHTML=meta.years.map(y=>mC(y,stgYears.has(y))).join("");
   $("year-chips").querySelectorAll(".chip").forEach((el,i)=>{el.onclick=()=>{const y=meta.years[i];stgYears.has(y)?stgYears.delete(y):stgYears.add(y);renderTimePanel();updateBadges();};});
-  $("quarter-chips").innerHTML=[1,2,3,4].map(q=>mC("Q"+q,stgQuarters.has(q))).join("");
-  $("quarter-chips").querySelectorAll(".chip").forEach((el,i)=>{el.onclick=()=>{const q=i+1;stgQuarters.has(q)?stgQuarters.delete(q):stgQuarters.add(q);renderTimePanel();updateBadges();};});
+  $("toggle-all-years").textContent=stgYears.size===meta.years.length?"Deselect all":"Select all";
+
+  // Year+Quarter chips grouped by year
+  const allYQ=[];
+  meta.years.forEach(y=>{(meta.quartersByYear[y]||[]).forEach(q=>{allYQ.push(`${y}-Q${q}`);});});
+  $("quarter-sections").innerHTML=meta.years.map(y=>{
+    const qs=meta.quartersByYear[y]||[];
+    return`<div style="margin-bottom:6px"><div class="chip-row">${qs.map(q=>mC(`${y} Q${q}`,stgYearQuarters.has(`${y}-Q${q}`))).join("")}</div></div>`;
+  }).join("");
+  $("quarter-sections").querySelectorAll(".chip-row").forEach((row,yi)=>{
+    const y=meta.years[yi],qs=meta.quartersByYear[y]||[];
+    row.querySelectorAll(".chip").forEach((el,qi)=>{
+      el.onclick=()=>{const k=`${y}-Q${qs[qi]}`;stgYearQuarters.has(k)?stgYearQuarters.delete(k):stgYearQuarters.add(k);renderTimePanel();updateBadges();};
+    });
+  });
+  $("toggle-all-quarters").textContent=stgYearQuarters.size===allYQ.length?"Deselect all":"Select all";
+
+  // Months
   const yrs=stgYears.size>0?[...stgYears].sort():meta.years;
   $("month-sections").innerHTML=yrs.map(y=>{const ms=meta.monthsByYear[y]||[];return`<div style="margin-bottom:8px"><div style="display:flex;align-items:center;gap:6px;margin-bottom:4px"><span style="font-size:12px;font-weight:600">${y}</span><button class="link-btn link-accent" data-year="${y}">toggle all</button></div><div class="chip-row">${ms.map(m=>mC(MN[m],stgMonths.has(`${y}-${m}`))).join("")}</div></div>`;}).join("");
   $("month-sections").querySelectorAll(".chip-row").forEach((row,yi)=>{const y=yrs[yi],ms=meta.monthsByYear[y]||[];row.querySelectorAll(".chip").forEach((el,mi)=>{el.onclick=()=>{const k=`${y}-${ms[mi]}`;stgMonths.has(k)?stgMonths.delete(k):stgMonths.add(k);renderTimePanel();updateBadges();};});});
   $("month-sections").querySelectorAll("[data-year]").forEach(btn=>{btn.onclick=()=>{const y=Number(btn.dataset.year),ms=(meta.monthsByYear[y]||[]).map(m=>`${y}-${m}`);const all=ms.every(m=>stgMonths.has(m));ms.forEach(m=>all?stgMonths.delete(m):stgMonths.add(m));renderTimePanel();updateBadges();};});
-  $("toggle-all-years").textContent=stgYears.size===meta.years.length?"Deselect all":"Select all";
 }
 
 function renderClimatePanel(){
@@ -194,11 +226,11 @@ function renderClimatePanel(){
   $("climate-chips").querySelectorAll(".chip").forEach((el,i)=>{el.onclick=()=>{const z=meta.climateZones[i];stgClimate.has(z)?stgClimate.delete(z):stgClimate.add(z);renderClimatePanel();updateBadges();};});
 }
 
-function timePending(){return!setsEqual(stgYears,appliedYears)||!setsEqual(stgQuarters,appliedQuarters)||!setsEqual(stgMonths,appliedMonths);}
+function timePending(){return!setsEqual(stgYears,appliedYears)||!setsEqual(stgQuarters,appliedQuarters)||!setsEqual(stgMonths,appliedMonths)||!setsEqual(stgYearQuarters,appliedYearQuarters);}
 function climatePending(){return!setsEqual(stgClimate,appliedClimate);}
 
 function updateBadges(){
-  const tc=appliedYears.length+appliedQuarters.length+appliedMonths.length;
+  const tc=appliedYears.length+appliedQuarters.length+appliedMonths.length+appliedYearQuarters.length;
   const tb=$("time-badge");if(tb){tc?tb.classList.remove("hidden"):tb.classList.add("hidden");tb.textContent=`${tc} active`;}
   const tp=$("time-pending");if(tp){timePending()?tp.classList.remove("hidden"):tp.classList.add("hidden");}
   $("time-panel").classList.toggle("pending-changes",timePending());
@@ -208,7 +240,6 @@ function updateBadges(){
   const cp=$("climate-pending");if(cp){climatePending()?cp.classList.remove("hidden"):cp.classList.add("hidden");}
   $("climate-panel").classList.toggle("pending-changes",climatePending());
   $("apply-climate-btn").classList.toggle("pending",climatePending());
-  const ca=$("clear-all-time");if(ca)(tc>0)?ca.classList.remove("hidden"):ca.classList.add("hidden");
   const ccl=$("clear-climate");if(ccl)cc>0?ccl.classList.remove("hidden"):ccl.classList.add("hidden");
 }
 
@@ -223,7 +254,7 @@ async function runQuery(){
 
   const body={
     filename:currentFile,
-    filters:{climateZones:appliedClimate,years:appliedYears,quarters:appliedQuarters,months:appliedMonths},
+    filters:{climateZones:appliedClimate,years:appliedYears,quarters:appliedQuarters,yearQuarters:appliedYearQuarters,months:appliedMonths},
     splitBy:cs.split,
     timeGroup:cs.time,
   };
@@ -283,7 +314,7 @@ function renderChart(result){
       responsive:true,
       maintainAspectRatio:false,
       plugins:{
-        legend:{display:multi||type==="pie",labels:{color:"#000"}},
+        legend:{display:multi||type==="pie",position:"bottom",labels:{color:"#000"}},
         title:{
           display:true,
           text:chartTitle,
@@ -320,18 +351,30 @@ $("download-chart").onclick=()=>{
   const canvas=$("main-chart");
   if(!canvas||!chartI)return;
   const displayName=(fileSheets[currentFile]||["Chart"])[0];
+  const padding=28;
+  const tempCanvas=document.createElement("canvas");
+  tempCanvas.width=canvas.width;
+  tempCanvas.height=canvas.height+padding;
+  const ctx=tempCanvas.getContext("2d");
+  ctx.fillStyle="#fff";
+  ctx.fillRect(0,0,tempCanvas.width,tempCanvas.height);
+  ctx.drawImage(canvas,0,0);
+  ctx.fillStyle="#999";
+  ctx.font="11px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+  ctx.textAlign="right";
+  ctx.fillText("Source: CHEERS Title 24 Energy Code Registry",tempCanvas.width-12,tempCanvas.height-8);
   const link=document.createElement("a");
   link.download=displayName.replace(/[^a-zA-Z0-9]/g,"_")+"_chart.png";
-  link.href=canvas.toDataURL("image/png");
+  link.href=tempCanvas.toDataURL("image/png");
   link.click();
 };
 
 $("time-toggle").onclick=()=>{const b=$("time-body");b.classList.toggle("hidden");$("time-arrow").textContent=b.classList.contains("hidden")?"▸":"▾";};
 $("climate-toggle").onclick=()=>{const b=$("climate-body");b.classList.toggle("hidden");$("climate-arrow").textContent=b.classList.contains("hidden")?"▸":"▾";};
-$("apply-time-btn").onclick=()=>{appliedYears=[...stgYears];appliedQuarters=[...stgQuarters];appliedMonths=[...stgMonths];updateBadges();runQuery();};
+$("apply-time-btn").onclick=()=>{appliedYears=[...stgYears];appliedQuarters=[...stgQuarters];appliedYearQuarters=[...stgYearQuarters];appliedMonths=[...stgMonths];updateBadges();runQuery();};
 $("apply-climate-btn").onclick=()=>{appliedClimate=[...stgClimate];updateBadges();runQuery();};
-$("toggle-all-years").onclick=()=>{if(meta){if(stgYears.size===meta.years.length){stgYears=new Set;stgMonths=new Set;}else stgYears=new Set(meta.years);renderTimePanel();updateBadges();}};
-$("clear-all-time").onclick=()=>{stgYears=new Set;stgQuarters=new Set;stgMonths=new Set;appliedYears=[];appliedQuarters=[];appliedMonths=[];renderTimePanel();updateBadges();runQuery();};
+$("toggle-all-years").onclick=()=>{if(meta){if(stgYears.size===meta.years.length){stgYears=new Set;}else{stgYears=new Set(meta.years);}renderTimePanel();updateBadges();}};
+$("toggle-all-quarters").onclick=()=>{if(meta){const allYQ=[];meta.years.forEach(y=>{(meta.quartersByYear[y]||[]).forEach(q=>{allYQ.push(`${y}-Q${q}`);});});if(stgYearQuarters.size===allYQ.length){stgYearQuarters=new Set;}else{stgYearQuarters=new Set(allYQ);}renderTimePanel();updateBadges();}};
 $("select-all-climate").onclick=()=>{if(meta){stgClimate=new Set(meta.climateZones);renderClimatePanel();updateBadges();}};
 $("clear-climate").onclick=()=>{stgClimate=new Set;appliedClimate=[];renderClimatePanel();updateBadges();runQuery();};
 ["ch-type","ch-time","ch-split"].forEach(id=>{const el=$(id);if(el)el.onchange=runQuery;});
