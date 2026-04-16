@@ -91,6 +91,7 @@
     <div><label class="section-label">CHART TYPE</label><select class="sel" id="ch-type"><option value="bar">Bar</option><option value="line">Line</option><option value="pie">Pie</option></select></div>
     <div><label class="section-label">TIME GROUPING</label><select class="sel" id="ch-time"><option value="full">Full Timespan</option><option value="yearquarter">Year + Quarter</option><option value="yearmonth">Year + Month</option></select></div>
     <div><label class="section-label">SPLIT BY</label><select class="sel" id="ch-split"><option value="__none__">None</option></select></div>
+    <div id="show-empty-wrap" class="hidden"><label class="section-label" style="visibility:hidden">SHOW EMPTY</label><label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;cursor:pointer;padding:8px 0"><input type="checkbox" id="show-empty-bins"/> Show empty bins</label></div>
   </div>
 
   <div style="display:flex;align-items:flex-start;gap:12px">
@@ -298,6 +299,28 @@ async function runQuery(){
   $("chart-loading").classList.add("hidden");
   if(!result)return;
 
+  // Show/hide the empty-bins toggle based on whether this split has defined bins
+  const wrap=$("show-empty-wrap");
+  if(result.allBinLabels&&result.allBinLabels.length){wrap.classList.remove("hidden");}
+  else{wrap.classList.add("hidden");$("show-empty-bins").checked=false;}
+
+  // If checkbox is on, inject zero-filled entries for any missing bin labels
+  if($("show-empty-bins").checked&&result.allBinLabels){
+    const existing=new Set(result.series);
+    const missing=result.allBinLabels.filter(l=>!existing.has(l));
+    if(missing.length){
+      missing.forEach(m=>{result.data.forEach(d=>{if(!(m in d))d[m]=0;});});
+      // Merge and re-sort series using the same comparator logic as the server
+      result.series=[...result.series,...missing].sort((a,b)=>{
+        if(a==="Other")return 1;if(b==="Other")return-1;
+        if(a.endsWith("+")||a.startsWith(">"))return 1;if(b.endsWith("+")||b.startsWith(">"))return-1;
+        if(a.startsWith("<"))return-1;if(b.startsWith("<"))return 1;
+        const na=parseFloat(a),nb=parseFloat(b);if(!isNaN(na)&&!isNaN(nb))return na-nb;
+        return a.localeCompare(b);
+      });
+    }
+  }
+
   const displayName=(fileSheets[currentFile]||[""])[0];
   $("row-info").textContent=`${result.totalFiltered.toLocaleString()} rows · ${displayName}`;
   renderChart(result);
@@ -412,7 +435,7 @@ $("toggle-all-years").onclick=()=>{if(meta){if(stgYears.size===meta.years.length
 $("toggle-all-quarters").onclick=()=>{if(meta){const allYQ=[];meta.years.forEach(y=>{(meta.quartersByYear[y]||[]).forEach(q=>{allYQ.push(`${y}-Q${q}`);});});if(stgYearQuarters.size===allYQ.length){stgYearQuarters=new Set;}else{stgYearQuarters=new Set(allYQ);}renderTimePanel();updateBadges();}};
 $("select-all-climate").onclick=()=>{if(meta){stgClimate=new Set(meta.climateZones);renderClimatePanel();updateBadges();}};
 $("clear-climate").onclick=()=>{stgClimate=new Set;appliedClimate=[];renderClimatePanel();updateBadges();runQuery();};
-["ch-type","ch-time","ch-split"].forEach(id=>{const el=$(id);if(el)el.onchange=runQuery;});
+["ch-type","ch-time","ch-split","show-empty-bins"].forEach(id=>{const el=$(id);if(el)el.onchange=runQuery;});
 
 window.addEventListener("DOMContentLoaded",loadFiles);
 </script>

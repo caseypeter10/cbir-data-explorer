@@ -136,7 +136,7 @@ const BIN_OVERRIDES = {
   avg_u_factor: { type:"custom", bins:[
     {label:"< 0.19",min:0,max:0.19},{label:"0.19-0.24",min:0.19,max:0.24},{label:"0.24-0.29",min:0.24,max:0.29},
     {label:"0.29-0.34",min:0.29,max:0.34},{label:"0.34-0.39",min:0.34,max:0.39},{label:"0.39-0.44",min:0.39,max:0.44},
-    {label:"0.44-0.50",min:0.44,max:0.50},{label:"> 0.50",min:0.50,max:10.0}
+    {label:"0.44-0.50",min:0.44,max:0.50},{label:"0.50+",min:0.50,max:10.0}
   ], outlierMax:10.0 },
   avg_u_factor_detail: { type:"custom", bins:[
     {label:"< 0.27",min:0,max:0.27},
@@ -147,7 +147,7 @@ const BIN_OVERRIDES = {
   avg_shgc: { type:"custom", bins:[
     {label:"< 0.20",min:0,max:0.20},{label:"0.20-0.25",min:0.20,max:0.25},{label:"0.25-0.30",min:0.25,max:0.30},
     {label:"0.30-0.35",min:0.30,max:0.35},{label:"0.35-0.40",min:0.35,max:0.40},{label:"0.40-0.45",min:0.40,max:0.45},
-    {label:"0.45-0.50",min:0.45,max:0.50},{label:"> 0.50",min:0.50,max:1.0}
+    {label:"0.45-0.50",min:0.45,max:0.50},{label:"0.50+",min:0.50,max:1.0}
   ], outlierMax:1.0 },
   avg_shgc_detail: { type:"custom", bins:[
     {label:"< 0.20",min:0,max:0.20},
@@ -159,6 +159,11 @@ const BIN_OVERRIDES = {
     {label:"1-5",min:1,max:6},{label:"6-10",min:6,max:11},{label:"11-15",min:11,max:16},{label:"16-20",min:16,max:21},
     {label:"21-25",min:21,max:26},{label:"26-30",min:26,max:31},{label:"31-35",min:31,max:36},{label:"35+",min:36,max:99999}
   ], outlierMax:99999 },
+  total_window_area__sq_ft: { type:"custom", bins:[
+    {label:"0-100",min:0,max:100},{label:"100-200",min:100,max:200},{label:"200-300",min:200,max:300},{label:"300-400",min:300,max:400},
+    {label:"400-500",min:400,max:500},{label:"500-600",min:500,max:600},{label:"600-700",min:600,max:700},{label:"700-800",min:700,max:800},
+    {label:"800-900",min:800,max:900},{label:"900-1000",min:900,max:1000},{label:"1000+",min:1000,max:999999}
+  ], outlierMax:999999 },
   cfm50_corrected: { type:"custom", bins:[
     {label:"0-250",min:0,max:250},{label:"250-500",min:250,max:500},{label:"500-750",min:500,max:750},{label:"750-1000",min:750,max:1000},
     {label:"1000-1250",min:1000,max:1250},{label:"1250-1500",min:1250,max:1500},{label:"1500-1750",min:1500,max:1750},
@@ -221,7 +226,7 @@ const EFFICIENCY_DISTRIBUTIONS = {
       { label: "8-9", min: 8, max: 9 },
       { label: "9-10", min: 9, max: 10 },
       { label: "10-11", min: 10, max: 11 },
-      { label: "> 11", min: 11, max: 100 },
+      { label: "11+", min: 11, max: 100 },
     ],
   },
   _seer2_distribution: {
@@ -664,7 +669,8 @@ app.post("/api/query",verifyAuthAPI,apiLimiter,(req,res)=>{
     }else{data=rows.map(r=>({name:r.name,Count:r.cnt}));series=["Count"];}
     const totalFiltered=data.reduce((s,d)=>s+series.reduce((x,k)=>x+(d[k]||0),0),0);
     console.log(`  Query: ${filename} | ${totalFiltered} rows | ${data.length} groups | ${Date.now()-start}ms`);
-    res.json({data:data.slice(0,100),series,totalFiltered});
+    const allBinLabels=useSplit?((()=>{const realSplit=COLUMN_ALIASES[safeSplit]||safeSplit;const binDef=BIN_OVERRIDES[safeSplit]||BIN_OVERRIDES[realSplit];return(binDef&&binDef.type==="custom"&&binDef.bins)?binDef.bins.map(b=>b.label):null;})()):null;
+    res.json({data:data.slice(0,100),series,totalFiltered,allBinLabels});
   }catch(e){console.error("Query error:",e.message);res.status(500).json({error:"Query failed"});}
 });
 
