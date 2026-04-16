@@ -40,7 +40,7 @@ const TABLE_DISPLAY_NAMES = {
   water_heating_combined: "Water Heating",
   solar_pv: "Solar",
   battery: "Battery",
-  all_electric: "Electric Hot Water & HVAC",
+  all_electric: "Hot Water & HVAC",
 };
 
 const TABLE_DESCRIPTIONS = {
@@ -97,7 +97,7 @@ const COLUMN_DISPLAY_NAMES = {
   battery_capacity_kwh__installed: "Capacity - Installed (kWh)",
   battery_capacity_kwh_design: "Capacity - Design (kWh)",
   battery_control_installed: "Battery Control Type",
-  all_electric: "Electric Hot Water & HVAC",
+  all_electric: "Hot Water & HVAC",
 };
 
 const COLUMN_VALUE_OVERRIDES = {
