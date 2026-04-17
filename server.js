@@ -29,6 +29,8 @@ const APP_URL = process.env.APP_URL || `http://localhost:${PORT}`;
 const PRICE_ID = process.env.STRIPE_PRICE_ID;
 const TOS_VERSION = "2026-04-08";
 const ALLOWED_EMAIL_DOMAINS = ["consol.org","cheers.org"];
+const RESEND_API_KEY = process.env.RESEND_API_KEY;
+const EMAIL_FROM = process.env.EMAIL_FROM || "CBIR Data Explorer <noreply@consol.org>";
 
 const DATE_COL = "signature_date";
 const CLIMATE_COL = "climate_zone";
@@ -614,6 +616,39 @@ function saveUsers(u) { fs.writeFileSync(USERS_FILE, JSON.stringify(u, null, 2))
 function hashPassword(p, salt) { if(!salt)salt=crypto.randomBytes(16).toString("hex"); const hash=crypto.pbkdf2Sync(p,salt,10000,64,"sha512").toString("hex"); return {hash,salt}; }
 function verifyPassword(p, stored) { return hashPassword(p,stored.salt).hash === stored.hash; }
 
+// ── Email (Resend) ──────────────────────────────────────────
+
+async function sendVerificationEmail(email, token) {
+  if (!RESEND_API_KEY) {
+    console.warn(`RESEND_API_KEY not set. Skipping email to ${email}.`);
+    console.warn(`  Verification URL: ${APP_URL}/verify?token=${token}`);
+    return;
+  }
+  const verifyUrl = `${APP_URL}/verify?token=${token}`;
+  const subject = "Verify your CBIR Data Explorer account";
+  const html = `<!DOCTYPE html><html><body style="font-family:Arial,sans-serif;color:#1a1a2e;max-width:560px;margin:0 auto;padding:24px">
+    <h2 style="color:#6366f1">Verify your email address</h2>
+    <p>Hi,</p>
+    <p>Thanks for creating a CBIR Data Explorer account. Please confirm your email address by clicking the button below. After verification, you'll be directed to complete your subscription.</p>
+    <p style="margin:28px 0"><a href="${verifyUrl}" style="background:#6366f1;color:#fff;text-decoration:none;padding:12px 24px;border-radius:8px;font-weight:600;display:inline-block">Verify Email</a></p>
+    <p style="color:#6b7280;font-size:13px">Or copy this link into your browser:<br><span style="word-break:break-all">${verifyUrl}</span></p>
+    <p style="color:#6b7280;font-size:13px">This link will expire in 24 hours. If you didn't create this account, you can ignore this email.</p>
+    <hr style="border:none;border-top:1px solid #e2e5ea;margin:24px 0"/>
+    <p style="color:#9ca3af;font-size:12px">California Building Industry Research &middot; consol.org</p>
+  </body></html>`;
+  const text = `Verify your CBIR Data Explorer account\n\nClick this link to confirm your email and continue to subscription:\n${verifyUrl}\n\nThis link will expire in 24 hours. If you didn't create this account, you can ignore this email.`;
+  const res = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: { "Authorization": `Bearer ${RESEND_API_KEY}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ from: EMAIL_FROM, to: [email], subject, html, text }),
+  });
+  if (!res.ok) {
+    const body = await res.text();
+    throw new Error(`Resend API ${res.status}: ${body}`);
+  }
+  console.log(`Verification email sent to ${email}`);
+}
+
 // ── Middleware ───────────────────────────────────────────────
 
 app.use(cookieParser());
@@ -687,6 +722,7 @@ app.post("/login",authLimiter,async(req,res)=>{
   if(!password)return res.redirect("/login?error=missing-password&email="+encodeURIComponent(email));
   try{const users=loadUsers(),user=users[email];if(!user)return res.redirect("/login?error=no-account&email="+encodeURIComponent(email));
   if(!verifyPassword(password,user.password))return res.redirect("/login?error=wrong-password&email="+encodeURIComponent(email));
+  if(user.emailVerified===false)return res.redirect("/login?error=not-verified&email="+encodeURIComponent(email));
   const{active,customerId}=await checkActiveSubscription(email);
   if(active){res.cookie("session",createToken(email,customerId),{httpOnly:true,secure:process.env.NODE_ENV==="production",maxAge:86400000,sameSite:"lax"});return res.redirect("/");}
   return res.redirect("/login?error=no-subscription&email="+encodeURIComponent(email));
@@ -694,6 +730,39 @@ app.post("/login",authLimiter,async(req,res)=>{
 });
 app.get("/register",(req,res)=>{res.send(registerPage(req.query.error,req.query.email));});
 app.get("/tos",(req,res)=>{res.send(tosPage());});
+app.get("/verify-sent",(req,res)=>{res.send(verifySentPage(req.query.email,req.query.resent));});
+app.get("/verify",authLimiter,async(req,res)=>{
+  const token=(req.query.token||"").trim();
+  if(!token)return res.redirect("/login?error=bad-verify-link");
+  const users=loadUsers();
+  const entry=Object.entries(users).find(([,u])=>u.verifyToken===token);
+  if(!entry)return res.redirect("/login?error=bad-verify-link");
+  const[email,user]=entry;
+  if(user.verifyExpiresAt&&new Date(user.verifyExpiresAt).getTime()<Date.now())return res.redirect("/verify-expired?email="+encodeURIComponent(email));
+  user.emailVerified=true;
+  user.emailVerifiedAt=new Date().toISOString();
+  delete user.verifyToken;
+  delete user.verifyExpiresAt;
+  saveUsers(users);
+  try{
+    const session=await stripe.checkout.sessions.create({mode:"subscription",payment_method_types:["card"],customer_email:email,line_items:[{price:PRICE_ID,quantity:1}],success_url:`${APP_URL}/login?success=subscribed&email=${encodeURIComponent(email)}`,cancel_url:`${APP_URL}/login?error=checkout-cancelled&email=${encodeURIComponent(email)}`});
+    res.redirect(303,session.url);
+  }catch(e){console.error("Checkout after verify failed:",e.message);res.redirect("/login?error=checkout-failed&email="+encodeURIComponent(email));}
+});
+app.get("/verify-expired",(req,res)=>{res.send(verifyExpiredPage(req.query.email));});
+app.post("/resend-verification",authLimiter,async(req,res)=>{
+  const email=(req.body.email||"").trim().toLowerCase();
+  const users=loadUsers();
+  const user=users[email];
+  if(!user||user.emailVerified)return res.redirect("/login?error=already-verified&email="+encodeURIComponent(email));
+  const token=crypto.randomBytes(32).toString("hex");
+  user.verifyToken=token;
+  user.verifyExpiresAt=new Date(Date.now()+24*60*60*1000).toISOString();
+  saveUsers(users);
+  try{await sendVerificationEmail(email,token);}
+  catch(e){console.error("Resend failed:",e.message);return res.redirect("/login?error=email-send-failed&email="+encodeURIComponent(email));}
+  res.redirect("/verify-sent?resent=1&email="+encodeURIComponent(email));
+});
 app.post("/register",authLimiter,async(req,res)=>{
   const email=(req.body.email||"").trim().toLowerCase(),password=req.body.password||"",confirm=req.body.confirm||"";
   const tosAccepted=req.body.accept_tos==="on"||req.body.accept_tos==="true"||req.body.accept_tos==="1";
@@ -703,13 +772,27 @@ app.post("/register",authLimiter,async(req,res)=>{
   if(password.length<8)return res.redirect("/register?error=short-password&email="+encodeURIComponent(email));
   if(password!==confirm)return res.redirect("/register?error=mismatch&email="+encodeURIComponent(email));
   if(!tosAccepted)return res.redirect("/register?error=no-tos&email="+encodeURIComponent(email));
-  const users=loadUsers();if(users[email])return res.redirect("/login?error=already-registered&email="+encodeURIComponent(email));
+  const users=loadUsers();
+  const existing=users[email];
+  // If account exists and is already verified, tell them to log in
+  if(existing&&existing.emailVerified)return res.redirect("/login?error=already-registered&email="+encodeURIComponent(email));
+  // If account exists but unverified, overwrite password/TOS and resend verification
   const{hash,salt}=hashPassword(password);
   const now=new Date().toISOString();
-  users[email]={password:{hash,salt},created:now,tosAcceptedAt:now,tosVersion:TOS_VERSION};
+  const token=crypto.randomBytes(32).toString("hex");
+  users[email]={
+    password:{hash,salt},
+    created:existing?existing.created:now,
+    tosAcceptedAt:now,
+    tosVersion:TOS_VERSION,
+    emailVerified:false,
+    verifyToken:token,
+    verifyExpiresAt:new Date(Date.now()+24*60*60*1000).toISOString(),
+  };
   saveUsers(users);
-  try{const session=await stripe.checkout.sessions.create({mode:"subscription",payment_method_types:["card"],customer_email:email,line_items:[{price:PRICE_ID,quantity:1}],success_url:`${APP_URL}/login?success=subscribed&email=${encodeURIComponent(email)}`,cancel_url:`${APP_URL}/login?error=checkout-cancelled&email=${encodeURIComponent(email)}`});res.redirect(303,session.url);}
-  catch(e){res.redirect("/login?error=checkout-failed");}
+  try{await sendVerificationEmail(email,token);}
+  catch(e){console.error("Email send failed:",e.message);return res.redirect("/register?error=email-send-failed&email="+encodeURIComponent(email));}
+  res.redirect("/verify-sent?email="+encodeURIComponent(email));
 });
 app.post("/create-checkout",authLimiter,async(req,res)=>{
   const email=(req.body.email||"").trim().toLowerCase();
@@ -737,6 +820,11 @@ function loginPage(error,success,email){
   else if(error==="missing-password")msg='<div class="msg msg-error">Enter your password.</div>';
   else if(error==="already-registered")msg='<div class="msg msg-warn">Account exists. Log in below.</div>';
   else if(error==="checkout-cancelled")msg='<div class="msg msg-warn">Checkout cancelled.</div>';
+  else if(error==="checkout-failed")msg='<div class="msg msg-error">Checkout failed. Please try again.</div>';
+  else if(error==="not-verified")msg=`<div class="msg msg-warn">Please verify your email before logging in. <form method="POST" action="/resend-verification" style="display:inline;margin:0;padding:0"><input type="hidden" name="email" value="${email}"/><button type="submit" style="background:none;border:none;padding:0;color:var(--accent);cursor:pointer;text-decoration:underline;font:inherit">Resend verification email</button></form></div>`;
+  else if(error==="bad-verify-link")msg='<div class="msg msg-error">Verification link is invalid or has already been used.</div>';
+  else if(error==="already-verified")msg='<div class="msg msg-warn">Your email is already verified. Please log in.</div>';
+  else if(error==="email-send-failed")msg='<div class="msg msg-error">We couldn\'t send the verification email. Please try again.</div>';
   else if(error)msg='<div class="msg msg-error">Something went wrong.</div>';
   return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>CBIR Data Explorer</title><style>${PS}</style></head><body><div class="card"><div class="logo">CB</div><h1>CBIR Data Explorer</h1><p class="sub">Log in to access the dashboard</p>${msg}<form method="POST" action="/login"><label>Email</label><input type="email" name="email" placeholder="you@company.com" value="${email}" required autofocus /><label>Password</label><input type="password" name="password" placeholder="Enter password" required /><button class="btn btn-primary">Log In</button></form>${error==="no-subscription"?`<div class="divider"><span>or</span></div><form method="POST" action="/create-checkout"><input type="hidden" name="email" value="${email}"/><button class="btn btn-subscribe">Subscribe</button></form>`:""}<div class="divider"><span>new here?</span></div><a href="/register${email?"?email="+encodeURIComponent(email):""}">Create an account</a><div class="footer">Active subscription required</div></div></body></html>`;
 }
@@ -749,7 +837,19 @@ function registerPage(error,email){
   else if(error==="short-password")msg='<div class="msg msg-error">Password must be 8+ characters.</div>';
   else if(error==="mismatch")msg='<div class="msg msg-error">Passwords don\'t match.</div>';
   else if(error==="no-tos")msg='<div class="msg msg-error">You must accept the Terms of Service to continue.</div>';
+  else if(error==="email-send-failed")msg='<div class="msg msg-error">We couldn\'t send the verification email. Please try again.</div>';
   return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>CBIR Data Explorer</title><style>${PS} .tos-row{display:flex;align-items:flex-start;gap:8px;text-align:left;font-size:13px;color:var(--text-sec);margin:0 0 16px 0;line-height:1.5} .tos-row input{margin-top:3px;flex-shrink:0}</style></head><body><div class="card"><div class="logo">CB</div><h1>Create Account</h1><p class="sub">Set up your account, then subscribe</p>${msg}<form method="POST" action="/register"><label>Email</label><input type="email" name="email" placeholder="you@${ALLOWED_EMAIL_DOMAINS[0]}" value="${email}" required autofocus /><div class="pw-req">Must be a ${allowedText} address</div><label>Password</label><input type="password" name="password" placeholder="Create password" required /><div class="pw-req">At least 8 characters</div><label>Confirm</label><input type="password" name="confirm" placeholder="Confirm password" required /><label class="tos-row"><input type="checkbox" name="accept_tos" required /><span>I have read and agree to the <a href="/tos" target="_blank">Terms of Service</a>.</span></label><button class="btn btn-primary">Create Account and Subscribe</button></form><div class="divider"><span>have an account?</span></div><a href="/login${email?"?email="+encodeURIComponent(email):""}">Log in</a></div></body></html>`;
+}
+
+function verifySentPage(email,resent){
+  email=escapeHtml(email||"");
+  const resentMsg=resent?'<div class="msg msg-success">Verification email resent.</div>':'';
+  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Check Your Email - CBIR Data Explorer</title><style>${PS}</style></head><body><div class="card"><div class="logo">CB</div><h1>Check your email</h1><p class="sub">We sent a verification link to<br><strong style="color:var(--text)">${email||"your inbox"}</strong></p>${resentMsg}<p style="font-size:13px;color:var(--text-sec);line-height:1.6;margin-bottom:20px">Click the link in the email to verify your address. After verification, you'll be directed to complete your subscription. The link will expire in 24 hours.</p><p style="font-size:13px;color:var(--text-sec);margin-bottom:20px">Didn't receive it? Check your spam folder, or:</p><form method="POST" action="/resend-verification"><input type="hidden" name="email" value="${email}"/><button class="btn btn-primary">Resend Verification Email</button></form><div class="divider"><span>or</span></div><a href="/login">Back to log in</a></div></body></html>`;
+}
+
+function verifyExpiredPage(email){
+  email=escapeHtml(email||"");
+  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Link Expired - CBIR Data Explorer</title><style>${PS}</style></head><body><div class="card"><div class="logo">CB</div><h1>Link expired</h1><p class="sub">This verification link has expired.</p><p style="font-size:13px;color:var(--text-sec);line-height:1.6;margin-bottom:20px">Verification links are valid for 24 hours. Click below to request a new one.</p><form method="POST" action="/resend-verification"><input type="hidden" name="email" value="${email}"/><button class="btn btn-primary">Send New Verification Email</button></form><div class="divider"><span>or</span></div><a href="/login">Back to log in</a></div></body></html>`;
 }
 
 function tosPage(){
