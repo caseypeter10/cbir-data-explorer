@@ -6,6 +6,8 @@
 <title>CBIR Data Explorer</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js"></script>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
   :root{--bg:#fff;--bg-alt:#f8f9fb;--border:#e2e5ea;--text:#1a1a2e;--text-sec:#6b7280;--accent:#6366f1;--accent-light:rgba(99,102,241,.12);--danger:#f43f5e;--success:#10b981}
   @media(prefers-color-scheme:dark){:root{--bg:#0f1117;--bg-alt:#1a1d27;--border:#2a2d3a;--text:#e5e7eb;--text-sec:#9ca3af}}
@@ -30,6 +32,19 @@
   .panel.pending-changes{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
   .panel-header{width:100%;padding:10px 16px;background:var(--bg-alt);border:none;display:flex;align-items:center;justify-content:space-between;font-size:13px;font-weight:600;color:var(--text);cursor:pointer}
   .panel-body{padding:16px}
+  .tabs{display:flex;border-bottom:1px solid var(--border);margin:-16px -16px 14px -16px}
+  .tab{flex:1;padding:10px 8px;background:none;border:none;border-bottom:2px solid transparent;font-size:12px;font-weight:600;color:var(--text-sec);cursor:pointer;text-transform:uppercase;letter-spacing:.04em}
+  .tab.active{color:var(--accent);border-bottom-color:var(--accent)}
+  .tab:hover:not(.active){color:var(--text)}
+  .zip-input-row{display:flex;gap:6px;margin-bottom:10px}
+  .zip-input{flex:1;padding:7px 10px;border:1px solid var(--border);border-radius:6px;font-size:13px;background:var(--bg);color:var(--text);font-family:monospace}
+  .zip-input:focus{outline:none;border-color:var(--accent)}
+  .zip-add-btn{padding:7px 12px;border:1px solid var(--accent);background:var(--accent);color:#fff;border-radius:6px;font-size:13px;font-weight:600;cursor:pointer}
+  .zip-add-btn:hover{opacity:.9}
+  .zip-error{font-size:11px;color:var(--danger);margin-bottom:8px;min-height:14px}
+  .zip-map{height:400px;border-radius:8px;border:1px solid var(--border);margin-bottom:10px;background:var(--bg-alt)}
+  .zip-reset-btn{font-size:11px;color:var(--text-sec);background:none;border:none;cursor:pointer;text-decoration:underline;padding:0}
+  .zip-reset-btn:hover{color:var(--accent)}
   .section-label{font-size:11px;font-weight:600;color:var(--text-sec);text-transform:uppercase;display:block;margin-bottom:6px}
   .chip-row{display:flex;gap:6px;flex-wrap:wrap}
   .link-btn{font-size:11px;background:none;border:none;cursor:pointer;font-weight:500}.link-accent{color:var(--accent)}.link-danger{color:var(--danger)}
@@ -92,13 +107,33 @@
       </div>
     </div>
 
-    <div id="climate-panel" class="panel hidden" style="flex:0 1 300px;align-self:stretch;margin-bottom:0">
-      <button class="panel-header" id="climate-toggle"><span>Climate Zone Filter <span id="climate-badge" class="badge badge-accent hidden"></span><span id="climate-pending" class="badge badge-warn hidden">unsaved</span></span><span id="climate-arrow">▾</span></button>
-      <div class="panel-body" id="climate-body">
-        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px"><span class="section-label" style="margin-bottom:0">Select Climate Zones</span><div style="display:flex;gap:6px"><button class="link-btn link-accent" id="select-all-climate">Select all</button><button class="link-btn link-danger hidden" id="clear-climate">Clear</button></div></div>
-        <div><svg id="cz-map" viewBox="0 0 280 380" style="cursor:pointer;display:block;width:100%;max-width:280px;margin:0 auto 12px"></svg></div>
-        <div class="chip-row" id="climate-chips" style="margin-bottom:12px"></div>
-        <button class="btn-apply" id="apply-climate-btn">Apply Filter</button>
+    <div id="location-panel" class="panel hidden" style="flex:0 1 300px;align-self:stretch;margin-bottom:0">
+      <button class="panel-header" id="location-toggle"><span>Location Filter <span id="location-badge" class="badge badge-accent hidden"></span><span id="location-pending" class="badge badge-warn hidden">unsaved</span></span><span id="location-arrow">▾</span></button>
+      <div class="panel-body" id="location-body">
+        <div class="tabs">
+          <button class="tab active" id="tab-climate" data-tab="climate">Climate Zone</button>
+          <button class="tab" id="tab-zip" data-tab="zip">Zip Code</button>
+        </div>
+
+        <div id="climate-tab-content">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px"><span class="section-label" style="margin-bottom:0">Select Climate Zones</span><div style="display:flex;gap:6px"><button class="link-btn link-accent" id="select-all-climate">Select all</button><button class="link-btn link-danger hidden" id="clear-climate">Clear</button></div></div>
+          <div><svg id="cz-map" viewBox="0 0 280 380" style="cursor:pointer;display:block;width:100%;max-width:280px;margin:0 auto 12px"></svg></div>
+          <div class="chip-row" id="climate-chips" style="margin-bottom:12px"></div>
+        </div>
+
+        <div id="zip-tab-content" class="hidden">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px"><span class="section-label" style="margin-bottom:0">Select Zip Codes</span><button class="link-btn link-danger hidden" id="clear-zips">Clear</button></div>
+          <div class="zip-input-row">
+            <input type="text" class="zip-input" id="zip-input" placeholder="Enter zip (e.g. 95814)" maxlength="5" inputmode="numeric" pattern="[0-9]*"/>
+            <button class="zip-add-btn" id="zip-add-btn">Add</button>
+          </div>
+          <div class="zip-error" id="zip-error"></div>
+          <div id="zip-map" class="zip-map"></div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><span style="font-size:11px;color:var(--text-sec)">Click zips on the map to select</span><button class="zip-reset-btn" id="zip-reset-view">Reset view</button></div>
+          <div class="chip-row" id="zip-chips" style="margin-bottom:12px;max-height:120px;overflow-y:auto"></div>
+        </div>
+
+        <button class="btn-apply" id="apply-location-btn">Apply Filter</button>
       </div>
     </div>
   </div>
@@ -112,8 +147,10 @@ const $=id=>document.getElementById(id);
 if(typeof ChartDataLabels!=="undefined")Chart.register(ChartDataLabels);
 
 let currentFile="",fileSheets={},meta=null,chartI=null;
-let appliedYears=[],appliedQuarters=[],appliedMonths=[],appliedClimate=[],appliedYearQuarters=[];
-let stgYears=new Set,stgQuarters=new Set,stgMonths=new Set,stgClimate=new Set,stgYearQuarters=new Set;
+let appliedYears=[],appliedQuarters=[],appliedMonths=[],appliedClimate=[],appliedYearQuarters=[],appliedZips=[];
+let stgYears=new Set,stgQuarters=new Set,stgMonths=new Set,stgClimate=new Set,stgYearQuarters=new Set,stgZips=new Set;
+let activeLocationTab="climate"; // "climate" or "zip"
+let zipMap=null,zipGeoLayer=null,allZipFeatures=null,availableZipsSet=new Set();
 let cs={type:"bar",time:"full",split:"__none__"};
 
 function setsEqual(a,arr){if(a.size!==arr.length)return false;for(const v of arr)if(!a.has(v))return false;return true;}
@@ -141,8 +178,8 @@ async function loadFiles(){
 async function selectFile(tableName){
   currentFile=tableName;
   $("file-list").querySelectorAll(".file-btn").forEach(b=>b.classList.toggle("active",b.dataset.file===tableName));
-  appliedYears=[];appliedQuarters=[];appliedMonths=[];appliedClimate=[];appliedYearQuarters=[];
-  stgYears=new Set;stgQuarters=new Set;stgMonths=new Set;stgClimate=new Set;stgYearQuarters=new Set;
+  appliedYears=[];appliedQuarters=[];appliedMonths=[];appliedClimate=[];appliedYearQuarters=[];appliedZips=[];
+  stgYears=new Set;stgQuarters=new Set;stgMonths=new Set;stgClimate=new Set;stgYearQuarters=new Set;stgZips=new Set;
   cs.split="__none__";
   await loadMeta();
 }
@@ -170,6 +207,9 @@ async function loadMeta(){
     stgClimate=new Set(meta.climateZones);
     appliedClimate=[...meta.climateZones];
   }
+  // Update zip availability lookup; restyle map if already initialized
+  availableZipsSet=new Set(meta.availableZips||[]);
+  if(zipGeoLayer)zipGeoLayer.eachLayer(l=>updateZipLayerStyle(l));
 
   // Populate split dropdown with display names
   const split=$("ch-split");
@@ -184,6 +224,8 @@ async function loadMeta(){
 
   renderTimePanel();
   renderClimatePanel();
+  renderZipPanel();
+  updateLocationPanelVisibility();
   updateBadges();
   runQuery();
 }
@@ -227,9 +269,7 @@ const ZONE_PATHS={"1":"M10.7,5.2L10.6,5.7L11.8,5.7L11.8,6.1L11.1,6.4L11.3,7.4L11
 const ZONE_LABELS={"1":[18.0,76.6],"2":[39.9,102.8],"3":[69.8,204.7],"4":[96.5,234.6],"5":[109.6,278.0],"6":[150.3,316.4],"7":[193.8,358.8],"8":[176.3,327.0],"9":[158.7,305.5],"10":[195.7,337.3],"11":[63.5,89.1],"12":[87.6,159.2],"13":[135.4,236.0],"14":[200.8,262.6],"15":[239.7,329.2],"16":[119.1,165.9]};
 
 function renderClimatePanel(){
-  if(!meta||!meta.hasClimateCol||!meta.climateZones.length){$("climate-panel").classList.add("hidden");return;}
-  $("climate-panel").classList.remove("hidden");
-  $("climate-chips").innerHTML=meta.climateZones.map(z=>mC(z,stgClimate.has(z))).join("");
+  $("climate-chips").innerHTML=meta&&meta.climateZones?meta.climateZones.map(z=>mC(z,stgClimate.has(z))).join(""):"";
   $("climate-chips").querySelectorAll(".chip").forEach((el,i)=>{el.onclick=()=>{const z=meta.climateZones[i];stgClimate.has(z)?stgClimate.delete(z):stgClimate.add(z);renderClimatePanel();updateBadges();};});
   renderClimateMap();
 }
@@ -261,8 +301,144 @@ function renderClimateMap(){
   });
 }
 
+// ── Zip filter ──────────────────────────────────────────────
+
+function zipStyle(zip){
+  const has=availableZipsSet.has(zip);
+  const sel=stgZips.has(zip);
+  if(sel)return{fillColor:"#6366f1",fillOpacity:.55,color:"#4f46e5",weight:1.5};
+  if(!has)return{fillColor:"#9ca3af",fillOpacity:.15,color:"#9ca3af",weight:.4};
+  return{fillColor:"#cbd5e1",fillOpacity:.25,color:"#64748b",weight:.5};
+}
+
+function updateZipLayerStyle(layer){
+  const z=layer.feature.properties.zip;
+  layer.setStyle(zipStyle(z));
+}
+
+async function initZipMap(){
+  if(zipMap)return;
+  zipMap=L.map("zip-map",{center:[37.3,-119.5],zoom:6,zoomControl:true,attributionControl:false});
+  L.tileLayer("https://{s}.basemaps.cartocdn.com/light_nolabels/{z}/{x}/{y}.png",{maxZoom:14,subdomains:"abcd"}).addTo(zipMap);
+  L.control.attribution({prefix:false}).addAttribution("&copy; OpenStreetMap, &copy; CARTO").addTo(zipMap);
+  try{
+    const r=await fetch("/static/ca-zips.geojson");
+    const gj=await r.json();
+    allZipFeatures=gj;
+    zipGeoLayer=L.geoJSON(gj,{
+      style:f=>zipStyle(f.properties.zip),
+      onEachFeature:(feature,layer)=>{
+        layer.on({
+          click:()=>{
+            const z=feature.properties.zip;
+            if(!availableZipsSet.has(z))return; // can't select empty zips
+            stgZips.has(z)?stgZips.delete(z):stgZips.add(z);
+            updateZipLayerStyle(layer);
+            renderZipChips();
+            updateBadges();
+          },
+          mouseover:e=>{
+            const l=e.target;
+            l.bringToFront();
+            l.setStyle({weight:2.5,color:"#1e1b4b"});
+            l.bindTooltip(feature.properties.zip,{sticky:true,direction:"top"}).openTooltip();
+          },
+          mouseout:e=>{updateZipLayerStyle(e.target);}
+        });
+      }
+    }).addTo(zipMap);
+  }catch(e){
+    console.error("Failed to load ca-zips.geojson:",e);
+    $("zip-error").textContent="Could not load zip map. Try again later.";
+  }
+}
+
+function findZipLayer(zip){
+  if(!zipGeoLayer)return null;
+  let found=null;
+  zipGeoLayer.eachLayer(l=>{if(l.feature.properties.zip===zip)found=l;});
+  return found;
+}
+
+function renderZipChips(){
+  const chips=$("zip-chips");
+  const zips=[...stgZips].sort();
+  chips.innerHTML=zips.map(z=>`<button class="chip active" data-zip="${z}">✓ ${z}</button>`).join("");
+  chips.querySelectorAll(".chip").forEach(el=>{
+    el.onclick=()=>{
+      const z=el.dataset.zip;
+      stgZips.delete(z);
+      const layer=findZipLayer(z);
+      if(layer)updateZipLayerStyle(layer);
+      renderZipChips();
+      updateBadges();
+    };
+  });
+  const clearBtn=$("clear-zips");
+  if(clearBtn)stgZips.size>0?clearBtn.classList.remove("hidden"):clearBtn.classList.add("hidden");
+}
+
+function addZipManual(){
+  const inp=$("zip-input");
+  const errEl=$("zip-error");
+  errEl.textContent="";
+  let z=(inp.value||"").trim();
+  if(!/^\d{5}$/.test(z)){errEl.textContent="Enter a 5-digit zip code.";return;}
+  if(stgZips.has(z)){errEl.textContent="Already selected.";return;}
+  if(!availableZipsSet.has(z)){
+    // Still allow zooming to it on the map (if it exists in CA), but warn that it has no data
+    const layer=findZipLayer(z);
+    if(!layer){errEl.textContent="Not a California zip code.";return;}
+    errEl.textContent=`${z} has no data for this dataset.`;
+    zipMap.fitBounds(layer.getBounds(),{maxZoom:13,padding:[20,20]});
+    inp.value="";
+    return;
+  }
+  stgZips.add(z);
+  const layer=findZipLayer(z);
+  if(layer){
+    updateZipLayerStyle(layer);
+    zipMap.fitBounds(layer.getBounds(),{maxZoom:13,padding:[20,20]});
+  }
+  inp.value="";
+  renderZipChips();
+  updateBadges();
+}
+
+function renderZipPanel(){
+  renderZipChips();
+}
+
+function updateLocationPanelVisibility(){
+  const hasClimate=meta&&meta.hasClimateCol&&meta.climateZones&&meta.climateZones.length;
+  const hasZip=meta&&meta.hasZipCol;
+  if(!hasClimate&&!hasZip){$("location-panel").classList.add("hidden");return;}
+  $("location-panel").classList.remove("hidden");
+  // Show/hide tabs based on which are available
+  $("tab-climate").style.display=hasClimate?"":"none";
+  $("tab-zip").style.display=hasZip?"":"none";
+  // If active tab isn't available, switch
+  if(activeLocationTab==="climate"&&!hasClimate)switchLocationTab("zip");
+  if(activeLocationTab==="zip"&&!hasZip)switchLocationTab("climate");
+}
+
+function switchLocationTab(tab){
+  activeLocationTab=tab;
+  $("tab-climate").classList.toggle("active",tab==="climate");
+  $("tab-zip").classList.toggle("active",tab==="zip");
+  $("climate-tab-content").classList.toggle("hidden",tab!=="climate");
+  $("zip-tab-content").classList.toggle("hidden",tab!=="zip");
+  if(tab==="zip"){
+    initZipMap().then(()=>{
+      if(zipMap)setTimeout(()=>zipMap.invalidateSize(),50);
+    });
+  }
+}
+
 function timePending(){return!setsEqual(stgYears,appliedYears)||!setsEqual(stgQuarters,appliedQuarters)||!setsEqual(stgMonths,appliedMonths)||!setsEqual(stgYearQuarters,appliedYearQuarters);}
 function climatePending(){return!setsEqual(stgClimate,appliedClimate);}
+function zipPending(){return!setsEqual(stgZips,appliedZips);}
+function locationPending(){return activeLocationTab==="climate"?climatePending():zipPending();}
 
 function updateBadges(){
   const tc=appliedYears.length+appliedQuarters.length+appliedMonths.length+appliedYearQuarters.length;
@@ -270,12 +446,15 @@ function updateBadges(){
   const tp=$("time-pending");if(tp){timePending()?tp.classList.remove("hidden"):tp.classList.add("hidden");}
   $("time-panel").classList.toggle("pending-changes",timePending());
   $("apply-time-btn").classList.toggle("pending",timePending());
-  const cc=appliedClimate.length;
-  const cb=$("climate-badge");if(cb){cc?cb.classList.remove("hidden"):cb.classList.add("hidden");cb.textContent=`${cc} selected`;}
-  const cp=$("climate-pending");if(cp){climatePending()?cp.classList.remove("hidden"):cp.classList.add("hidden");}
-  $("climate-panel").classList.toggle("pending-changes",climatePending());
-  $("apply-climate-btn").classList.toggle("pending",climatePending());
-  const ccl=$("clear-climate");if(ccl)cc>0?ccl.classList.remove("hidden"):ccl.classList.add("hidden");
+  // Location badge: shows the count of whichever filter is currently applied
+  let locCount=0,locLabel="";
+  if(appliedZips.length>0){locCount=appliedZips.length;locLabel=`${locCount} zip${locCount===1?"":"s"}`;}
+  else if(appliedClimate.length>0&&meta&&appliedClimate.length<meta.climateZones.length){locCount=appliedClimate.length;locLabel=`${locCount} zone${locCount===1?"":"s"}`;}
+  const lb=$("location-badge");if(lb){locCount?lb.classList.remove("hidden"):lb.classList.add("hidden");lb.textContent=locLabel;}
+  const lp=$("location-pending");if(lp){locationPending()?lp.classList.remove("hidden"):lp.classList.add("hidden");}
+  $("location-panel").classList.toggle("pending-changes",locationPending());
+  $("apply-location-btn").classList.toggle("pending",locationPending());
+  const ccl=$("clear-climate");if(ccl)appliedClimate.length>0?ccl.classList.remove("hidden"):ccl.classList.add("hidden");
 }
 
 // ── Query & Chart ───────────────────────────────────────────
@@ -289,7 +468,7 @@ async function runQuery(){
 
   const body={
     filename:currentFile,
-    filters:{climateZones:appliedClimate,years:appliedYears,quarters:appliedQuarters,yearQuarters:appliedYearQuarters,months:appliedMonths},
+    filters:{climateZones:appliedClimate,zipCodes:appliedZips,years:appliedYears,quarters:appliedQuarters,yearQuarters:appliedYearQuarters,months:appliedMonths},
     splitBy:cs.split,
     timeGroup:cs.time,
   };
@@ -338,7 +517,13 @@ function renderChart(result){
 
   let chartTitle="";
   const splitLabel=cs.split&&cs.split!=="__none__"?(meta.splitColumns||[]).find(c=>c.value===cs.split):null;
-  if(appliedClimate.length>0){
+  if(appliedZips.length>0){
+    if(appliedZips.length<=4){
+      chartTitle="Zip "+(appliedZips.length>1?"Codes ":"Code ")+appliedZips.join(", ");
+    } else {
+      chartTitle=appliedZips.length+" Zip Codes";
+    }
+  } else if(appliedClimate.length>0&&meta&&appliedClimate.length<meta.climateZones.length){
     chartTitle="Climate Zone"+(appliedClimate.length>1?"s ":" ")+appliedClimate.join(", ");
   } else {
     chartTitle="All Climate Zones";
@@ -427,13 +612,31 @@ $("download-chart").onclick=()=>{
 };
 
 $("time-toggle").onclick=()=>{const b=$("time-body");b.classList.toggle("hidden");$("time-arrow").textContent=b.classList.contains("hidden")?"▸":"▾";};
-$("climate-toggle").onclick=()=>{const b=$("climate-body");b.classList.toggle("hidden");$("climate-arrow").textContent=b.classList.contains("hidden")?"▸":"▾";};
+$("location-toggle").onclick=()=>{const b=$("location-body");b.classList.toggle("hidden");$("location-arrow").textContent=b.classList.contains("hidden")?"▸":"▾";if(activeLocationTab==="zip"&&zipMap)setTimeout(()=>zipMap.invalidateSize(),50);};
 $("apply-time-btn").onclick=()=>{appliedYears=[...stgYears];appliedQuarters=[...stgQuarters];appliedYearQuarters=[...stgYearQuarters];appliedMonths=[...stgMonths];updateBadges();runQuery();};
-$("apply-climate-btn").onclick=()=>{appliedClimate=[...stgClimate];updateBadges();runQuery();};
+// Apply Location: replaces the OTHER filter (climate/zip mutually exclusive)
+$("apply-location-btn").onclick=()=>{
+  if(activeLocationTab==="climate"){
+    appliedClimate=[...stgClimate];
+    appliedZips=[];stgZips=new Set;renderZipChips();
+    if(zipGeoLayer)zipGeoLayer.eachLayer(l=>updateZipLayerStyle(l));
+  } else {
+    appliedZips=[...stgZips];
+    if(meta&&meta.climateZones){appliedClimate=[...meta.climateZones];stgClimate=new Set(meta.climateZones);renderClimatePanel();}
+  }
+  updateBadges();runQuery();
+};
+$("tab-climate").onclick=()=>switchLocationTab("climate");
+$("tab-zip").onclick=()=>switchLocationTab("zip");
 $("toggle-all-years").onclick=()=>{if(meta){if(stgYears.size===meta.years.length){stgYears=new Set;}else{stgYears=new Set(meta.years);}renderTimePanel();updateBadges();}};
 $("toggle-all-quarters").onclick=()=>{if(meta){const allYQ=[];meta.years.forEach(y=>{(meta.quartersByYear[y]||[]).forEach(q=>{allYQ.push(`${y}-Q${q}`);});});if(stgYearQuarters.size===allYQ.length){stgYearQuarters=new Set;}else{stgYearQuarters=new Set(allYQ);}renderTimePanel();updateBadges();}};
 $("select-all-climate").onclick=()=>{if(meta){stgClimate=new Set(meta.climateZones);renderClimatePanel();updateBadges();}};
 $("clear-climate").onclick=()=>{stgClimate=new Set;appliedClimate=[];renderClimatePanel();updateBadges();runQuery();};
+$("clear-zips").onclick=()=>{stgZips=new Set;renderZipChips();if(zipGeoLayer)zipGeoLayer.eachLayer(l=>updateZipLayerStyle(l));updateBadges();};
+$("zip-add-btn").onclick=addZipManual;
+$("zip-input").onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();addZipManual();}};
+$("zip-input").oninput=()=>{$("zip-error").textContent="";};
+$("zip-reset-view").onclick=()=>{if(zipMap)zipMap.setView([37.3,-119.5],6);};
 ["ch-type","ch-time","ch-split","show-empty-bins"].forEach(id=>{const el=$(id);if(el)el.onchange=runQuery;});
 
 window.addEventListener("DOMContentLoaded",loadFiles);

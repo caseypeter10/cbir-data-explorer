@@ -392,11 +392,17 @@ function getTableMeta(tableName) {
     const cz = db.prepare(`SELECT DISTINCT "${CLIMATE_COL}" as cz FROM "${tableName}" WHERE "${CLIMATE_COL}" IS NOT NULL AND "${CLIMATE_COL}" != ''`).all();
     climateZones = cz.map(r => r.cz).sort((a,b) => { const na=parseFloat(a),nb=parseFloat(b); if(!isNaN(na)&&!isNaN(nb))return na-nb; return String(a).localeCompare(String(b)); });
   }
+  const hasZipCol = allColumns.includes("zip");
+  let availableZips = [];
+  if (hasZipCol) {
+    const zr = db.prepare(`SELECT DISTINCT "zip" as z FROM "${tableName}" WHERE "zip" IS NOT NULL AND "zip" != ''`).all();
+    availableZips = zr.map(r => String(r.z).padStart(5,"0")).sort();
+  }
   let totalRows;
   if (hasDateCol) {
     totalRows = db.prepare(`SELECT COUNT(*) as c FROM "${tableName}" WHERE "${DATE_COL}" IS NOT NULL AND "${DATE_COL}" != '' AND (CAST(substr("${DATE_COL}",1,4) AS INTEGER) > 2024 OR (CAST(substr("${DATE_COL}",1,4) AS INTEGER) = 2024 AND CAST(substr("${DATE_COL}",6,2) AS INTEGER) >= 10))`).get().c;
   } else { totalRows = db.prepare(`SELECT COUNT(*) as c FROM "${tableName}"`).get().c; }
-  return { splitColumns, totalRows, hasDateCol, hasClimateCol, years, monthsByYear, quartersByYear, climateZones, description: TABLE_DESCRIPTIONS[tableName] || "" };
+  return { splitColumns, totalRows, hasDateCol, hasClimateCol, hasZipCol, years, monthsByYear, quartersByYear, climateZones, availableZips, description: TABLE_DESCRIPTIONS[tableName] || "" };
 }
 
 function makeValueGroupExpr(colName, tableName) {
@@ -489,6 +495,10 @@ function buildQuery(tableName, filters, splitBy, timeGroup) {
   if (allCols.includes(CLIMATE_COL) && filters.climateZones && filters.climateZones.length > 0) {
     conditions.push(`"${CLIMATE_COL}" IN (${filters.climateZones.map(()=>"?").join(",")})`);
     params.push(...filters.climateZones);
+  }
+  if (allCols.includes("zip") && filters.zipCodes && filters.zipCodes.length > 0) {
+    conditions.push(`"zip" IN (${filters.zipCodes.map(()=>"?").join(",")})`);
+    params.push(...filters.zipCodes);
   }
   if (allCols.includes(DATE_COL) && filters.years && filters.years.length > 0) {
     conditions.push(`CAST(substr("${DATE_COL}",1,4) AS INTEGER) IN (${filters.years.map(()=>"?").join(",")})`);
