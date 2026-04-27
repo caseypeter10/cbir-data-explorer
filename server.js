@@ -29,6 +29,7 @@ const APP_URL = process.env.APP_URL || `http://localhost:${PORT}`;
 const PRICE_ID = process.env.STRIPE_PRICE_ID;
 const TOS_VERSION = "2026-04-08";
 const ALLOWED_EMAIL_DOMAINS = ["consol.org","cheers.org"];
+const ALLOWED_EMAIL_ADDRESSES = ["casey.peter10@gmail.com"];
 const RESEND_API_KEY = process.env.RESEND_API_KEY;
 const EMAIL_FROM = process.env.EMAIL_FROM || "CBIR Data Explorer <noreply@consol.org>";
 
@@ -649,6 +650,37 @@ async function sendVerificationEmail(email, token) {
   console.log(`Verification email sent to ${email}`);
 }
 
+async function sendPasswordResetEmail(email, token) {
+  if (!RESEND_API_KEY) {
+    console.warn(`RESEND_API_KEY not set. Skipping email to ${email}.`);
+    console.warn(`  Reset URL: ${APP_URL}/reset-password?token=${token}`);
+    return;
+  }
+  const resetUrl = `${APP_URL}/reset-password?token=${token}`;
+  const subject = "Reset your CBIR Data Explorer password";
+  const html = `<!DOCTYPE html><html><body style="font-family:Arial,sans-serif;color:#1a1a2e;max-width:560px;margin:0 auto;padding:24px">
+    <h2 style="color:#6366f1">Reset your password</h2>
+    <p>Hi,</p>
+    <p>We received a request to reset your CBIR Data Explorer password. Click the button below to choose a new password.</p>
+    <p style="margin:28px 0"><a href="${resetUrl}" style="background:#6366f1;color:#fff;text-decoration:none;padding:12px 24px;border-radius:8px;font-weight:600;display:inline-block">Reset Password</a></p>
+    <p style="color:#6b7280;font-size:13px">Or copy this link into your browser:<br><span style="word-break:break-all">${resetUrl}</span></p>
+    <p style="color:#6b7280;font-size:13px">This link will expire in 1 hour. If you didn't request a password reset, you can safely ignore this email&mdash;your password won't change.</p>
+    <hr style="border:none;border-top:1px solid #e2e5ea;margin:24px 0"/>
+    <p style="color:#9ca3af;font-size:12px">California Building Industry Research &middot; consol.org</p>
+  </body></html>`;
+  const text = `Reset your CBIR Data Explorer password\n\nClick this link to choose a new password:\n${resetUrl}\n\nThis link will expire in 1 hour. If you didn't request a password reset, you can safely ignore this email.`;
+  const res = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: { "Authorization": `Bearer ${RESEND_API_KEY}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ from: EMAIL_FROM, to: [email], subject, html, text }),
+  });
+  if (!res.ok) {
+    const body = await res.text();
+    throw new Error(`Resend API ${res.status}: ${body}`);
+  }
+  console.log(`Password reset email sent to ${email}`);
+}
+
 // ── Middleware ───────────────────────────────────────────────
 
 app.use(cookieParser());
@@ -661,9 +693,10 @@ app.post("/webhook", express.raw({type:"application/json"}), async (req,res) => 
 app.use(express.json());
 app.use("/static", express.static(path.join(__dirname,"public")));
 
-function createToken(e,s){return jwt.sign({email:e,stripeCustomerId:s},JWT_SECRET,{expiresIn:"24h"});}
-function verifyAuth(req,res,next){const t=req.cookies.session;if(!t)return res.redirect("/login");try{req.user=jwt.verify(t,JWT_SECRET);next();}catch(e){res.clearCookie("session");res.redirect("/login");}}
-function verifyAuthAPI(req,res,next){const t=req.cookies.session;if(!t)return res.status(401).json({error:"Not authenticated"});try{req.user=jwt.verify(t,JWT_SECRET);next();}catch(e){res.clearCookie("session");res.status(401).json({error:"Session expired"});}}
+function createToken(e,s,pv){return jwt.sign({email:e,stripeCustomerId:s,pv:pv||0},JWT_SECRET,{expiresIn:"24h"});}
+function checkPasswordVersion(payload){const users=loadUsers();const u=users[payload.email];if(!u)return false;return(u.passwordVersion||0)===(payload.pv||0);}
+function verifyAuth(req,res,next){const t=req.cookies.session;if(!t)return res.redirect("/login");try{const p=jwt.verify(t,JWT_SECRET);if(!checkPasswordVersion(p)){res.clearCookie("session");return res.redirect("/login?error=session-invalidated");}req.user=p;next();}catch(e){res.clearCookie("session");res.redirect("/login");}}
+function verifyAuthAPI(req,res,next){const t=req.cookies.session;if(!t)return res.status(401).json({error:"Not authenticated"});try{const p=jwt.verify(t,JWT_SECRET);if(!checkPasswordVersion(p)){res.clearCookie("session");return res.status(401).json({error:"Session invalidated"});}req.user=p;next();}catch(e){res.clearCookie("session");res.status(401).json({error:"Session expired"});}}
 async function checkActiveSubscription(email){
   const customers=await stripe.customers.list({email,limit:1});if(!customers.data.length)return{active:false,customerId:null};
   const c=customers.data[0];const subs=await stripe.subscriptions.list({customer:c.id,status:"active",limit:1});
@@ -724,7 +757,7 @@ app.post("/login",authLimiter,async(req,res)=>{
   if(!verifyPassword(password,user.password))return res.redirect("/login?error=wrong-password&email="+encodeURIComponent(email));
   if(user.emailVerified===false)return res.redirect("/login?error=not-verified&email="+encodeURIComponent(email));
   const{active,customerId}=await checkActiveSubscription(email);
-  if(active){res.cookie("session",createToken(email,customerId),{httpOnly:true,secure:process.env.NODE_ENV==="production",maxAge:86400000,sameSite:"lax"});return res.redirect("/");}
+  if(active){res.cookie("session",createToken(email,customerId,user.passwordVersion||0),{httpOnly:true,secure:process.env.NODE_ENV==="production",maxAge:86400000,sameSite:"lax"});return res.redirect("/");}
   return res.redirect("/login?error=no-subscription&email="+encodeURIComponent(email));
   }catch(e){console.error("Login error:",e.message);return res.redirect("/login?error=server-error");}
 });
@@ -763,12 +796,66 @@ app.post("/resend-verification",authLimiter,async(req,res)=>{
   catch(e){console.error("Resend failed:",e.message);return res.redirect("/login?error=email-send-failed&email="+encodeURIComponent(email));}
   res.redirect("/verify-sent?resent=1&email="+encodeURIComponent(email));
 });
+
+// ── Password Reset ──────────────────────────────────────────
+app.get("/forgot-password",(req,res)=>{res.send(forgotPasswordPage(req.query.error,req.query.sent,req.query.email));});
+app.post("/forgot-password",authLimiter,async(req,res)=>{
+  const email=(req.body.email||"").trim().toLowerCase();
+  if(!email||!email.includes("@"))return res.redirect("/forgot-password?error=invalid-email");
+  const users=loadUsers();
+  const user=users[email];
+  // Always show "sent" message regardless of whether the account exists, to avoid leaking which emails are registered.
+  if(user&&user.emailVerified){
+    const token=crypto.randomBytes(32).toString("hex");
+    user.resetToken=token;
+    user.resetExpiresAt=new Date(Date.now()+60*60*1000).toISOString();
+    saveUsers(users);
+    try{await sendPasswordResetEmail(email,token);}
+    catch(e){console.error("Reset email failed:",e.message);}
+  } else if (user && !user.emailVerified) {
+    console.log(`Skipping password reset for unverified account: ${email}`);
+  } else {
+    console.log(`Password reset requested for unknown email: ${email}`);
+  }
+  res.redirect("/forgot-password?sent=1&email="+encodeURIComponent(email));
+});
+app.get("/reset-password",(req,res)=>{
+  const token=(req.query.token||"").trim();
+  if(!token)return res.redirect("/login?error=bad-reset-link");
+  const users=loadUsers();
+  const entry=Object.entries(users).find(([,u])=>u.resetToken===token);
+  if(!entry)return res.redirect("/login?error=bad-reset-link");
+  const[email,user]=entry;
+  if(user.resetExpiresAt&&new Date(user.resetExpiresAt).getTime()<Date.now())return res.redirect("/forgot-password?error=expired&email="+encodeURIComponent(email));
+  res.send(resetPasswordPage(token,req.query.error));
+});
+app.post("/reset-password",authLimiter,async(req,res)=>{
+  const token=(req.body.token||"").trim();
+  const password=req.body.password||"",confirm=req.body.confirm||"";
+  if(!token)return res.redirect("/login?error=bad-reset-link");
+  const users=loadUsers();
+  const entry=Object.entries(users).find(([,u])=>u.resetToken===token);
+  if(!entry)return res.redirect("/login?error=bad-reset-link");
+  const[email,user]=entry;
+  if(user.resetExpiresAt&&new Date(user.resetExpiresAt).getTime()<Date.now())return res.redirect("/forgot-password?error=expired&email="+encodeURIComponent(email));
+  if(password.length<8)return res.redirect(`/reset-password?token=${encodeURIComponent(token)}&error=short-password`);
+  if(password!==confirm)return res.redirect(`/reset-password?token=${encodeURIComponent(token)}&error=mismatch`);
+  const{hash,salt}=hashPassword(password);
+  user.password={hash,salt};
+  user.passwordVersion=(user.passwordVersion||0)+1;
+  user.passwordChangedAt=new Date().toISOString();
+  delete user.resetToken;
+  delete user.resetExpiresAt;
+  saveUsers(users);
+  res.redirect("/login?success=password-reset&email="+encodeURIComponent(email));
+});
 app.post("/register",authLimiter,async(req,res)=>{
   const email=(req.body.email||"").trim().toLowerCase(),password=req.body.password||"",confirm=req.body.confirm||"";
   const tosAccepted=req.body.accept_tos==="on"||req.body.accept_tos==="true"||req.body.accept_tos==="1";
   if(!email||!email.includes("@"))return res.redirect("/register?error=invalid-email");
   const domain=email.split("@")[1]||"";
-  if(!ALLOWED_EMAIL_DOMAINS.includes(domain))return res.redirect("/register?error=bad-domain&email="+encodeURIComponent(email));
+  const allowed=ALLOWED_EMAIL_DOMAINS.includes(domain)||ALLOWED_EMAIL_ADDRESSES.includes(email);
+  if(!allowed)return res.redirect("/register?error=bad-domain&email="+encodeURIComponent(email));
   if(password.length<8)return res.redirect("/register?error=short-password&email="+encodeURIComponent(email));
   if(password!==confirm)return res.redirect("/register?error=mismatch&email="+encodeURIComponent(email));
   if(!tosAccepted)return res.redirect("/register?error=no-tos&email="+encodeURIComponent(email));
@@ -813,6 +900,7 @@ const PS=`:root{--bg:#fff;--bg-alt:#f8f9fb;--border:#e2e5ea;--text:#1a1a2e;--tex
 function loginPage(error,success,email){
   email=escapeHtml(email||"");let msg="";
   if(success==="subscribed")msg='<div class="msg msg-success">Subscription activated! Log in below.</div>';
+  else if(success==="password-reset")msg='<div class="msg msg-success">Password updated. Please log in with your new password.</div>';
   else if(error==="no-subscription")msg='<div class="msg msg-warn">No active subscription. Subscribe below.</div>';
   else if(error==="no-account")msg=`<div class="msg msg-warn">No account found. <a href="/register?email=${encodeURIComponent(email)}">Create one</a>.</div>`;
   else if(error==="wrong-password")msg='<div class="msg msg-error">Incorrect password.</div>';
@@ -823,10 +911,12 @@ function loginPage(error,success,email){
   else if(error==="checkout-failed")msg='<div class="msg msg-error">Checkout failed. Please try again.</div>';
   else if(error==="not-verified")msg=`<div class="msg msg-warn">Please verify your email before logging in. <form method="POST" action="/resend-verification" style="display:inline;margin:0;padding:0"><input type="hidden" name="email" value="${email}"/><button type="submit" style="background:none;border:none;padding:0;color:var(--accent);cursor:pointer;text-decoration:underline;font:inherit">Resend verification email</button></form></div>`;
   else if(error==="bad-verify-link")msg='<div class="msg msg-error">Verification link is invalid or has already been used.</div>';
+  else if(error==="bad-reset-link")msg='<div class="msg msg-error">Password reset link is invalid or has already been used.</div>';
+  else if(error==="session-invalidated")msg='<div class="msg msg-warn">Your password was changed. Please log in again.</div>';
   else if(error==="already-verified")msg='<div class="msg msg-warn">Your email is already verified. Please log in.</div>';
   else if(error==="email-send-failed")msg='<div class="msg msg-error">We couldn\'t send the verification email. Please try again.</div>';
   else if(error)msg='<div class="msg msg-error">Something went wrong.</div>';
-  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>CBIR Data Explorer</title><style>${PS}</style></head><body><div class="card"><div class="logo">CB</div><h1>CBIR Data Explorer</h1><p class="sub">Log in to access the dashboard</p>${msg}<form method="POST" action="/login"><label>Email</label><input type="email" name="email" placeholder="you@company.com" value="${email}" required autofocus /><label>Password</label><input type="password" name="password" placeholder="Enter password" required /><button class="btn btn-primary">Log In</button></form>${error==="no-subscription"?`<div class="divider"><span>or</span></div><form method="POST" action="/create-checkout"><input type="hidden" name="email" value="${email}"/><button class="btn btn-subscribe">Subscribe</button></form>`:""}<div class="divider"><span>new here?</span></div><a href="/register${email?"?email="+encodeURIComponent(email):""}">Create an account</a><div class="footer">Active subscription required</div></div></body></html>`;
+  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>CBIR Data Explorer</title><style>${PS} .forgot-link{display:block;text-align:right;font-size:12px;margin-top:-12px;margin-bottom:16px}</style></head><body><div class="card"><div class="logo">CB</div><h1>CBIR Data Explorer</h1><p class="sub">Log in to access the dashboard</p>${msg}<form method="POST" action="/login"><label>Email</label><input type="email" name="email" placeholder="you@company.com" value="${email}" required autofocus /><label>Password</label><input type="password" name="password" placeholder="Enter password" required /><a href="/forgot-password${email?"?email="+encodeURIComponent(email):""}" class="forgot-link">Forgot password?</a><button class="btn btn-primary">Log In</button></form>${error==="no-subscription"?`<div class="divider"><span>or</span></div><form method="POST" action="/create-checkout"><input type="hidden" name="email" value="${email}"/><button class="btn btn-subscribe">Subscribe</button></form>`:""}<div class="divider"><span>new here?</span></div><a href="/register${email?"?email="+encodeURIComponent(email):""}">Create an account</a><div class="footer">Active subscription required</div></div></body></html>`;
 }
 
 function registerPage(error,email){
@@ -850,6 +940,25 @@ function verifySentPage(email,resent){
 function verifyExpiredPage(email){
   email=escapeHtml(email||"");
   return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Link Expired - CBIR Data Explorer</title><style>${PS}</style></head><body><div class="card"><div class="logo">CB</div><h1>Link expired</h1><p class="sub">This verification link has expired.</p><p style="font-size:13px;color:var(--text-sec);line-height:1.6;margin-bottom:20px">Verification links are valid for 24 hours. Click below to request a new one.</p><form method="POST" action="/resend-verification"><input type="hidden" name="email" value="${email}"/><button class="btn btn-primary">Send New Verification Email</button></form><div class="divider"><span>or</span></div><a href="/login">Back to log in</a></div></body></html>`;
+}
+
+function forgotPasswordPage(error,sent,email){
+  email=escapeHtml(email||"");
+  if(sent==="1"){
+    return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Check Your Email - CBIR Data Explorer</title><style>${PS}</style></head><body><div class="card"><div class="logo">CB</div><h1>Check your email</h1><p class="sub">If an account exists for<br><strong style="color:var(--text)">${email||"that address"}</strong>,<br>we've sent a password reset link.</p><p style="font-size:13px;color:var(--text-sec);line-height:1.6;margin-bottom:20px">Click the link in the email to choose a new password. The link will expire in 1 hour. If you don't see the email, check your spam folder.</p><div class="divider"><span></span></div><a href="/login">Back to log in</a></div></body></html>`;
+  }
+  let msg="";
+  if(error==="invalid-email")msg='<div class="msg msg-error">Enter a valid email.</div>';
+  else if(error==="expired")msg='<div class="msg msg-warn">That reset link has expired. Request a new one below.</div>';
+  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Forgot Password - CBIR Data Explorer</title><style>${PS}</style></head><body><div class="card"><div class="logo">CB</div><h1>Forgot password?</h1><p class="sub">Enter your email and we'll send you a reset link</p>${msg}<form method="POST" action="/forgot-password"><label>Email</label><input type="email" name="email" placeholder="you@company.com" value="${email}" required autofocus /><button class="btn btn-primary">Send Reset Link</button></form><div class="divider"><span>or</span></div><a href="/login">Back to log in</a></div></body></html>`;
+}
+
+function resetPasswordPage(token,error){
+  const safeToken=escapeHtml(token||"");
+  let msg="";
+  if(error==="short-password")msg='<div class="msg msg-error">Password must be 8+ characters.</div>';
+  else if(error==="mismatch")msg='<div class="msg msg-error">Passwords don\'t match.</div>';
+  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Reset Password - CBIR Data Explorer</title><style>${PS}</style></head><body><div class="card"><div class="logo">CB</div><h1>Choose a new password</h1><p class="sub">Enter your new password below</p>${msg}<form method="POST" action="/reset-password"><input type="hidden" name="token" value="${safeToken}"/><label>New password</label><input type="password" name="password" placeholder="Create new password" required autofocus /><div class="pw-req">At least 8 characters</div><label>Confirm</label><input type="password" name="confirm" placeholder="Confirm new password" required /><button class="btn btn-primary">Update Password</button></form><p style="font-size:12px;color:var(--text-sec);margin-top:16px;text-align:center">Updating your password will sign you out of all sessions.</p></div></body></html>`;
 }
 
 function tosPage(){
