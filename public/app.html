@@ -80,6 +80,24 @@
 
   <div id="file-description" class="hidden" style="margin-bottom:16px;padding:12px 16px;background:var(--bg-alt);border:1px solid var(--border);border-radius:12px;font-size:13px;color:var(--text-sec);line-height:1.6"></div>
 
+  <div id="presets-bar" class="hidden" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:16px;padding:10px 14px;background:var(--bg-alt);border:1px solid var(--border);border-radius:10px">
+    <span class="section-label" style="margin-bottom:0">PRESETS</span>
+    <select class="sel" id="preset-select" style="min-width:200px;flex:0 1 240px"><option value="">-- Load saved preset --</option></select>
+    <button class="btn btn-outline" id="save-preset-btn" style="padding:7px 14px;font-size:13px">Save current</button>
+    <button class="btn btn-outline" id="manage-presets-btn" style="padding:7px 14px;font-size:13px">Manage</button>
+    <span id="preset-status" style="font-size:12px;color:var(--text-sec);margin-left:auto"></span>
+  </div>
+
+  <div id="manage-presets-modal" class="hidden" style="position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:1000;display:flex;align-items:center;justify-content:center;padding:20px">
+    <div style="background:var(--bg);border:1px solid var(--border);border-radius:12px;width:100%;max-width:500px;max-height:80vh;overflow:hidden;display:flex;flex-direction:column">
+      <div style="padding:16px 20px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between">
+        <h3 style="font-size:16px;font-weight:700;margin:0">Manage Presets</h3>
+        <button id="close-manage-modal" style="background:none;border:none;font-size:22px;color:var(--text-sec);cursor:pointer;line-height:1;padding:0">×</button>
+      </div>
+      <div style="padding:16px 20px;overflow-y:auto;flex:1" id="manage-presets-list"></div>
+    </div>
+  </div>
+
   <div style="display:flex;align-items:flex-start;gap:16px;flex-wrap:wrap;margin-bottom:16px">
     <div id="time-panel" class="panel hidden" style="flex:0 1 240px;align-self:stretch;margin-bottom:0">
       <button class="panel-header" id="time-toggle"><span>Time Filter <span id="time-badge" class="badge badge-accent hidden"></span><span id="time-pending" class="badge badge-warn hidden">unsaved</span></span><span id="time-arrow">▾</span></button>
@@ -155,6 +173,216 @@ let cs={type:"bar",time:"full",split:"__none__"};
 
 function setsEqual(a,arr){if(a.size!==arr.length)return false;for(const v of arr)if(!a.has(v))return false;return true;}
 
+// ── Presets (server-side, per user) ─────────────────────────
+
+let presetsCache={}; // {tableName: {presetName: presetObj}}
+
+async function fetchPresetsForFile(file){
+  const data=await api(`/api/presets?table=${encodeURIComponent(file)}`);
+  if(!data)return{};
+  presetsCache[file]=data;
+  return data;
+}
+
+function getCachedPresetsForFile(file){
+  return presetsCache[file]||{};
+}
+
+async function serverSavePreset(file,name,preset){
+  const r=await fetch(`/api/presets/${encodeURIComponent(file)}/${encodeURIComponent(name)}`,{
+    method:"PUT",
+    headers:{"Content-Type":"application/json"},
+    body:JSON.stringify(preset),
+  });
+  if(r.status===401){window.location="/login";return null;}
+  const data=await r.json();
+  if(!r.ok)throw new Error(data.error||"Save failed");
+  if(!presetsCache[file])presetsCache[file]={};
+  presetsCache[file][name]=data.preset;
+  return data;
+}
+
+async function serverDeletePreset(file,name){
+  const r=await fetch(`/api/presets/${encodeURIComponent(file)}/${encodeURIComponent(name)}`,{method:"DELETE"});
+  if(r.status===401){window.location="/login";return false;}
+  if(!r.ok)return false;
+  if(presetsCache[file])delete presetsCache[file][name];
+  return true;
+}
+
+async function serverRenamePreset(file,oldName,newName){
+  const r=await fetch(`/api/presets/${encodeURIComponent(file)}/${encodeURIComponent(oldName)}/rename`,{
+    method:"POST",
+    headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({newName}),
+  });
+  if(r.status===401){window.location="/login";return null;}
+  const data=await r.json();
+  if(!r.ok)throw new Error(data.error||"Rename failed");
+  if(presetsCache[file]){
+    presetsCache[file][newName]=presetsCache[file][oldName];
+    if(newName!==oldName)delete presetsCache[file][oldName];
+  }
+  return data;
+}
+
+function captureCurrentPreset(){
+  return{
+    appliedClimate:[...appliedClimate],
+    appliedZips:[...appliedZips],
+    appliedYears:[...appliedYears],
+    appliedQuarters:[...appliedQuarters],
+    appliedYearQuarters:[...appliedYearQuarters],
+    appliedMonths:[...appliedMonths],
+    chartType:cs.type,
+    timeGroup:cs.time,
+    splitBy:cs.split,
+    activeLocationTab:activeLocationTab,
+    savedAt:new Date().toISOString(),
+  };
+}
+
+function applyPreset(p){
+  // Restore applied + staged state from preset
+  appliedClimate=[...(p.appliedClimate||[])];
+  appliedZips=[...(p.appliedZips||[])];
+  appliedYears=[...(p.appliedYears||[])];
+  appliedQuarters=[...(p.appliedQuarters||[])];
+  appliedYearQuarters=[...(p.appliedYearQuarters||[])];
+  appliedMonths=[...(p.appliedMonths||[])];
+  stgClimate=new Set(appliedClimate);
+  stgZips=new Set(appliedZips);
+  stgYears=new Set(appliedYears);
+  stgQuarters=new Set(appliedQuarters);
+  stgYearQuarters=new Set(appliedYearQuarters);
+  stgMonths=new Set(appliedMonths);
+  cs.type=p.chartType||"bar";
+  cs.time=p.timeGroup||"full";
+  cs.split=p.splitBy||"__none__";
+  $("ch-type").value=cs.type;
+  $("ch-time").value=cs.time;
+  if($("ch-split").querySelector(`option[value="${cs.split}"]`))$("ch-split").value=cs.split;
+  // Switch to the preset's active tab
+  if(p.activeLocationTab&&p.activeLocationTab!==activeLocationTab){
+    switchLocationTab(p.activeLocationTab);
+  }
+  // Re-render everything
+  renderTimePanel();
+  renderClimatePanel();
+  renderZipChips();
+  if(zipGeoLayer)zipGeoLayer.eachLayer(l=>updateZipLayerStyle(l));
+  updateBadges();
+  runQuery();
+}
+
+async function refreshPresetSelect(){
+  if(!currentFile)return;
+  const presets=await fetchPresetsForFile(currentFile);
+  const names=Object.keys(presets).sort((a,b)=>a.localeCompare(b));
+  const sel=$("preset-select");
+  sel.innerHTML=`<option value="">-- Load saved preset --</option>`+names.map(n=>`<option value="${escapeAttr(n)}">${escapeHtml(n)}</option>`).join("");
+  $("presets-bar").classList.remove("hidden");
+}
+
+function escapeHtml(s){return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");}
+function escapeAttr(s){return String(s).replace(/&/g,"&amp;").replace(/"/g,"&quot;");}
+
+const NAME_RE=/^[\w\s\-.,'()&!?]{1,60}$/;
+
+function showPresetStatus(msg,type){
+  const el=$("preset-status");
+  el.textContent=msg;
+  el.style.color=type==="error"?"var(--danger)":type==="success"?"var(--success)":"var(--text-sec)";
+  if(msg){setTimeout(()=>{if(el.textContent===msg)el.textContent="";},3000);}
+}
+
+async function saveCurrentPreset(){
+  const name=prompt("Name this preset:");
+  if(!name||!name.trim())return;
+  const trimmed=name.trim();
+  if(!NAME_RE.test(trimmed)){showPresetStatus("Invalid name. Use letters, numbers, spaces, and basic punctuation (max 60 chars).","error");return;}
+  const existing=getCachedPresetsForFile(currentFile);
+  if(existing[trimmed]){
+    if(!confirm(`A preset named "${trimmed}" already exists. Overwrite?`))return;
+  }
+  try{
+    showPresetStatus("Saving…","info");
+    await serverSavePreset(currentFile,trimmed,captureCurrentPreset());
+    await refreshPresetSelect();
+    $("preset-select").value=trimmed;
+    showPresetStatus(`Saved "${trimmed}"`,"success");
+  }catch(e){
+    showPresetStatus(e.message||"Save failed.","error");
+  }
+}
+
+async function deletePreset(name){
+  if(!confirm(`Delete preset "${name}"?`))return;
+  const ok=await serverDeletePreset(currentFile,name);
+  if(!ok){showPresetStatus("Delete failed.","error");return;}
+  await refreshPresetSelect();
+  renderManagePresets();
+  showPresetStatus(`Deleted "${name}"`,"success");
+}
+
+async function renamePreset(oldName){
+  const newName=prompt(`Rename "${oldName}" to:`,oldName);
+  if(!newName||!newName.trim()||newName.trim()===oldName)return;
+  const trimmed=newName.trim();
+  if(!NAME_RE.test(trimmed)){alert("Invalid name. Use letters, numbers, spaces, and basic punctuation (max 60 chars).");return;}
+  try{
+    await serverRenamePreset(currentFile,oldName,trimmed);
+    await refreshPresetSelect();
+    renderManagePresets();
+  }catch(e){
+    alert(e.message||"Rename failed.");
+  }
+}
+
+function renderManagePresets(){
+  const presets=getCachedPresetsForFile(currentFile);
+  const names=Object.keys(presets).sort((a,b)=>a.localeCompare(b));
+  const container=$("manage-presets-list");
+  if(!names.length){
+    container.innerHTML='<p style="color:var(--text-sec);font-size:13px;text-align:center;padding:24px 0">No saved presets yet for this dataset.</p>';
+    return;
+  }
+  container.innerHTML=names.map(n=>{
+    const p=presets[n];
+    const parts=[];
+    if(p.appliedZips&&p.appliedZips.length)parts.push(`${p.appliedZips.length} zips`);
+    else if(p.appliedClimate&&p.appliedClimate.length&&meta&&p.appliedClimate.length<meta.climateZones.length)parts.push(`${p.appliedClimate.length} zones`);
+    else parts.push("All zones");
+    if(p.appliedYears&&p.appliedYears.length)parts.push(`${p.appliedYears.length} year${p.appliedYears.length===1?"":"s"}`);
+    if(p.splitBy&&p.splitBy!=="__none__")parts.push(`split: ${p.splitBy}`);
+    const subtitle=parts.join(" · ");
+    const date=p.savedAt?new Date(p.savedAt).toLocaleDateString():"";
+    return `<div style="padding:12px;border:1px solid var(--border);border-radius:8px;margin-bottom:8px;display:flex;align-items:center;gap:10px">
+      <div style="flex:1;min-width:0">
+        <div style="font-weight:600;font-size:14px;margin-bottom:2px">${escapeHtml(n)}</div>
+        <div style="font-size:12px;color:var(--text-sec)">${escapeHtml(subtitle)}${date?" · saved "+date:""}</div>
+      </div>
+      <button class="link-btn link-accent" data-action="rename" data-name="${escapeAttr(n)}" style="font-size:12px">Rename</button>
+      <button class="link-btn link-danger" data-action="delete" data-name="${escapeAttr(n)}" style="font-size:12px">Delete</button>
+    </div>`;
+  }).join("");
+  container.querySelectorAll("[data-action]").forEach(btn=>{
+    btn.onclick=()=>{
+      const name=btn.dataset.name;
+      if(btn.dataset.action==="delete")deletePreset(name);
+      else if(btn.dataset.action==="rename")renamePreset(name);
+    };
+  });
+}
+
+function openManagePresets(){
+  renderManagePresets();
+  $("manage-presets-modal").classList.remove("hidden");
+}
+function closeManagePresets(){
+  $("manage-presets-modal").classList.add("hidden");
+}
+
 async function api(url,opts){
   const r=await fetch(url,opts);
   if(r.status===401){window.location="/login";return null;}
@@ -226,6 +454,7 @@ async function loadMeta(){
   renderClimatePanel();
   renderZipPanel();
   updateLocationPanelVisibility();
+  refreshPresetSelect();
   updateBadges();
   runQuery();
 }
@@ -638,6 +867,21 @@ $("zip-input").onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();addZipManual
 $("zip-input").oninput=()=>{$("zip-error").textContent="";};
 $("zip-reset-view").onclick=()=>{if(zipMap)zipMap.setView([37.3,-119.5],6);};
 ["ch-type","ch-time","ch-split","show-empty-bins"].forEach(id=>{const el=$(id);if(el)el.onchange=runQuery;});
+
+// ── Preset event handlers ──
+$("save-preset-btn").onclick=saveCurrentPreset;
+$("manage-presets-btn").onclick=openManagePresets;
+$("close-manage-modal").onclick=closeManagePresets;
+$("manage-presets-modal").onclick=e=>{if(e.target===$("manage-presets-modal"))closeManagePresets();};
+$("preset-select").onchange=e=>{
+  const name=e.target.value;
+  if(!name)return;
+  const presets=getCachedPresetsForFile(currentFile);
+  const p=presets[name];
+  if(!p){showPresetStatus("Preset not found.","error");return;}
+  applyPreset(p);
+  showPresetStatus(`Loaded "${name}"`,"success");
+};
 
 window.addEventListener("DOMContentLoaded",loadFiles);
 </script>

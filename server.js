@@ -756,6 +756,92 @@ app.post("/api/query",verifyAuthAPI,apiLimiter,(req,res)=>{
 
 app.get("/health",(req,res)=>{res.status(200).send("OK");});
 
+// ── Presets API (server-side, per user) ─────────────────────
+
+const PRESET_NAME_RE=/^[\w\s\-.,'()&!?]{1,60}$/;
+const MAX_PRESETS_PER_USER=200;
+
+function getUserPresets(email){
+  const users=loadUsers();
+  const u=users[email];
+  if(!u)return{};
+  return u.presets||{};
+}
+function setUserPresets(email,presets){
+  const users=loadUsers();
+  if(!users[email])return false;
+  users[email].presets=presets;
+  saveUsers(users);
+  return true;
+}
+
+// List presets (optionally for one table)
+app.get("/api/presets",verifyAuthAPI,apiLimiter,(req,res)=>{
+  const presets=getUserPresets(req.user.email);
+  const table=req.query.table;
+  if(table){return res.json(presets[table]||{});}
+  res.json(presets);
+});
+
+// Create or replace one preset
+app.put("/api/presets/:table/:name",verifyAuthAPI,apiLimiter,(req,res)=>{
+  const{table,name}=req.params;
+  if(!PRESET_NAME_RE.test(name))return res.status(400).json({error:"Invalid name"});
+  if(!validateTable(table))return res.status(400).json({error:"Invalid table"});
+  const body=req.body||{};
+  // Validate body shape - keep only known fields
+  const preset={
+    appliedClimate:Array.isArray(body.appliedClimate)?body.appliedClimate.slice(0,50):[],
+    appliedZips:Array.isArray(body.appliedZips)?body.appliedZips.slice(0,2000):[],
+    appliedYears:Array.isArray(body.appliedYears)?body.appliedYears.slice(0,20):[],
+    appliedQuarters:Array.isArray(body.appliedQuarters)?body.appliedQuarters.slice(0,20):[],
+    appliedYearQuarters:Array.isArray(body.appliedYearQuarters)?body.appliedYearQuarters.slice(0,80):[],
+    appliedMonths:Array.isArray(body.appliedMonths)?body.appliedMonths.slice(0,200):[],
+    chartType:typeof body.chartType==="string"?body.chartType.slice(0,20):"bar",
+    timeGroup:typeof body.timeGroup==="string"?body.timeGroup.slice(0,20):"full",
+    splitBy:typeof body.splitBy==="string"?body.splitBy.slice(0,80):"__none__",
+    activeLocationTab:body.activeLocationTab==="zip"?"zip":"climate",
+    savedAt:new Date().toISOString(),
+  };
+  const all=getUserPresets(req.user.email);
+  if(!all[table])all[table]={};
+  // Enforce max presets
+  const totalCount=Object.values(all).reduce((s,t)=>s+Object.keys(t).length,0);
+  if(!all[table][name]&&totalCount>=MAX_PRESETS_PER_USER){
+    return res.status(400).json({error:`You have reached the maximum of ${MAX_PRESETS_PER_USER} presets.`});
+  }
+  all[table][name]=preset;
+  setUserPresets(req.user.email,all);
+  res.json({ok:true,name,preset});
+});
+
+// Delete one preset
+app.delete("/api/presets/:table/:name",verifyAuthAPI,apiLimiter,(req,res)=>{
+  const{table,name}=req.params;
+  const all=getUserPresets(req.user.email);
+  if(all[table]&&all[table][name]){
+    delete all[table][name];
+    if(!Object.keys(all[table]).length)delete all[table];
+    setUserPresets(req.user.email,all);
+    return res.json({ok:true});
+  }
+  res.status(404).json({error:"Not found"});
+});
+
+// Rename a preset
+app.post("/api/presets/:table/:name/rename",verifyAuthAPI,apiLimiter,(req,res)=>{
+  const{table,name}=req.params;
+  const newName=(req.body&&req.body.newName||"").trim();
+  if(!PRESET_NAME_RE.test(newName))return res.status(400).json({error:"Invalid new name"});
+  const all=getUserPresets(req.user.email);
+  if(!all[table]||!all[table][name])return res.status(404).json({error:"Not found"});
+  if(all[table][newName]&&newName!==name)return res.status(400).json({error:"Name already exists"});
+  all[table][newName]=all[table][name];
+  if(newName!==name)delete all[table][name];
+  setUserPresets(req.user.email,all);
+  res.json({ok:true});
+});
+
 // ── Auth routes ─────────────────────────────────────────────
 
 app.get("/login",(req,res)=>{res.send(loginPage(req.query.error,req.query.success,req.query.email));});
