@@ -27,6 +27,7 @@ if (!JWT_SECRET || JWT_SECRET === "change-me-please" || JWT_SECRET.length < 20) 
 }
 const APP_URL = process.env.APP_URL || `http://localhost:${PORT}`;
 const PRICE_ID = process.env.STRIPE_PRICE_ID;
+const PRICE_ID_PRO = process.env.STRIPE_PRICE_ID_PRO;
 const TOS_VERSION = "2026-04-08";
 const ALLOWED_EMAIL_DOMAINS = ["consol.org","cheers.org"];
 const ALLOWED_EMAIL_ADDRESSES = ["casey.peter10@gmail.com"];
@@ -703,16 +704,35 @@ app.post("/webhook", express.raw({type:"application/json"}), async (req,res) => 
 app.use(express.json());
 app.use("/static", express.static(path.join(__dirname,"public")));
 
-function createToken(e,s,pv){return jwt.sign({email:e,stripeCustomerId:s,pv:pv||0},JWT_SECRET,{expiresIn:"24h"});}
+function createToken(e,s,pv,tier){return jwt.sign({email:e,stripeCustomerId:s,pv:pv||0,tier:tier||"standard"},JWT_SECRET,{expiresIn:"24h"});}
 function checkPasswordVersion(payload){const users=loadUsers();const u=users[payload.email];if(!u)return false;return(u.passwordVersion||0)===(payload.pv||0);}
 function verifyAuth(req,res,next){const t=req.cookies.session;if(!t)return res.redirect("/login");try{const p=jwt.verify(t,JWT_SECRET);if(!checkPasswordVersion(p)){res.clearCookie("session");return res.redirect("/login?error=session-invalidated");}req.user=p;next();}catch(e){res.clearCookie("session");res.redirect("/login");}}
 function verifyAuthAPI(req,res,next){const t=req.cookies.session;if(!t)return res.status(401).json({error:"Not authenticated"});try{const p=jwt.verify(t,JWT_SECRET);if(!checkPasswordVersion(p)){res.clearCookie("session");return res.status(401).json({error:"Session invalidated"});}req.user=p;next();}catch(e){res.clearCookie("session");res.status(401).json({error:"Session expired"});}}
 async function checkActiveSubscription(email){
-  const customers=await stripe.customers.list({email,limit:1});if(!customers.data.length)return{active:false,customerId:null};
-  const c=customers.data[0];const subs=await stripe.subscriptions.list({customer:c.id,status:"active",limit:1});
-  if(subs.data.length>0)return{active:true,customerId:c.id};
-  const trial=await stripe.subscriptions.list({customer:c.id,status:"trialing",limit:1});
-  return{active:trial.data.length>0,customerId:c.id};
+  const customers=await stripe.customers.list({email,limit:1});
+  if(!customers.data.length)return{active:false,customerId:null,tier:null};
+  const c=customers.data[0];
+  const subs=await stripe.subscriptions.list({customer:c.id,status:"active",limit:1,expand:["data.items.data.price"]});
+  if(subs.data.length>0){return{active:true,customerId:c.id,tier:tierFromSubscription(subs.data[0])};}
+  const trial=await stripe.subscriptions.list({customer:c.id,status:"trialing",limit:1,expand:["data.items.data.price"]});
+  if(trial.data.length>0){return{active:true,customerId:c.id,tier:tierFromSubscription(trial.data[0])};}
+  return{active:false,customerId:c.id,tier:null};
+}
+
+function tierFromSubscription(sub){
+  try{
+    const items=sub.items&&sub.items.data?sub.items.data:[];
+    for(const item of items){
+      const priceId=item.price&&item.price.id;
+      if(PRICE_ID_PRO&&priceId===PRICE_ID_PRO)return"pro";
+    }
+  }catch(e){console.warn("Could not derive tier:",e.message);}
+  return"standard";
+}
+
+function tierAllows(tier,feature){
+  if(feature==="zip_filter")return tier==="pro";
+  return true;
 }
 
 const authLimiter=rateLimit({windowMs:15*60*1000,max:10,message:"Too many attempts.",standardHeaders:true,legacyHeaders:false});
@@ -721,7 +741,7 @@ const apiLimiter=rateLimit({windowMs:60*1000,max:120,message:{error:"Too many re
 // ── API ─────────────────────────────────────────────────────
 
 app.get("/api/files",verifyAuthAPI,apiLimiter,(req,res)=>{
-  const result={};VISIBLE_TABLES.forEach(t=>{try{db.prepare(`SELECT 1 FROM "${t}" LIMIT 1`).get();result[t]=[TABLE_DISPLAY_NAMES[t]||t];}catch(e){}});
+  const result={};VISIBLE_TABLES.forEach(t=>{try{db.prepare(`SELECT 1 FROM "${t}" LIMIT 1`).get();result[t]=[TABLE_DISPLAY_NAMES[t]||t,TABLE_DESCRIPTIONS[t]||""];}catch(e){}});
   res.json(result);
 });
 
@@ -730,9 +750,18 @@ app.get("/api/meta/:table",verifyAuthAPI,apiLimiter,(req,res)=>{
   try{const m=getTableMeta(req.params.table);m.dateCol=DATE_COL;res.json(m);}catch(e){console.error("Meta error:",e.message);res.status(500).json({error:"Failed"});}
 });
 
+app.get("/api/me",verifyAuthAPI,apiLimiter,(req,res)=>{
+  res.json({email:req.user.email,tier:req.user.tier||"standard"});
+});
+
 app.post("/api/query",verifyAuthAPI,apiLimiter,(req,res)=>{
   const start=Date.now();const{filename,filters,splitBy,timeGroup}=req.body;
   if(!validateTable(filename))return res.status(404).json({error:"Not found"});
+  // Tier enforcement: zip code filter requires pro tier. Strip silently for safety.
+  const userTier=req.user.tier||"standard";
+  if(filters&&Array.isArray(filters.zipCodes)&&filters.zipCodes.length>0&&!tierAllows(userTier,"zip_filter")){
+    return res.status(403).json({error:"Zip code filtering requires the Pro plan.",upgradeRequired:true});
+  }
   const safeSplit=(splitBy&&splitBy!=="__none__"&&validateColumn(filename,splitBy))?splitBy:null;
   try{
     const{sql,params,useSplit}=buildQuery(filename,filters||{},safeSplit,timeGroup);
@@ -852,8 +881,8 @@ app.post("/login",authLimiter,async(req,res)=>{
   try{const users=loadUsers(),user=users[email];if(!user)return res.redirect("/login?error=no-account&email="+encodeURIComponent(email));
   if(!verifyPassword(password,user.password))return res.redirect("/login?error=wrong-password&email="+encodeURIComponent(email));
   if(user.emailVerified===false)return res.redirect("/login?error=not-verified&email="+encodeURIComponent(email));
-  const{active,customerId}=await checkActiveSubscription(email);
-  if(active){res.cookie("session",createToken(email,customerId,user.passwordVersion||0),{httpOnly:true,secure:process.env.NODE_ENV==="production",maxAge:86400000,sameSite:"lax"});return res.redirect("/");}
+  const{active,customerId,tier}=await checkActiveSubscription(email);
+  if(active){res.cookie("session",createToken(email,customerId,user.passwordVersion||0,tier),{httpOnly:true,secure:process.env.NODE_ENV==="production",maxAge:86400000,sameSite:"lax"});return res.redirect("/");}
   return res.redirect("/login?error=no-subscription&email="+encodeURIComponent(email));
   }catch(e){console.error("Login error:",e.message);return res.redirect("/login?error=server-error");}
 });

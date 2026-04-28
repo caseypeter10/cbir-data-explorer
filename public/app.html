@@ -45,6 +45,10 @@
   .zip-map{height:400px;border-radius:8px;border:1px solid var(--border);margin-bottom:10px;background:var(--bg-alt)}
   .zip-reset-btn{font-size:11px;color:var(--text-sec);background:none;border:none;cursor:pointer;text-decoration:underline;padding:0}
   .zip-reset-btn:hover{color:var(--accent)}
+  .pro-pill{display:inline-block;font-size:9px;font-weight:700;padding:1px 5px;border-radius:3px;background:linear-gradient(135deg,#6366f1,#8b5cf6);color:#fff;letter-spacing:.04em;vertical-align:1px}
+  /* Zip-locked styling: when user is on standard tier, dim and disable interactive zip controls */
+  .zip-locked .zip-input,.zip-locked .zip-add-btn,.zip-locked #zip-map,.zip-locked #zip-reset-view,.zip-locked #clear-zips,.zip-locked #zip-chips{pointer-events:none;opacity:.5}
+  .zip-locked .zip-input,.zip-locked .zip-add-btn{cursor:not-allowed}
   .section-label{font-size:11px;font-weight:600;color:var(--text-sec);text-transform:uppercase;display:block;margin-bottom:6px}
   .chip-row{display:flex;gap:6px;flex-wrap:wrap}
   .link-btn{font-size:11px;background:none;border:none;cursor:pointer;font-weight:500}.link-accent{color:var(--accent)}.link-danger{color:var(--danger)}
@@ -52,8 +56,10 @@
   .chart-box{background:#fff;border-radius:12px;padding:16px;border:1px solid var(--border)}
   .file-selector{margin-bottom:16px;border:1px solid var(--border);border-radius:12px;overflow:hidden}
   .file-list{display:flex;gap:8px;flex-wrap:wrap}
-  .file-btn{padding:8px 18px;border-radius:8px;font-size:13px;border:1px solid var(--border);background:var(--bg);color:var(--text);cursor:pointer}
+  .file-btn{padding:8px 18px;border-radius:8px;font-size:13px;border:1px solid var(--border);background:var(--bg);color:var(--text);cursor:pointer;position:relative}
   .file-btn.active{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:600}
+  .file-btn[data-tip]:hover::after{content:attr(data-tip);position:absolute;left:50%;top:calc(100% + 8px);transform:translateX(-50%);width:300px;background:var(--text);color:var(--bg);padding:10px 12px;border-radius:8px;font-size:12px;font-weight:400;line-height:1.55;white-space:normal;text-align:left;z-index:50;box-shadow:0 4px 12px rgba(0,0,0,.15);pointer-events:none}
+  .file-btn[data-tip]:hover::before{content:"";position:absolute;left:50%;top:100%;transform:translateX(-50%);border:6px solid transparent;border-bottom-color:var(--text);z-index:51;pointer-events:none}
   .file-btn:hover:not(.active){border-color:var(--accent)}
   .badge{display:inline-block;border-radius:10px;padding:1px 8px;font-size:11px;color:#fff}.badge-accent{background:var(--accent)}.badge-warn{background:#f59e0b}
   .loading-msg{padding:40px;text-align:center;color:var(--text-sec);font-size:14px}
@@ -77,8 +83,6 @@
   </div>
 
   <div class="file-selector"><div class="panel-body"><div class="section-label">Data Files</div><div class="file-list" id="file-list"><span style="color:var(--text-sec);font-size:13px">Loading files...</span></div></div></div>
-
-  <div id="file-description" class="hidden" style="margin-bottom:16px;padding:12px 16px;background:var(--bg-alt);border:1px solid var(--border);border-radius:12px;font-size:13px;color:var(--text-sec);line-height:1.6"></div>
 
   <div id="presets-bar" class="hidden" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:16px;padding:10px 14px;background:var(--bg-alt);border:1px solid var(--border);border-radius:10px">
     <span class="section-label" style="margin-bottom:0">PRESETS</span>
@@ -130,7 +134,7 @@
       <div class="panel-body" id="location-body">
         <div class="tabs">
           <button class="tab active" id="tab-climate" data-tab="climate">Climate Zone</button>
-          <button class="tab" id="tab-zip" data-tab="zip">Zip Code</button>
+          <button class="tab" id="tab-zip" data-tab="zip">Zip Code <span class="pro-pill" id="zip-tab-pro-pill">PRO</span></button>
         </div>
 
         <div id="climate-tab-content">
@@ -140,6 +144,11 @@
         </div>
 
         <div id="zip-tab-content" class="hidden">
+          <div id="zip-upsell" class="hidden" style="background:linear-gradient(135deg,rgba(99,102,241,.12),rgba(139,92,246,.12));border:1px solid var(--accent);border-radius:8px;padding:12px 14px;margin-bottom:12px;font-size:13px;color:var(--text);line-height:1.5">
+            <div style="font-weight:600;margin-bottom:4px;display:flex;align-items:center;gap:6px"><span class="pro-pill" style="margin:0">PRO</span>Zip code filtering is a Pro feature</div>
+            <div style="color:var(--text-sec);margin-bottom:10px">Upgrade your subscription to filter the data by individual zip codes and zoom in on specific neighborhoods.</div>
+            <a href="/manage" class="btn btn-primary" style="display:inline-block;padding:7px 14px;font-size:13px;text-decoration:none">Upgrade to Pro</a>
+          </div>
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px"><span class="section-label" style="margin-bottom:0">Select Zip Codes</span><button class="link-btn link-danger hidden" id="clear-zips">Clear</button></div>
           <div class="zip-input-row">
             <input type="text" class="zip-input" id="zip-input" placeholder="Enter zip (e.g. 95814)" maxlength="5" inputmode="numeric" pattern="[0-9]*"/>
@@ -169,6 +178,7 @@ let appliedYears=[],appliedQuarters=[],appliedMonths=[],appliedClimate=[],applie
 let stgYears=new Set,stgQuarters=new Set,stgMonths=new Set,stgClimate=new Set,stgYearQuarters=new Set,stgZips=new Set;
 let activeLocationTab="climate"; // "climate" or "zip"
 let zipMap=null,zipGeoLayer=null,allZipFeatures=null,availableZipsSet=new Set();
+let userTier="standard"; // populated from /api/me
 let cs={type:"bar",time:"full",split:"__none__"};
 
 function setsEqual(a,arr){if(a.size!==arr.length)return false;for(const v of arr)if(!a.has(v))return false;return true;}
@@ -391,6 +401,31 @@ async function api(url,opts){
 
 // ── File list ───────────────────────────────────────────────
 
+async function loadUserInfo(){
+  const me=await api("/api/me");
+  if(me&&me.tier)userTier=me.tier;
+  applyTierUI();
+}
+
+function applyTierUI(){
+  const proPill=$("zip-tab-pro-pill");
+  const upsell=$("zip-upsell");
+  const tabContent=$("zip-tab-content");
+  const isPro=userTier==="pro";
+  if(proPill)proPill.classList.toggle("hidden",isPro);
+  if(upsell)upsell.classList.toggle("hidden",isPro);
+  if(tabContent)tabContent.classList.toggle("zip-locked",!isPro);
+  // Show a placeholder in the map area for non-pro users (since we don't init Leaflet for them)
+  const mapEl=$("zip-map");
+  if(mapEl&&!isPro&&!zipMap){
+    mapEl.innerHTML='<div style="height:100%;display:flex;align-items:center;justify-content:center;flex-direction:column;color:var(--text-sec);font-size:13px;text-align:center;padding:20px"><div style="font-size:36px;margin-bottom:8px;opacity:.4">🗺️</div><div>Interactive zip code map</div><div style="font-size:11px;margin-top:4px">Available with Pro</div></div>';
+  }
+  // The Apply button is also disabled when zip tab is active and user is non-pro
+  const applyBtn=$("apply-location-btn");
+  if(applyBtn&&activeLocationTab==="zip"&&!isPro){applyBtn.disabled=true;applyBtn.style.opacity=".5";applyBtn.style.cursor="not-allowed";applyBtn.title="Upgrade to Pro to apply zip filters";}
+  else if(applyBtn){applyBtn.disabled=false;applyBtn.style.opacity="";applyBtn.style.cursor="";applyBtn.title="";}
+}
+
 async function loadFiles(){
   const files=await api("/api/files");
   if(!files)return;
@@ -398,7 +433,12 @@ async function loadFiles(){
   const names=Object.keys(files);
   const list=$("file-list");
   if(!names.length){list.innerHTML='<span style="color:var(--text-sec);font-size:13px">No data available</span>';return;}
-  list.innerHTML=names.map(f=>`<button class="file-btn ${f===currentFile?'active':''}" data-file="${f}">${files[f][0]}</button>`).join("");
+  list.innerHTML=names.map(f=>{
+    const dn=files[f][0]||f;
+    const desc=files[f][1]||"";
+    const tip=desc?` data-tip="${desc.replace(/"/g,"&quot;")}"`:"";
+    return `<button class="file-btn ${f===currentFile?'active':''}" data-file="${f}"${tip}>${dn}</button>`;
+  }).join("");
   list.querySelectorAll(".file-btn").forEach(btn=>{btn.onclick=()=>{if(btn.dataset.file!==currentFile)selectFile(btn.dataset.file);};});
   if(!currentFile)selectFile(names[0]);
 }
@@ -416,11 +456,6 @@ async function loadMeta(){
   $("row-info").textContent="Loading...";
   meta=await api("/api/meta/"+encodeURIComponent(currentFile));
   if(!meta)return;
-
-  // Show description
-  const descEl=$("file-description");
-  if(meta.description){descEl.textContent=meta.description;descEl.classList.remove("hidden");}
-  else{descEl.classList.add("hidden");}
 
   // Auto-select all years, quarters, and climate zones
   stgYears=new Set(meta.years);
@@ -657,11 +692,13 @@ function switchLocationTab(tab){
   $("tab-zip").classList.toggle("active",tab==="zip");
   $("climate-tab-content").classList.toggle("hidden",tab!=="climate");
   $("zip-tab-content").classList.toggle("hidden",tab!=="zip");
-  if(tab==="zip"){
+  // Only initialize the Leaflet map for Pro users (saves a 4.4MB GeoJSON load otherwise)
+  if(tab==="zip"&&userTier==="pro"){
     initZipMap().then(()=>{
       if(zipMap)setTimeout(()=>zipMap.invalidateSize(),50);
     });
   }
+  applyTierUI();
 }
 
 function timePending(){return!setsEqual(stgYears,appliedYears)||!setsEqual(stgQuarters,appliedQuarters)||!setsEqual(stgMonths,appliedMonths)||!setsEqual(stgYearQuarters,appliedYearQuarters);}
@@ -705,6 +742,16 @@ async function runQuery(){
   const result=await api("/api/query",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
   $("chart-loading").classList.add("hidden");
   if(!result)return;
+  if(result.upgradeRequired){
+    // Defensive: if the server rejects our zip filter, clear it and let the user upgrade
+    appliedZips=[];stgZips=new Set;
+    renderZipChips();
+    if(zipGeoLayer)zipGeoLayer.eachLayer(l=>updateZipLayerStyle(l));
+    updateBadges();
+    alert(result.error||"Upgrade required.");
+    runQuery();
+    return;
+  }
 
   // Show/hide the empty-bins toggle based on whether this split has defined bins
   const wrap=$("show-empty-wrap");
@@ -845,6 +892,7 @@ $("location-toggle").onclick=()=>{const b=$("location-body");b.classList.toggle(
 $("apply-time-btn").onclick=()=>{appliedYears=[...stgYears];appliedQuarters=[...stgQuarters];appliedYearQuarters=[...stgYearQuarters];appliedMonths=[...stgMonths];updateBadges();runQuery();};
 // Apply Location: replaces the OTHER filter (climate/zip mutually exclusive)
 $("apply-location-btn").onclick=()=>{
+  if(activeLocationTab==="zip"&&userTier!=="pro"){return;}
   if(activeLocationTab==="climate"){
     appliedClimate=[...stgClimate];
     appliedZips=[];stgZips=new Set;renderZipChips();
@@ -883,7 +931,7 @@ $("preset-select").onchange=e=>{
   showPresetStatus(`Loaded "${name}"`,"success");
 };
 
-window.addEventListener("DOMContentLoaded",loadFiles);
+window.addEventListener("DOMContentLoaded",async()=>{await loadUserInfo();await loadFiles();});
 </script>
 </body>
 </html>
