@@ -58,8 +58,9 @@
   .file-list{display:flex;gap:8px;flex-wrap:wrap}
   .file-btn{padding:8px 18px;border-radius:8px;font-size:13px;border:1px solid var(--border);background:var(--bg);color:var(--text);cursor:pointer;position:relative}
   .file-btn.active{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:600}
-  .file-btn[data-tip]:hover::after{content:attr(data-tip);position:absolute;left:50%;top:calc(100% + 8px);transform:translateX(-50%);width:300px;background:var(--text);color:var(--bg);padding:10px 12px;border-radius:8px;font-size:12px;font-weight:400;line-height:1.55;white-space:normal;text-align:left;z-index:50;box-shadow:0 4px 12px rgba(0,0,0,.15);pointer-events:none}
-  .file-btn[data-tip]:hover::before{content:"";position:absolute;left:50%;top:100%;transform:translateX(-50%);border:6px solid transparent;border-bottom-color:var(--text);z-index:51;pointer-events:none}
+  #tooltip{position:fixed;z-index:9999;width:300px;background:var(--text);color:var(--bg);padding:10px 12px;border-radius:8px;font-size:12px;font-weight:400;line-height:1.55;white-space:normal;text-align:left;box-shadow:0 4px 12px rgba(0,0,0,.25);pointer-events:none;opacity:0;transition:opacity .12s}
+  #tooltip.visible{opacity:1}
+  #tooltip::before{content:"";position:absolute;left:50%;top:-6px;transform:translateX(-50%);border:6px solid transparent;border-bottom-color:var(--text);border-top:0}
   .file-btn:hover:not(.active){border-color:var(--accent)}
   .badge{display:inline-block;border-radius:10px;padding:1px 8px;font-size:11px;color:#fff}.badge-accent{background:var(--accent)}.badge-warn{background:#f59e0b}
   .loading-msg{padding:40px;text-align:center;color:var(--text-sec);font-size:14px}
@@ -69,6 +70,7 @@
 </style>
 </head>
 <body>
+<div id="tooltip"></div>
 <div class="container">
   <div class="header">
     <div class="header-left"><div class="logo">CB</div><div><div class="header-title">CBIR Data Explorer</div><div class="header-sub" id="row-info">Loading...</div></div></div>
@@ -439,8 +441,32 @@ async function loadFiles(){
     const tip=desc?` data-tip="${desc.replace(/"/g,"&quot;")}"`:"";
     return `<button class="file-btn ${f===currentFile?'active':''}" data-file="${f}"${tip}>${dn}</button>`;
   }).join("");
-  list.querySelectorAll(".file-btn").forEach(btn=>{btn.onclick=()=>{if(btn.dataset.file!==currentFile)selectFile(btn.dataset.file);};});
+  list.querySelectorAll(".file-btn").forEach(btn=>{
+    btn.onclick=()=>{if(btn.dataset.file!==currentFile)selectFile(btn.dataset.file);};
+    if(btn.dataset.tip){
+      btn.onmouseenter=()=>showTooltip(btn,btn.dataset.tip);
+      btn.onmouseleave=hideTooltip;
+    }
+  });
   if(!currentFile)selectFile(names[0]);
+}
+
+function showTooltip(target,text){
+  const tip=$("tooltip");
+  tip.textContent=text;
+  const r=target.getBoundingClientRect();
+  tip.classList.add("visible");
+  const tipR=tip.getBoundingClientRect();
+  let left=r.left+(r.width/2)-(tipR.width/2);
+  const margin=8;
+  if(left<margin)left=margin;
+  if(left+tipR.width>window.innerWidth-margin)left=window.innerWidth-tipR.width-margin;
+  tip.style.left=left+"px";
+  tip.style.top=(r.bottom+12)+"px";
+}
+
+function hideTooltip(){
+  $("tooltip").classList.remove("visible");
 }
 
 async function selectFile(tableName){
