@@ -1070,7 +1070,77 @@ const NAV_STYLES = `.nav{max-width:1200px;margin:0 auto;padding:16px;display:fle
 const NAV_HTML = `<div class="nav"><div class="nav-left"><div class="nav-logo">CB</div><div class="nav-title">CBIR Data Explorer</div></div><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><a href="/" class="nav-btn">Home</a><a href="/explorer" class="nav-btn">Explorer</a><a href="/terms" class="nav-btn">Key Terms</a><a href="/help" class="nav-btn">Help / FAQ</a><a href="/manage" class="nav-btn">Manage Subscription</a><a href="/logout" class="nav-btn nav-btn-danger">Log Out</a></div></div>`;
 
 function helpPage(){
-  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Help / FAQ - CBIR Data Explorer</title><style>${PS} ${NAV_STYLES} body{display:block;padding:0} .help-wrap{max-width:700px;margin:0 auto;padding:20px 20px 40px} .help-wrap h1{font-size:24px;margin-bottom:20px;text-align:center} .help-wrap h2{font-size:16px;margin-top:24px;margin-bottom:8px;color:var(--accent)} .help-wrap p{font-size:14px;color:var(--text-sec);line-height:1.7;margin-bottom:12px}</style></head><body>${NAV_HTML}<div class="help-wrap"><h1>Help / FAQ</h1><h2>What is the CBIR Data Explorer?</h2><p>The CBIR Data Explorer is a web-based platform that provides aggregated analysis and visualization of California CHEERS CF2R building energy compliance data. It covers HVAC systems, fenestration, insulation, water heating, solar PV, battery storage, and all-electric analysis for residential single family new construction.</p><h2>What time period does the data cover?</h2><p>The data spans from Q4 2024 onward, based on the signature date of compliance documents filed with a California Energy Commission approved registry.</p><h2>How do I use the filters?</h2><p>Select a data file (e.g., HVAC, Water Heating) to view its chart. Use the Time Filter to narrow by year, quarter, or month. Use the Climate Zone Filter to focus on specific California climate zones. Changes require clicking "Apply Filter" to take effect.</p><h2>What does "Split By" do?</h2><p>The Split By dropdown breaks the chart into multiple series by a secondary attribute. For example, splitting HVAC data by "Heating Unit Type" shows separate bars for heat pumps, gas furnaces, and other electric systems within each time period.</p><h2>How do I download a chart?</h2><p>Click the download button (arrow icon) to the right of the chart. This saves the current chart as a PNG image file.</p><h2>What are the chart types?</h2><p>Bar charts show counts or distributions across categories. Line charts show trends over time. Pie charts show proportional breakdowns for a single time period.</p><h2>Why do some climate zones have no data?</h2><p>Not all climate zones have construction activity in every quarter. If a climate zone shows no data for a selected time period, it means no compliance documents were filed for that zone during that period.</p><h2>What does "Full Timespan" mean?</h2><p>Full Timespan aggregates all data across the selected time period into a single group, without breaking it down by quarter or month. This is useful for seeing overall distributions.</p><h2>Contact</h2><p>For questions or support, contact <strong>cbir@consol.org</strong></p></div></body></html>`;
+  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Help / FAQ - CBIR Data Explorer</title><style>${PS} ${NAV_STYLES} body{display:block;padding:0} .help-wrap{max-width:760px;margin:0 auto;padding:20px 20px 40px} .help-wrap h1{font-size:24px;margin-bottom:20px;text-align:center} .help-wrap h2{font-size:16px;margin-top:28px;margin-bottom:8px;color:var(--accent)} .help-wrap h3{font-size:14px;margin-top:16px;margin-bottom:6px;color:var(--text)} .help-wrap p{font-size:14px;color:var(--text-sec);line-height:1.7;margin-bottom:12px} .help-wrap ul{margin:8px 0 14px 22px;padding:0} .help-wrap li{font-size:14px;color:var(--text-sec);line-height:1.7;margin-bottom:6px} .help-wrap strong{color:var(--text)}</style></head><body>${NAV_HTML}<div class="help-wrap">
+<h1>Help / FAQ</h1>
+
+<h2>What is the CBIR Data Explorer?</h2>
+<p>The CBIR Data Explorer is a web-based platform that provides aggregated analysis and visualization of California CHEERS CF2R building energy compliance data. It covers HVAC systems, fenestration, insulation, water heating, solar PV, battery storage, and all-electric analysis for residential single family new construction.</p>
+
+<h2>What time period does the data cover?</h2>
+<p>The data spans from Q4 2024 onward, based on the signature date of compliance documents filed with a California Energy Commission approved registry.</p>
+
+<h2>How do I use the filters?</h2>
+<p>Select a data file (e.g., HVAC, Water Heating) to load its chart. The page has three filter areas:</p>
+<ul>
+<li><strong>Time Filter</strong> (left column) &mdash; narrow the chart by year, quarter, or month.</li>
+<li><strong>Location Filter</strong> (right column) &mdash; narrow by climate zone or by specific zip codes (see below).</li>
+<li><strong>Chart controls</strong> (above the chart) &mdash; choose chart type, time grouping, and how to split the data.</li>
+</ul>
+<p>Time and Location each have their own <strong>Apply Filter</strong> button. Changes you make won't affect the chart until you click Apply.</p>
+
+<h2>Location Filter: Climate Zone vs. Zip Code</h2>
+<p>The Location Filter has two tabs. Only one of these can be active at a time &mdash; applying one will reset the other.</p>
+
+<h3>Climate Zone tab</h3>
+<p>Click any of the 16 California climate zones on the map (or click the chips below the map) to toggle its selection. Selected zones appear in purple. Use <strong>Select all</strong> to choose every zone, or <strong>Clear</strong> to start over. Click <strong>Apply Filter</strong> to update the chart.</p>
+
+<h3>Zip Code tab</h3>
+<p>The Zip Code tab lets you focus on one or more specific California zip codes. There are two ways to select zip codes:</p>
+<ul>
+<li><strong>Type a zip code</strong> in the input box and click <strong>Add</strong> (or press Enter). The map will zoom to that zip code and add it to your selection.</li>
+<li><strong>Click directly on the map</strong>. Each zip code is shown as a polygon. Click an unselected zip to add it; click a selected one to remove it. Hover to see the zip code in a tooltip.</li>
+</ul>
+<p>Zip codes are color-coded:</p>
+<ul>
+<li><strong>Purple</strong> &mdash; currently selected.</li>
+<li><strong>Light gray</strong> &mdash; available (has data for this dataset). Clickable.</li>
+<li><strong>Faint gray</strong> &mdash; no data for this dataset. Not selectable, but you can still zoom to it via the input box.</li>
+</ul>
+<p>Use <strong>Reset view</strong> to zoom the map back to all of California. The selected zips appear as removable chips below the map. Click <strong>Apply Filter</strong> to update the chart.</p>
+
+<p>Switching between tabs and applying a different filter will replace the previous one. For example, if you have climate zones selected and then apply a zip code filter, the climate zones reset to "all".</p>
+
+<h2>Saving and loading presets</h2>
+<p>If you regularly come back to the same combination of filters &mdash; for example, "all of Southern California in 2025, split by heat pump type" &mdash; you can save it as a preset.</p>
+<p>The Presets bar appears above the chart. To save:</p>
+<ul>
+<li>Configure the dataset, location filter, time filter, chart type, time grouping, and split-by exactly how you want them.</li>
+<li>Click <strong>Save current</strong>, give it a name (up to 60 characters), and click OK.</li>
+<li>The preset appears in the dropdown.</li>
+</ul>
+<p>To load a saved preset, choose its name from the <strong>Load saved preset</strong> dropdown. The whole chart configuration is restored instantly &mdash; including which location tab was active, the chart type, and any split-by choice.</p>
+<p>To rename or delete presets, click <strong>Manage</strong>. Presets are saved per dataset, so HVAC presets and Insulation presets are kept separately.</p>
+<p>Presets are stored on the server tied to your account, so they're available on any device you log in from.</p>
+
+<h2>What does "Split By" do?</h2>
+<p>The Split By dropdown breaks the chart into multiple series by a secondary attribute. For example, splitting HVAC data by "Heating Unit Type" shows separate bars for heat pumps, gas furnaces, and other electric systems within each time period.</p>
+
+<h2>How do I download a chart?</h2>
+<p>Click the download button (arrow icon) to the right of the chart controls. This saves the current chart as a PNG image file.</p>
+
+<h2>What are the chart types?</h2>
+<p>Bar charts show counts or distributions across categories. Line charts show trends over time. Pie charts show proportional breakdowns for a single time period.</p>
+
+<h2>Why do some climate zones or zip codes have no data?</h2>
+<p>Not all climate zones or zip codes have residential new construction activity in every quarter. If a region shows no data for a selected time period, it means no compliance documents were filed there during that period.</p>
+
+<h2>What does "Full Timespan" mean?</h2>
+<p>Full Timespan aggregates all data across the selected time period into a single group, without breaking it down by quarter or month. This is useful for seeing overall distributions.</p>
+
+<h2>Contact</h2>
+<p>For questions or support, contact <strong>cbir@consol.org</strong></p>
+
+</div></body></html>`;
 }
 
 function termsPage(){
