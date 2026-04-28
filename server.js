@@ -697,8 +697,42 @@ async function sendPasswordResetEmail(email, token) {
 app.use(cookieParser());
 app.use(express.urlencoded({ extended: true }));
 app.post("/webhook", express.raw({type:"application/json"}), async (req,res) => {
-  let event; try { const whS=process.env.STRIPE_WEBHOOK_SECRET; event=whS?stripe.webhooks.constructEvent(req.body,req.headers["stripe-signature"],whS):JSON.parse(req.body); } catch(e){return res.status(400).send("Error");}
-  if(event.type==="checkout.session.completed")console.log("New sub:",event.data.object.customer_email);
+  let event;
+  try {
+    const whS=process.env.STRIPE_WEBHOOK_SECRET;
+    event=whS?stripe.webhooks.constructEvent(req.body,req.headers["stripe-signature"],whS):JSON.parse(req.body);
+  } catch(e){
+    console.error("Webhook signature verification failed:",e.message);
+    return res.status(400).send("Webhook Error");
+  }
+
+  try {
+    if(event.type==="checkout.session.completed"){
+      console.log("New sub:",event.data.object.customer_email);
+    } else if(event.type==="customer.subscription.created" || event.type==="customer.subscription.updated" || event.type==="customer.subscription.deleted"){
+      const sub=event.data.object;
+      const customerId=sub.customer;
+      // Find user by stripeCustomerId via Stripe (most reliable since we don't index users.json by customerId)
+      const customer=await stripe.customers.retrieve(customerId);
+      const email=(customer&&customer.email||"").toLowerCase();
+      if(email){
+        const users=loadUsers();
+        if(users[email]){
+          users[email].passwordVersion=(users[email].passwordVersion||0)+1;
+          users[email].subscriptionUpdatedAt=new Date().toISOString();
+          saveUsers(users);
+          console.log(`Webhook ${event.type}: invalidated session for ${email} (sub status=${sub.status})`);
+        } else {
+          console.log(`Webhook ${event.type}: no local user for email ${email}`);
+        }
+      } else {
+        console.log(`Webhook ${event.type}: customer ${customerId} has no email`);
+      }
+    }
+  } catch(e){
+    console.error("Error handling webhook event",event.type,":",e.message);
+  }
+
   res.json({received:true});
 });
 app.use(express.json());
@@ -733,6 +767,11 @@ function tierFromSubscription(sub){
 function tierAllows(tier,feature){
   if(feature==="zip_filter")return tier==="pro";
   return true;
+}
+
+function priceIdForTier(tier){
+  if(tier==="pro"&&PRICE_ID_PRO)return PRICE_ID_PRO;
+  return PRICE_ID;
 }
 
 const authLimiter=rateLimit({windowMs:15*60*1000,max:10,message:"Too many attempts.",standardHeaders:true,legacyHeaders:false});
@@ -899,11 +938,14 @@ app.get("/verify",authLimiter,async(req,res)=>{
   if(user.verifyExpiresAt&&new Date(user.verifyExpiresAt).getTime()<Date.now())return res.redirect("/verify-expired?email="+encodeURIComponent(email));
   user.emailVerified=true;
   user.emailVerifiedAt=new Date().toISOString();
+  const pendingTier=user.pendingTier||"standard";
   delete user.verifyToken;
   delete user.verifyExpiresAt;
+  delete user.pendingTier;
   saveUsers(users);
   try{
-    const session=await stripe.checkout.sessions.create({mode:"subscription",payment_method_types:["card"],customer_email:email,line_items:[{price:PRICE_ID,quantity:1}],success_url:`${APP_URL}/login?success=subscribed&email=${encodeURIComponent(email)}`,cancel_url:`${APP_URL}/login?error=checkout-cancelled&email=${encodeURIComponent(email)}`});
+    const priceId=priceIdForTier(pendingTier);
+    const session=await stripe.checkout.sessions.create({mode:"subscription",payment_method_types:["card"],customer_email:email,line_items:[{price:priceId,quantity:1}],success_url:`${APP_URL}/login?success=subscribed&email=${encodeURIComponent(email)}`,cancel_url:`${APP_URL}/login?error=checkout-cancelled&email=${encodeURIComponent(email)}`});
     res.redirect(303,session.url);
   }catch(e){console.error("Checkout after verify failed:",e.message);res.redirect("/login?error=checkout-failed&email="+encodeURIComponent(email));}
 });
@@ -977,6 +1019,7 @@ app.post("/reset-password",authLimiter,async(req,res)=>{
 app.post("/register",authLimiter,async(req,res)=>{
   const email=(req.body.email||"").trim().toLowerCase(),password=req.body.password||"",confirm=req.body.confirm||"";
   const tosAccepted=req.body.accept_tos==="on"||req.body.accept_tos==="true"||req.body.accept_tos==="1";
+  const chosenTier=req.body.tier==="pro"?"pro":"standard";
   if(!email||!email.includes("@"))return res.redirect("/register?error=invalid-email");
   const domain=email.split("@")[1]||"";
   const allowed=ALLOWED_EMAIL_DOMAINS.includes(domain)||ALLOWED_EMAIL_ADDRESSES.includes(email);
@@ -1000,6 +1043,7 @@ app.post("/register",authLimiter,async(req,res)=>{
     emailVerified:false,
     verifyToken:token,
     verifyExpiresAt:new Date(Date.now()+24*60*60*1000).toISOString(),
+    pendingTier:chosenTier,
   };
   saveUsers(users);
   try{await sendVerificationEmail(email,token);}
@@ -1008,7 +1052,9 @@ app.post("/register",authLimiter,async(req,res)=>{
 });
 app.post("/create-checkout",authLimiter,async(req,res)=>{
   const email=(req.body.email||"").trim().toLowerCase();
-  try{const session=await stripe.checkout.sessions.create({mode:"subscription",payment_method_types:["card"],customer_email:email,line_items:[{price:PRICE_ID,quantity:1}],success_url:`${APP_URL}/login?success=subscribed&email=${encodeURIComponent(email)}`,cancel_url:`${APP_URL}/login?error=checkout-cancelled&email=${encodeURIComponent(email)}`});res.redirect(303,session.url);}
+  const tier=req.body.tier==="pro"?"pro":"standard";
+  const priceId=priceIdForTier(tier);
+  try{const session=await stripe.checkout.sessions.create({mode:"subscription",payment_method_types:["card"],customer_email:email,line_items:[{price:priceId,quantity:1}],success_url:`${APP_URL}/login?success=subscribed&email=${encodeURIComponent(email)}`,cancel_url:`${APP_URL}/login?error=checkout-cancelled&email=${encodeURIComponent(email)}`});res.redirect(303,session.url);}
   catch(e){res.redirect("/login?error=checkout-failed");}
 });
 app.get("/logout",(req,res)=>{res.clearCookie("session");res.redirect("/login");});
@@ -1053,7 +1099,14 @@ function registerPage(error,email){
   else if(error==="mismatch")msg='<div class="msg msg-error">Passwords don\'t match.</div>';
   else if(error==="no-tos")msg='<div class="msg msg-error">You must accept the Terms of Service to continue.</div>';
   else if(error==="email-send-failed")msg='<div class="msg msg-error">We couldn\'t send the verification email. Please try again.</div>';
-  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>CBIR Data Explorer</title><style>${PS} .tos-row{display:flex;align-items:flex-start;gap:8px;text-align:left;font-size:13px;color:var(--text-sec);margin:0 0 16px 0;line-height:1.5} .tos-row input{margin-top:3px;flex-shrink:0}</style></head><body><div class="card"><div class="logo">CB</div><h1>Create Account</h1><p class="sub">Set up your account, then subscribe</p>${msg}<form method="POST" action="/register"><label>Email</label><input type="email" name="email" placeholder="you@${ALLOWED_EMAIL_DOMAINS[0]}" value="${email}" required autofocus /><div class="pw-req">Must be a ${allowedText} address</div><label>Password</label><input type="password" name="password" placeholder="Create password" required /><div class="pw-req">At least 8 characters</div><label>Confirm</label><input type="password" name="confirm" placeholder="Confirm password" required /><label class="tos-row"><input type="checkbox" name="accept_tos" required /><span>I have read and agree to the <a href="/tos" target="_blank">Terms of Service</a>.</span></label><button class="btn btn-primary">Create Account and Subscribe</button></form><div class="divider"><span>have an account?</span></div><a href="/login${email?"?email="+encodeURIComponent(email):""}">Log in</a></div></body></html>`;
+  const tierPicker=PRICE_ID_PRO?`
+    <label style="margin-top:8px">Plan</label>
+    <div class="tier-options">
+      <label class="tier-card"><input type="radio" name="tier" value="standard" checked /><div class="tier-body"><div class="tier-name">Standard</div><div class="tier-desc">Full access to climate zone analysis</div></div></label>
+      <label class="tier-card"><input type="radio" name="tier" value="pro" /><div class="tier-body"><div class="tier-name">Pro <span style="font-size:9px;font-weight:700;padding:1px 5px;border-radius:3px;background:linear-gradient(135deg,#6366f1,#8b5cf6);color:#fff;letter-spacing:.04em;vertical-align:1px">UPGRADE</span></div><div class="tier-desc">Standard features plus zip-code filtering and map zoom</div></div></label>
+    </div>`:"";
+  const tierStyles=`.tier-options{display:flex;flex-direction:column;gap:8px;margin-bottom:16px} .tier-card{display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border:1px solid var(--border);border-radius:8px;cursor:pointer;transition:border-color .15s,background .15s} .tier-card:has(input:checked){border-color:var(--accent);background:rgba(99,102,241,.06)} .tier-card input{margin-top:3px;flex-shrink:0} .tier-body{flex:1;text-align:left} .tier-name{font-weight:600;font-size:14px;margin-bottom:2px} .tier-desc{font-size:12px;color:var(--text-sec);line-height:1.4}`;
+  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>CBIR Data Explorer</title><style>${PS} .tos-row{display:flex;align-items:flex-start;gap:8px;text-align:left;font-size:13px;color:var(--text-sec);margin:0 0 16px 0;line-height:1.5} .tos-row input{margin-top:3px;flex-shrink:0} ${tierStyles}</style></head><body><div class="card"><div class="logo">CB</div><h1>Create Account</h1><p class="sub">Set up your account, then subscribe</p>${msg}<form method="POST" action="/register"><label>Email</label><input type="email" name="email" placeholder="you@${ALLOWED_EMAIL_DOMAINS[0]}" value="${email}" required autofocus /><div class="pw-req">Must be a ${allowedText} address</div><label>Password</label><input type="password" name="password" placeholder="Create password" required /><div class="pw-req">At least 8 characters</div><label>Confirm</label><input type="password" name="confirm" placeholder="Confirm password" required />${tierPicker}<label class="tos-row"><input type="checkbox" name="accept_tos" required /><span>I have read and agree to the <a href="/tos" target="_blank">Terms of Service</a>.</span></label><button class="btn btn-primary">Create Account and Subscribe</button></form><div class="divider"><span>have an account?</span></div><a href="/login${email?"?email="+encodeURIComponent(email):""}">Log in</a></div></body></html>`;
 }
 
 function verifySentPage(email,resent){
