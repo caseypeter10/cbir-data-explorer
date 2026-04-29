@@ -166,8 +166,13 @@
             <a href="/manage" class="btn btn-primary" style="display:inline-block;padding:7px 14px;font-size:13px;text-decoration:none">Upgrade to Pro</a>
           </div>
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px"><span class="section-label" style="margin-bottom:0">Select Counties</span><button class="link-btn link-danger hidden" id="clear-counties">Clear</button></div>
-          <input type="text" class="zip-input" id="county-search" placeholder="Search counties…" style="width:100%;margin-bottom:8px;font-family:inherit"/>
-          <div id="county-list" style="max-height:340px;overflow-y:auto;border:1px solid var(--border);border-radius:8px;padding:6px;margin-bottom:10px"></div>
+          <div class="zip-input-row">
+            <input type="text" class="zip-input" id="county-search" placeholder="Search counties…" style="font-family:inherit"/>
+            <button class="zip-add-btn" id="county-add-btn">Find</button>
+          </div>
+          <div class="zip-error" id="county-error"></div>
+          <div id="county-map" class="zip-map"></div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><span style="font-size:11px;color:var(--text-sec)">Click counties on the map to select</span><button class="zip-reset-btn" id="county-reset-view">Reset view</button></div>
           <div class="chip-row" id="county-chips" style="margin-bottom:12px;max-height:120px;overflow-y:auto"></div>
         </div>
 
@@ -178,8 +183,13 @@
             <a href="/manage" class="btn btn-primary" style="display:inline-block;padding:7px 14px;font-size:13px;text-decoration:none">Upgrade to Pro</a>
           </div>
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px"><span class="section-label" style="margin-bottom:0">Select Cities</span><button class="link-btn link-danger hidden" id="clear-cities">Clear</button></div>
-          <input type="text" class="zip-input" id="city-search" placeholder="Search cities…" style="width:100%;margin-bottom:8px;font-family:inherit"/>
-          <div id="city-list" style="max-height:340px;overflow-y:auto;border:1px solid var(--border);border-radius:8px;padding:6px;margin-bottom:10px"></div>
+          <div class="zip-input-row">
+            <input type="text" class="zip-input" id="city-search" placeholder="Search cities…" style="font-family:inherit"/>
+            <button class="zip-add-btn" id="city-add-btn">Find</button>
+          </div>
+          <div class="zip-error" id="city-error"></div>
+          <div id="city-map" class="zip-map"></div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><span style="font-size:11px;color:var(--text-sec)">Click cities on the map to select</span><button class="zip-reset-btn" id="city-reset-view">Reset view</button></div>
           <div class="chip-row" id="city-chips" style="margin-bottom:12px;max-height:120px;overflow-y:auto"></div>
         </div>
 
@@ -345,9 +355,9 @@ function applyPreset(p){
   renderZipChips();
   if(zipGeoLayer)zipGeoLayer.eachLayer(l=>updateZipLayerStyle(l));
   renderCountyChips();
-  renderCountyList();
+  if(GEO_TABS.county.layer)GEO_TABS.county.layer.eachLayer(l=>updateGeoLayerStyle("county",l));
   renderCityChips();
-  renderCityList();
+  if(GEO_TABS.city.layer)GEO_TABS.city.layer.eachLayer(l=>updateGeoLayerStyle("city",l));
   updateBadges();
   runQuery();
 }
@@ -491,20 +501,24 @@ function applyTierUI(){
     const upsell=$(t==="zip"?"zip-upsell":"geo-upsell-"+t);
     if(upsell)upsell.classList.toggle("hidden",isPro);
   });
-  // Lock zip tab content (keeps existing dimming for input/map etc.)
-  const zipContent=$("zip-tab-content");
-  if(zipContent)zipContent.classList.toggle("zip-locked",!isPro);
-  // Lock county/city interactive areas
-  ["county","city"].forEach(t=>{
-    const list=$(t+"-list");
-    const search=$(t+"-search");
-    if(list){list.style.pointerEvents=isPro?"":"none";list.style.opacity=isPro?"":".5";}
-    if(search){search.disabled=!isPro;search.style.opacity=isPro?"":".5";}
+  // Lock interactive areas across all geo tabs when not Pro
+  ["zip","county","city"].forEach(t=>{
+    const content=$(t+"-tab-content");
+    if(content)content.classList.toggle("zip-locked",!isPro);
   });
-  // Show placeholder in zip map for non-pro
-  const mapEl=$("zip-map");
-  if(mapEl&&!isPro&&!zipMap){
-    mapEl.innerHTML='<div style="height:100%;display:flex;align-items:center;justify-content:center;flex-direction:column;color:var(--text-sec);font-size:13px;text-align:center;padding:20px"><div style="font-size:36px;margin-bottom:8px;opacity:.4">🗺️</div><div>Interactive zip code map</div><div style="font-size:11px;margin-top:4px">Available with Pro</div></div>';
+  // For non-pro: show a friendly placeholder in each map area (since we don't init Leaflet)
+  if(!isPro){
+    const placeholders=[
+      {el:"zip-map",label:"Interactive zip code map",inited:!!zipMap},
+      {el:"county-map",label:"Interactive county map",inited:!!GEO_TABS.county.map},
+      {el:"city-map",label:"Interactive city map",inited:!!GEO_TABS.city.map},
+    ];
+    placeholders.forEach(p=>{
+      const el=$(p.el);
+      if(el&&!p.inited){
+        el.innerHTML=`<div style="height:100%;display:flex;align-items:center;justify-content:center;flex-direction:column;color:var(--text-sec);font-size:13px;text-align:center;padding:20px"><div style="font-size:36px;margin-bottom:8px;opacity:.4">🗺️</div><div>${p.label}</div><div style="font-size:11px;margin-top:4px">Available with Pro</div></div>`;
+      }
+    });
   }
   // Disable Apply when on a Pro-only tab and user isn't Pro
   const applyBtn=$("apply-location-btn");
@@ -798,29 +812,153 @@ function renderZipPanel(){
 
 // ── County / City pickers ───────────────────────────────────
 
-function renderCountyList(){
-  if(!meta||!meta.availableCounties)return;
-  const search=($("county-search").value||"").trim().toLowerCase();
-  const filtered=meta.availableCounties.filter(c=>!search||c.toLowerCase().includes(search));
-  $("county-list").innerHTML=filtered.length?filtered.map(c=>{
-    const sel=stgCounties.has(c);
-    return `<label style="display:flex;align-items:center;gap:8px;padding:5px 6px;cursor:pointer;border-radius:4px;font-size:13px${sel?';background:rgba(99,102,241,.08)':''}">
-      <input type="checkbox" data-county="${escapeAttr(c)}" ${sel?"checked":""}/>
-      <span>${escapeHtml(c)}</span>
-    </label>`;
-  }).join(""):'<div style="padding:12px;color:var(--text-sec);font-size:12px;text-align:center">No matches.</div>';
-  $("county-list").querySelectorAll("input[data-county]").forEach(cb=>{
-    cb.onchange=()=>{
-      const c=cb.dataset.county;
-      cb.checked?stgCounties.add(c):stgCounties.delete(c);
-      renderCountyChips();
-      updateBadges();
-      // Re-render to update background color
-      const lbl=cb.parentElement;
-      if(cb.checked)lbl.style.background="rgba(99,102,241,.08)";
-      else lbl.style.background="";
-    };
-  });
+// ── County / City maps ──────────────────────────────────────
+// Each tab has its own Leaflet map. The data are fetched lazily
+// on first switch to that tab. Shared logic is parameterized by
+// "kind" (either "county" or "city").
+
+const GEO_TABS = {
+  county: {
+    file: "/static/ca-counties.geojson",
+    map: null,
+    layer: null,
+    features: null,
+    available: () => new Set(meta && meta.availableCounties ? meta.availableCounties : []),
+    staged: () => stgCounties,
+    chipsEl: "county-chips",
+    mapEl: "county-map",
+    searchEl: "county-search",
+    addBtnEl: "county-add-btn",
+    errorEl: "county-error",
+    clearBtnEl: "clear-counties",
+    resetBtnEl: "county-reset-view",
+  },
+  city: {
+    file: "/static/ca-cities.geojson",
+    map: null,
+    layer: null,
+    features: null,
+    available: () => new Set(meta && meta.availableCities ? meta.availableCities : []),
+    staged: () => stgCities,
+    chipsEl: "city-chips",
+    mapEl: "city-map",
+    searchEl: "city-search",
+    addBtnEl: "city-add-btn",
+    errorEl: "city-error",
+    clearBtnEl: "clear-cities",
+    resetBtnEl: "city-reset-view",
+  },
+};
+
+const CA_BOUNDS = [[32.5, -125], [42.0, -114]];
+
+function geoLayerStyle(kind, name){
+  const cfg = GEO_TABS[kind];
+  const stg = cfg.staged();
+  const avail = cfg.available();
+  const isSelected = stg.has(name);
+  const hasData = avail.has(name);
+  if (isSelected) {
+    return { fillColor: "#6366f1", fillOpacity: 0.5, color: "#4f46e5", weight: 2 };
+  }
+  if (hasData) {
+    return { fillColor: "#9ca3af", fillOpacity: 0.2, color: "#6b7280", weight: 1 };
+  }
+  return { fillColor: "#d1d5db", fillOpacity: 0.08, color: "#9ca3af", weight: 0.5 };
+}
+
+function updateGeoLayerStyle(kind, layer) {
+  const name = layer.feature.properties.name;
+  layer.setStyle(geoLayerStyle(kind, name));
+}
+
+async function initGeoMap(kind){
+  const cfg = GEO_TABS[kind];
+  if (cfg.map) return; // Already initialized
+  const mapEl = $(cfg.mapEl);
+  if (!mapEl) return;
+  // Clear any placeholder content
+  mapEl.innerHTML = "";
+  cfg.map = L.map(cfg.mapEl, { zoomControl: true, attributionControl: false });
+  cfg.map.fitBounds(CA_BOUNDS);
+  L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", {
+    maxZoom: 18,
+    subdomains: "abcd",
+  }).addTo(cfg.map);
+
+  try {
+    const res = await fetch(cfg.file);
+    if (!res.ok) throw new Error("Failed to fetch " + cfg.file);
+    const data = await res.json();
+    cfg.features = data.features || [];
+    cfg.layer = L.geoJSON(data, {
+      style: (f) => geoLayerStyle(kind, f.properties.name),
+      onEachFeature: (feature, layer) => {
+        const name = feature.properties.name;
+        layer.bindTooltip(name, { sticky: true, direction: "top", offset: [0, -8] });
+        layer.on("click", () => {
+          const avail = cfg.available();
+          if (!avail.has(name)) return; // Don't allow selecting items with no data
+          const stg = cfg.staged();
+          if (stg.has(name)) stg.delete(name); else stg.add(name);
+          if (kind === "county") { renderCountyChips(); }
+          if (kind === "city") { renderCityChips(); }
+          updateBadges();
+          if (cfg.layer) cfg.layer.eachLayer((l) => updateGeoLayerStyle(kind, l));
+        });
+        layer.on("mouseover", () => { layer.setStyle({ weight: 3 }); });
+        layer.on("mouseout", () => { updateGeoLayerStyle(kind, layer); });
+      },
+    }).addTo(cfg.map);
+  } catch (e) {
+    console.error("Failed to load " + cfg.file, e);
+    mapEl.innerHTML = '<div style="padding:20px;color:var(--text-sec);font-size:13px;text-align:center">Could not load map data.</div>';
+  }
+}
+
+function findOnGeoMap(kind){
+  const cfg = GEO_TABS[kind];
+  const errEl = $(cfg.errorEl);
+  if (errEl) errEl.textContent = "";
+  const search = ($(cfg.searchEl).value || "").trim().toLowerCase();
+  if (!search) return;
+  if (!cfg.features) {
+    if (errEl) errEl.textContent = "Map is still loading…";
+    return;
+  }
+  // Find first feature whose name contains the search string (case-insensitive)
+  const match = cfg.features.find(f => (f.properties.name || "").toLowerCase().includes(search));
+  if (!match) {
+    if (errEl) errEl.textContent = `No ${kind} matches "${search}".`;
+    return;
+  }
+  const name = match.properties.name;
+  const avail = cfg.available();
+  if (!avail.has(name)) {
+    if (errEl) errEl.textContent = `${name} has no data for this dataset.`;
+    return;
+  }
+  // Add to staged selection
+  const stg = cfg.staged();
+  stg.add(name);
+  if (kind === "county") renderCountyChips();
+  if (kind === "city") renderCityChips();
+  updateBadges();
+  if (cfg.layer) cfg.layer.eachLayer((l) => updateGeoLayerStyle(kind, l));
+  // Zoom to it
+  if (cfg.layer && cfg.map) {
+    cfg.layer.eachLayer((l) => {
+      if (l.feature.properties.name === name) {
+        cfg.map.fitBounds(l.getBounds(), { padding: [20, 20], maxZoom: 11 });
+      }
+    });
+  }
+  $(cfg.searchEl).value = "";
+}
+
+function resetGeoView(kind){
+  const cfg = GEO_TABS[kind];
+  if (cfg.map) cfg.map.fitBounds(CA_BOUNDS);
 }
 
 function renderCountyChips(){
@@ -832,38 +970,12 @@ function renderCountyChips(){
       const c=el.dataset.county;
       stgCounties.delete(c);
       renderCountyChips();
-      renderCountyList();
+      if(GEO_TABS.county.layer)GEO_TABS.county.layer.eachLayer(l=>updateGeoLayerStyle("county",l));
       updateBadges();
     };
   });
   const clearBtn=$("clear-counties");
   if(clearBtn)stgCounties.size>0?clearBtn.classList.remove("hidden"):clearBtn.classList.add("hidden");
-}
-
-function renderCityList(){
-  if(!meta||!meta.availableCities)return;
-  const search=($("city-search").value||"").trim().toLowerCase();
-  const filtered=meta.availableCities.filter(c=>!search||c.toLowerCase().includes(search));
-  // Cities can be a long list — cap rendering at 200 results to keep DOM light
-  const capped=filtered.slice(0,200);
-  $("city-list").innerHTML=capped.length?capped.map(c=>{
-    const sel=stgCities.has(c);
-    return `<label style="display:flex;align-items:center;gap:8px;padding:5px 6px;cursor:pointer;border-radius:4px;font-size:13px${sel?';background:rgba(99,102,241,.08)':''}">
-      <input type="checkbox" data-city="${escapeAttr(c)}" ${sel?"checked":""}/>
-      <span>${escapeHtml(c)}</span>
-    </label>`;
-  }).join("")+(filtered.length>capped.length?`<div style="padding:8px;color:var(--text-sec);font-size:11px;text-align:center">Showing first 200 of ${filtered.length}. Refine search to see more.</div>`:""):'<div style="padding:12px;color:var(--text-sec);font-size:12px;text-align:center">No matches.</div>';
-  $("city-list").querySelectorAll("input[data-city]").forEach(cb=>{
-    cb.onchange=()=>{
-      const c=cb.dataset.city;
-      cb.checked?stgCities.add(c):stgCities.delete(c);
-      renderCityChips();
-      updateBadges();
-      const lbl=cb.parentElement;
-      if(cb.checked)lbl.style.background="rgba(99,102,241,.08)";
-      else lbl.style.background="";
-    };
-  });
 }
 
 function renderCityChips(){
@@ -875,7 +987,7 @@ function renderCityChips(){
       const c=el.dataset.city;
       stgCities.delete(c);
       renderCityChips();
-      renderCityList();
+      if(GEO_TABS.city.layer)GEO_TABS.city.layer.eachLayer(l=>updateGeoLayerStyle("city",l));
       updateBadges();
     };
   });
@@ -908,13 +1020,17 @@ function switchLocationTab(tab){
     $("tab-"+t).classList.toggle("active",t===tab);
     $(t+"-tab-content").classList.toggle("hidden",t!==tab);
   });
-  if(tab==="county"){renderCountyList();renderCountyChips();}
-  if(tab==="city"){renderCityList();renderCityChips();}
-  // Only initialize the Leaflet map for Pro users (saves a 4.4MB GeoJSON load otherwise)
-  if(tab==="zip"&&userTier==="pro"){
-    initZipMap().then(()=>{
-      if(zipMap)setTimeout(()=>zipMap.invalidateSize(),50);
-    });
+  if(tab==="county"){renderCountyChips();}
+  if(tab==="city"){renderCityChips();}
+  // Lazy-init each map only when its tab is opened by a Pro user.
+  if(userTier==="pro"){
+    if(tab==="zip"){
+      initZipMap().then(()=>{ if(zipMap)setTimeout(()=>zipMap.invalidateSize(),50); });
+    } else if(tab==="county"){
+      initGeoMap("county").then(()=>{ if(GEO_TABS.county.map)setTimeout(()=>GEO_TABS.county.map.invalidateSize(),50); });
+    } else if(tab==="city"){
+      initGeoMap("city").then(()=>{ if(GEO_TABS.city.map)setTimeout(()=>GEO_TABS.city.map.invalidateSize(),50); });
+    }
   }
   applyTierUI();
 }
@@ -1201,8 +1317,8 @@ $("apply-location-btn").onclick=()=>{
   if(zipGeoLayer)zipGeoLayer.eachLayer(l=>updateZipLayerStyle(l));
   renderCountyChips();
   renderCityChips();
-  renderCountyList();
-  renderCityList();
+  if(GEO_TABS.county.layer)GEO_TABS.county.layer.eachLayer(l=>updateGeoLayerStyle("county",l));
+  if(GEO_TABS.city.layer)GEO_TABS.city.layer.eachLayer(l=>updateGeoLayerStyle("city",l));
   updateBadges();runQuery();
 };
 $("tab-climate").onclick=()=>switchLocationTab("climate");
@@ -1217,10 +1333,14 @@ $("date-to").onchange=()=>{stgDateTo=$("date-to").value||"";updateBadges();};
 $("select-all-climate").onclick=()=>{if(meta){stgClimate=new Set(meta.climateZones);renderClimatePanel();updateBadges();}};
 $("clear-climate").onclick=()=>{stgClimate=new Set;appliedClimate=[];renderClimatePanel();updateBadges();runQuery();};
 $("clear-zips").onclick=()=>{stgZips=new Set;renderZipChips();if(zipGeoLayer)zipGeoLayer.eachLayer(l=>updateZipLayerStyle(l));updateBadges();};
-$("clear-counties").onclick=()=>{stgCounties=new Set;renderCountyChips();renderCountyList();updateBadges();};
-$("clear-cities").onclick=()=>{stgCities=new Set;renderCityChips();renderCityList();updateBadges();};
-$("county-search").oninput=()=>renderCountyList();
-$("city-search").oninput=()=>renderCityList();
+$("clear-counties").onclick=()=>{stgCounties=new Set;renderCountyChips();if(GEO_TABS.county.layer)GEO_TABS.county.layer.eachLayer(l=>updateGeoLayerStyle("county",l));updateBadges();};
+$("clear-cities").onclick=()=>{stgCities=new Set;renderCityChips();if(GEO_TABS.city.layer)GEO_TABS.city.layer.eachLayer(l=>updateGeoLayerStyle("city",l));updateBadges();};
+$("county-add-btn").onclick=()=>findOnGeoMap("county");
+$("city-add-btn").onclick=()=>findOnGeoMap("city");
+$("county-search").onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();findOnGeoMap("county");}};
+$("city-search").onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();findOnGeoMap("city");}};
+$("county-reset-view").onclick=()=>resetGeoView("county");
+$("city-reset-view").onclick=()=>resetGeoView("city");
 $("zip-add-btn").onclick=addZipManual;
 $("zip-input").onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();addZipManual();}};
 $("zip-input").oninput=()=>{$("zip-error").textContent="";};
