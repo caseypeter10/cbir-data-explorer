@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>CBIR Data Explorer</title>
+<title>California Building Industry Research Data Explorer</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js"></script>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
@@ -73,7 +73,7 @@
 <div id="tooltip"></div>
 <div class="container">
   <div class="header">
-    <div class="header-left"><div class="logo">CB</div><div><div class="header-title">CBIR Data Explorer</div><div class="header-sub" id="row-info">Loading...</div></div></div>
+    <div class="header-left"><div class="logo">CB</div><div><div class="header-title">California Building Industry Research Data Explorer</div><div class="header-sub" id="row-info">Loading...</div></div></div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
       <a href="/" class="btn btn-outline">Home</a>
       <a href="/explorer" class="btn btn-outline">Explorer</a>
@@ -147,14 +147,40 @@
       <button class="panel-header" id="location-toggle"><span>Location Filter <span id="location-badge" class="badge badge-accent hidden"></span><span id="location-pending" class="badge badge-warn hidden">unsaved</span></span><span id="location-arrow">▾</span></button>
       <div class="panel-body" id="location-body">
         <div class="tabs">
-          <button class="tab active" id="tab-climate" data-tab="climate">Climate Zone</button>
-          <button class="tab" id="tab-zip" data-tab="zip">Zip Code <span class="pro-pill" id="zip-tab-pro-pill">PRO</span></button>
+          <button class="tab active" id="tab-climate" data-tab="climate">Climate</button>
+          <button class="tab" id="tab-county" data-tab="county">County</button>
+          <button class="tab" id="tab-city" data-tab="city">City</button>
+          <button class="tab" id="tab-zip" data-tab="zip">Zip Code</button>
         </div>
 
         <div id="climate-tab-content">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px"><span class="section-label" style="margin-bottom:0">Select Climate Zones</span><div style="display:flex;gap:6px"><button class="link-btn link-accent" id="select-all-climate">Select all</button><button class="link-btn link-danger hidden" id="clear-climate">Clear</button></div></div>
           <div><svg id="cz-map" viewBox="0 0 280 380" style="cursor:pointer;display:block;width:100%;max-width:280px;margin:0 auto 12px"></svg></div>
           <div class="chip-row" id="climate-chips" style="margin-bottom:12px"></div>
+        </div>
+
+        <div id="county-tab-content" class="hidden">
+          <div id="geo-upsell-county" class="hidden" style="background:linear-gradient(135deg,rgba(99,102,241,.12),rgba(139,92,246,.12));border:1px solid var(--accent);border-radius:8px;padding:12px 14px;margin-bottom:12px;font-size:13px;color:var(--text);line-height:1.5">
+            <div style="font-weight:600;margin-bottom:4px;display:flex;align-items:center;gap:6px"><span class="pro-pill" style="margin:0">PRO</span>County filtering is a Pro feature</div>
+            <div style="color:var(--text-sec);margin-bottom:10px">Upgrade your subscription to filter the data by California counties.</div>
+            <a href="/manage" class="btn btn-primary" style="display:inline-block;padding:7px 14px;font-size:13px;text-decoration:none">Upgrade to Pro</a>
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px"><span class="section-label" style="margin-bottom:0">Select Counties</span><button class="link-btn link-danger hidden" id="clear-counties">Clear</button></div>
+          <input type="text" class="zip-input" id="county-search" placeholder="Search counties…" style="width:100%;margin-bottom:8px;font-family:inherit"/>
+          <div id="county-list" style="max-height:340px;overflow-y:auto;border:1px solid var(--border);border-radius:8px;padding:6px;margin-bottom:10px"></div>
+          <div class="chip-row" id="county-chips" style="margin-bottom:12px;max-height:120px;overflow-y:auto"></div>
+        </div>
+
+        <div id="city-tab-content" class="hidden">
+          <div id="geo-upsell-city" class="hidden" style="background:linear-gradient(135deg,rgba(99,102,241,.12),rgba(139,92,246,.12));border:1px solid var(--accent);border-radius:8px;padding:12px 14px;margin-bottom:12px;font-size:13px;color:var(--text);line-height:1.5">
+            <div style="font-weight:600;margin-bottom:4px;display:flex;align-items:center;gap:6px"><span class="pro-pill" style="margin:0">PRO</span>City filtering is a Pro feature</div>
+            <div style="color:var(--text-sec);margin-bottom:10px">Upgrade your subscription to filter the data by California cities.</div>
+            <a href="/manage" class="btn btn-primary" style="display:inline-block;padding:7px 14px;font-size:13px;text-decoration:none">Upgrade to Pro</a>
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px"><span class="section-label" style="margin-bottom:0">Select Cities</span><button class="link-btn link-danger hidden" id="clear-cities">Clear</button></div>
+          <input type="text" class="zip-input" id="city-search" placeholder="Search cities…" style="width:100%;margin-bottom:8px;font-family:inherit"/>
+          <div id="city-list" style="max-height:340px;overflow-y:auto;border:1px solid var(--border);border-radius:8px;padding:6px;margin-bottom:10px"></div>
+          <div class="chip-row" id="city-chips" style="margin-bottom:12px;max-height:120px;overflow-y:auto"></div>
         </div>
 
         <div id="zip-tab-content" class="hidden">
@@ -189,8 +215,10 @@ if(typeof ChartDataLabels!=="undefined")Chart.register(ChartDataLabels);
 
 let currentFile="",fileSheets={},meta=null,chartI=null;
 let appliedYears=[],appliedQuarters=[],appliedMonths=[],appliedClimate=[],appliedYearQuarters=[],appliedZips=[];
+let appliedCounties=[],appliedCities=[];
 let appliedDateFrom="",appliedDateTo="";
 let stgYears=new Set,stgQuarters=new Set,stgMonths=new Set,stgClimate=new Set,stgYearQuarters=new Set,stgZips=new Set;
+let stgCounties=new Set,stgCities=new Set;
 let stgDateFrom="",stgDateTo="";
 let timeMode="quarters"; // "quarters" or "range"
 let activeLocationTab="climate"; // "climate" or "zip"
@@ -261,6 +289,8 @@ function captureCurrentPreset(){
   return{
     appliedClimate:[...appliedClimate],
     appliedZips:[...appliedZips],
+    appliedCounties:[...appliedCounties],
+    appliedCities:[...appliedCities],
     appliedYears:[...appliedYears],
     appliedQuarters:[...appliedQuarters],
     appliedYearQuarters:[...appliedYearQuarters],
@@ -280,6 +310,8 @@ function applyPreset(p){
   // Restore applied + staged state from preset
   appliedClimate=[...(p.appliedClimate||[])];
   appliedZips=[...(p.appliedZips||[])];
+  appliedCounties=[...(p.appliedCounties||[])];
+  appliedCities=[...(p.appliedCities||[])];
   appliedYears=[...(p.appliedYears||[])];
   appliedQuarters=[...(p.appliedQuarters||[])];
   appliedYearQuarters=[...(p.appliedYearQuarters||[])];
@@ -289,6 +321,8 @@ function applyPreset(p){
   timeMode=p.timeMode==="range"?"range":"quarters";
   stgClimate=new Set(appliedClimate);
   stgZips=new Set(appliedZips);
+  stgCounties=new Set(appliedCounties);
+  stgCities=new Set(appliedCities);
   stgYears=new Set(appliedYears);
   stgQuarters=new Set(appliedQuarters);
   stgYearQuarters=new Set(appliedYearQuarters);
@@ -310,6 +344,10 @@ function applyPreset(p){
   renderClimatePanel();
   renderZipChips();
   if(zipGeoLayer)zipGeoLayer.eachLayer(l=>updateZipLayerStyle(l));
+  renderCountyChips();
+  renderCountyList();
+  renderCityChips();
+  renderCityList();
   updateBadges();
   runQuery();
 }
@@ -447,21 +485,31 @@ async function loadUserInfo(){
 }
 
 function applyTierUI(){
-  const proPill=$("zip-tab-pro-pill");
-  const upsell=$("zip-upsell");
-  const tabContent=$("zip-tab-content");
   const isPro=userTier==="pro";
-  if(proPill)proPill.classList.toggle("hidden",isPro);
-  if(upsell)upsell.classList.toggle("hidden",isPro);
-  if(tabContent)tabContent.classList.toggle("zip-locked",!isPro);
-  // Show a placeholder in the map area for non-pro users (since we don't init Leaflet for them)
+  // Show upsell on each geo tab when not Pro
+  ["zip","county","city"].forEach(t=>{
+    const upsell=$(t==="zip"?"zip-upsell":"geo-upsell-"+t);
+    if(upsell)upsell.classList.toggle("hidden",isPro);
+  });
+  // Lock zip tab content (keeps existing dimming for input/map etc.)
+  const zipContent=$("zip-tab-content");
+  if(zipContent)zipContent.classList.toggle("zip-locked",!isPro);
+  // Lock county/city interactive areas
+  ["county","city"].forEach(t=>{
+    const list=$(t+"-list");
+    const search=$(t+"-search");
+    if(list){list.style.pointerEvents=isPro?"":"none";list.style.opacity=isPro?"":".5";}
+    if(search){search.disabled=!isPro;search.style.opacity=isPro?"":".5";}
+  });
+  // Show placeholder in zip map for non-pro
   const mapEl=$("zip-map");
   if(mapEl&&!isPro&&!zipMap){
     mapEl.innerHTML='<div style="height:100%;display:flex;align-items:center;justify-content:center;flex-direction:column;color:var(--text-sec);font-size:13px;text-align:center;padding:20px"><div style="font-size:36px;margin-bottom:8px;opacity:.4">🗺️</div><div>Interactive zip code map</div><div style="font-size:11px;margin-top:4px">Available with Pro</div></div>';
   }
-  // The Apply button is also disabled when zip tab is active and user is non-pro
+  // Disable Apply when on a Pro-only tab and user isn't Pro
   const applyBtn=$("apply-location-btn");
-  if(applyBtn&&activeLocationTab==="zip"&&!isPro){applyBtn.disabled=true;applyBtn.style.opacity=".5";applyBtn.style.cursor="not-allowed";applyBtn.title="Upgrade to Pro to apply zip filters";}
+  const onPaidTab=activeLocationTab==="zip"||activeLocationTab==="county"||activeLocationTab==="city";
+  if(applyBtn&&onPaidTab&&!isPro){applyBtn.disabled=true;applyBtn.style.opacity=".5";applyBtn.style.cursor="not-allowed";applyBtn.title="Upgrade to Pro to apply this filter";}
   else if(applyBtn){applyBtn.disabled=false;applyBtn.style.opacity="";applyBtn.style.cursor="";applyBtn.title="";}
 }
 
@@ -510,8 +558,10 @@ async function selectFile(tableName){
   currentFile=tableName;
   $("file-list").querySelectorAll(".file-btn").forEach(b=>b.classList.toggle("active",b.dataset.file===tableName));
   appliedYears=[];appliedQuarters=[];appliedMonths=[];appliedClimate=[];appliedYearQuarters=[];appliedZips=[];
+  appliedCounties=[];appliedCities=[];
   appliedDateFrom="";appliedDateTo="";
   stgYears=new Set;stgQuarters=new Set;stgMonths=new Set;stgClimate=new Set;stgYearQuarters=new Set;stgZips=new Set;
+  stgCounties=new Set;stgCities=new Set;
   stgDateFrom="";stgDateTo="";
   timeMode="quarters";
   cs.split="__none__";
@@ -746,25 +796,120 @@ function renderZipPanel(){
   renderZipChips();
 }
 
+// ── County / City pickers ───────────────────────────────────
+
+function renderCountyList(){
+  if(!meta||!meta.availableCounties)return;
+  const search=($("county-search").value||"").trim().toLowerCase();
+  const filtered=meta.availableCounties.filter(c=>!search||c.toLowerCase().includes(search));
+  $("county-list").innerHTML=filtered.length?filtered.map(c=>{
+    const sel=stgCounties.has(c);
+    return `<label style="display:flex;align-items:center;gap:8px;padding:5px 6px;cursor:pointer;border-radius:4px;font-size:13px${sel?';background:rgba(99,102,241,.08)':''}">
+      <input type="checkbox" data-county="${escapeAttr(c)}" ${sel?"checked":""}/>
+      <span>${escapeHtml(c)}</span>
+    </label>`;
+  }).join(""):'<div style="padding:12px;color:var(--text-sec);font-size:12px;text-align:center">No matches.</div>';
+  $("county-list").querySelectorAll("input[data-county]").forEach(cb=>{
+    cb.onchange=()=>{
+      const c=cb.dataset.county;
+      cb.checked?stgCounties.add(c):stgCounties.delete(c);
+      renderCountyChips();
+      updateBadges();
+      // Re-render to update background color
+      const lbl=cb.parentElement;
+      if(cb.checked)lbl.style.background="rgba(99,102,241,.08)";
+      else lbl.style.background="";
+    };
+  });
+}
+
+function renderCountyChips(){
+  const chips=$("county-chips");
+  const arr=[...stgCounties].sort();
+  chips.innerHTML=arr.map(c=>`<button class="chip active" data-county="${escapeAttr(c)}">✓ ${escapeHtml(c)}</button>`).join("");
+  chips.querySelectorAll(".chip").forEach(el=>{
+    el.onclick=()=>{
+      const c=el.dataset.county;
+      stgCounties.delete(c);
+      renderCountyChips();
+      renderCountyList();
+      updateBadges();
+    };
+  });
+  const clearBtn=$("clear-counties");
+  if(clearBtn)stgCounties.size>0?clearBtn.classList.remove("hidden"):clearBtn.classList.add("hidden");
+}
+
+function renderCityList(){
+  if(!meta||!meta.availableCities)return;
+  const search=($("city-search").value||"").trim().toLowerCase();
+  const filtered=meta.availableCities.filter(c=>!search||c.toLowerCase().includes(search));
+  // Cities can be a long list — cap rendering at 200 results to keep DOM light
+  const capped=filtered.slice(0,200);
+  $("city-list").innerHTML=capped.length?capped.map(c=>{
+    const sel=stgCities.has(c);
+    return `<label style="display:flex;align-items:center;gap:8px;padding:5px 6px;cursor:pointer;border-radius:4px;font-size:13px${sel?';background:rgba(99,102,241,.08)':''}">
+      <input type="checkbox" data-city="${escapeAttr(c)}" ${sel?"checked":""}/>
+      <span>${escapeHtml(c)}</span>
+    </label>`;
+  }).join("")+(filtered.length>capped.length?`<div style="padding:8px;color:var(--text-sec);font-size:11px;text-align:center">Showing first 200 of ${filtered.length}. Refine search to see more.</div>`:""):'<div style="padding:12px;color:var(--text-sec);font-size:12px;text-align:center">No matches.</div>';
+  $("city-list").querySelectorAll("input[data-city]").forEach(cb=>{
+    cb.onchange=()=>{
+      const c=cb.dataset.city;
+      cb.checked?stgCities.add(c):stgCities.delete(c);
+      renderCityChips();
+      updateBadges();
+      const lbl=cb.parentElement;
+      if(cb.checked)lbl.style.background="rgba(99,102,241,.08)";
+      else lbl.style.background="";
+    };
+  });
+}
+
+function renderCityChips(){
+  const chips=$("city-chips");
+  const arr=[...stgCities].sort();
+  chips.innerHTML=arr.map(c=>`<button class="chip active" data-city="${escapeAttr(c)}">✓ ${escapeHtml(c)}</button>`).join("");
+  chips.querySelectorAll(".chip").forEach(el=>{
+    el.onclick=()=>{
+      const c=el.dataset.city;
+      stgCities.delete(c);
+      renderCityChips();
+      renderCityList();
+      updateBadges();
+    };
+  });
+  const clearBtn=$("clear-cities");
+  if(clearBtn)stgCities.size>0?clearBtn.classList.remove("hidden"):clearBtn.classList.add("hidden");
+}
+
 function updateLocationPanelVisibility(){
   const hasClimate=meta&&meta.hasClimateCol&&meta.climateZones&&meta.climateZones.length;
   const hasZip=meta&&meta.hasZipCol;
-  if(!hasClimate&&!hasZip){$("location-panel").classList.add("hidden");return;}
+  const hasCounty=meta&&meta.hasCountyData;
+  const hasCity=meta&&meta.hasCityData;
+  if(!hasClimate&&!hasZip&&!hasCounty&&!hasCity){$("location-panel").classList.add("hidden");return;}
   $("location-panel").classList.remove("hidden");
-  // Show/hide tabs based on which are available
   $("tab-climate").style.display=hasClimate?"":"none";
+  $("tab-county").style.display=hasCounty?"":"none";
+  $("tab-city").style.display=hasCity?"":"none";
   $("tab-zip").style.display=hasZip?"":"none";
-  // If active tab isn't available, switch
-  if(activeLocationTab==="climate"&&!hasClimate)switchLocationTab("zip");
-  if(activeLocationTab==="zip"&&!hasZip)switchLocationTab("climate");
+  // If active tab isn't available, switch to one that is
+  const available={climate:hasClimate,county:hasCounty,city:hasCity,zip:hasZip};
+  if(!available[activeLocationTab]){
+    const fallback=Object.keys(available).find(k=>available[k]);
+    if(fallback)switchLocationTab(fallback);
+  }
 }
 
 function switchLocationTab(tab){
   activeLocationTab=tab;
-  $("tab-climate").classList.toggle("active",tab==="climate");
-  $("tab-zip").classList.toggle("active",tab==="zip");
-  $("climate-tab-content").classList.toggle("hidden",tab!=="climate");
-  $("zip-tab-content").classList.toggle("hidden",tab!=="zip");
+  ["climate","county","city","zip"].forEach(t=>{
+    $("tab-"+t).classList.toggle("active",t===tab);
+    $(t+"-tab-content").classList.toggle("hidden",t!==tab);
+  });
+  if(tab==="county"){renderCountyList();renderCountyChips();}
+  if(tab==="city"){renderCityList();renderCityChips();}
   // Only initialize the Leaflet map for Pro users (saves a 4.4MB GeoJSON load otherwise)
   if(tab==="zip"&&userTier==="pro"){
     initZipMap().then(()=>{
@@ -785,7 +930,17 @@ function timePending(){
 }
 function climatePending(){return!setsEqual(stgClimate,appliedClimate);}
 function zipPending(){return!setsEqual(stgZips,appliedZips);}
-function locationPending(){return activeLocationTab==="climate"?climatePending():zipPending();}
+function countyPending(){return!setsEqual(stgCounties,appliedCounties);}
+function cityPending(){return!setsEqual(stgCities,appliedCities);}
+function locationPending(){
+  switch(activeLocationTab){
+    case "climate":return climatePending();
+    case "county":return countyPending();
+    case "city":return cityPending();
+    case "zip":return zipPending();
+  }
+  return false;
+}
 
 function updateBadges(){
   const tb=$("time-badge");
@@ -801,6 +956,8 @@ function updateBadges(){
   // Location badge: shows the count of whichever filter is currently applied
   let locCount=0,locLabel="";
   if(appliedZips.length>0){locCount=appliedZips.length;locLabel=`${locCount} zip${locCount===1?"":"s"}`;}
+  else if(appliedCounties.length>0){locCount=appliedCounties.length;locLabel=`${locCount} count${locCount===1?"y":"ies"}`;}
+  else if(appliedCities.length>0){locCount=appliedCities.length;locLabel=`${locCount} cit${locCount===1?"y":"ies"}`;}
   else if(appliedClimate.length>0&&meta&&appliedClimate.length<meta.climateZones.length){locCount=appliedClimate.length;locLabel=`${locCount} zone${locCount===1?"":"s"}`;}
   const lb=$("location-badge");if(lb){locCount?lb.classList.remove("hidden"):lb.classList.add("hidden");lb.textContent=locLabel;}
   const lp=$("location-pending");if(lp){locationPending()?lp.classList.remove("hidden"):lp.classList.add("hidden");}
@@ -820,7 +977,7 @@ async function runQuery(){
 
   const body={
     filename:currentFile,
-    filters:{climateZones:appliedClimate,zipCodes:appliedZips,years:appliedYears,quarters:appliedQuarters,yearQuarters:appliedYearQuarters,months:appliedMonths,dateFrom:appliedDateFrom,dateTo:appliedDateTo},
+    filters:{climateZones:appliedClimate,zipCodes:appliedZips,counties:appliedCounties,cities:appliedCities,years:appliedYears,quarters:appliedQuarters,yearQuarters:appliedYearQuarters,months:appliedMonths,dateFrom:appliedDateFrom,dateTo:appliedDateTo},
     splitBy:cs.split,
     timeGroup:cs.time,
   };
@@ -884,6 +1041,18 @@ function renderChart(result){
       chartTitle="Zip "+(appliedZips.length>1?"Codes ":"Code ")+appliedZips.join(", ");
     } else {
       chartTitle=appliedZips.length+" Zip Codes";
+    }
+  } else if(appliedCounties.length>0){
+    if(appliedCounties.length<=3){
+      chartTitle=(appliedCounties.length>1?"Counties: ":"County: ")+appliedCounties.join(", ");
+    } else {
+      chartTitle=appliedCounties.length+" Counties";
+    }
+  } else if(appliedCities.length>0){
+    if(appliedCities.length<=3){
+      chartTitle=(appliedCities.length>1?"Cities: ":"City: ")+appliedCities.join(", ");
+    } else {
+      chartTitle=appliedCities.length+" Cities";
     }
   } else if(appliedClimate.length>0&&meta&&appliedClimate.length<meta.climateZones.length){
     chartTitle="Climate Zone"+(appliedClimate.length>1?"s ":" ")+appliedClimate.join(", ");
@@ -1000,20 +1169,45 @@ $("apply-time-btn").onclick=()=>{
   updateBadges();
   runQuery();
 };
-// Apply Location: replaces the OTHER filter (climate/zip mutually exclusive)
+// Apply Location: the four tabs are mutually exclusive — applying one resets the others.
 $("apply-location-btn").onclick=()=>{
-  if(activeLocationTab==="zip"&&userTier!=="pro"){return;}
-  if(activeLocationTab==="climate"){
-    appliedClimate=[...stgClimate];
-    appliedZips=[];stgZips=new Set;renderZipChips();
-    if(zipGeoLayer)zipGeoLayer.eachLayer(l=>updateZipLayerStyle(l));
-  } else {
-    appliedZips=[...stgZips];
-    if(meta&&meta.climateZones){appliedClimate=[...meta.climateZones];stgClimate=new Set(meta.climateZones);renderClimatePanel();}
+  // Block apply if non-Pro user is on a paid tab
+  if(activeLocationTab!=="climate"&&userTier!=="pro"){return;}
+  // Reset all four filters first, then set the active one
+  appliedClimate=meta&&meta.climateZones?[...meta.climateZones]:[];
+  appliedZips=[];appliedCounties=[];appliedCities=[];
+  stgZips=new Set;stgCounties=new Set;stgCities=new Set;
+  if(meta&&meta.climateZones){stgClimate=new Set(meta.climateZones);}
+  switch(activeLocationTab){
+    case "climate":
+      appliedClimate=[...stgClimate];
+      break;
+    case "county":
+      appliedCounties=[...stgCounties];
+      stgCounties=new Set(appliedCounties);
+      break;
+    case "city":
+      appliedCities=[...stgCities];
+      stgCities=new Set(appliedCities);
+      break;
+    case "zip":
+      appliedZips=[...stgZips];
+      stgZips=new Set(appliedZips);
+      break;
   }
+  // Re-render all subordinate panels to reflect the cleared state
+  renderClimatePanel();
+  renderZipChips();
+  if(zipGeoLayer)zipGeoLayer.eachLayer(l=>updateZipLayerStyle(l));
+  renderCountyChips();
+  renderCityChips();
+  renderCountyList();
+  renderCityList();
   updateBadges();runQuery();
 };
 $("tab-climate").onclick=()=>switchLocationTab("climate");
+$("tab-county").onclick=()=>switchLocationTab("county");
+$("tab-city").onclick=()=>switchLocationTab("city");
 $("tab-zip").onclick=()=>switchLocationTab("zip");
 $("toggle-all-quarters").onclick=()=>{if(meta){const allYQ=[];meta.years.forEach(y=>{(meta.quartersByYear[y]||[]).forEach(q=>{allYQ.push(`${y}-Q${q}`);});});if(stgYearQuarters.size===allYQ.length){stgYearQuarters=new Set;}else{stgYearQuarters=new Set(allYQ);}renderTimePanel();updateBadges();}};
 $("time-mode-quarters").onclick=()=>{timeMode="quarters";renderTimePanel();updateBadges();};
@@ -1023,6 +1217,10 @@ $("date-to").onchange=()=>{stgDateTo=$("date-to").value||"";updateBadges();};
 $("select-all-climate").onclick=()=>{if(meta){stgClimate=new Set(meta.climateZones);renderClimatePanel();updateBadges();}};
 $("clear-climate").onclick=()=>{stgClimate=new Set;appliedClimate=[];renderClimatePanel();updateBadges();runQuery();};
 $("clear-zips").onclick=()=>{stgZips=new Set;renderZipChips();if(zipGeoLayer)zipGeoLayer.eachLayer(l=>updateZipLayerStyle(l));updateBadges();};
+$("clear-counties").onclick=()=>{stgCounties=new Set;renderCountyChips();renderCountyList();updateBadges();};
+$("clear-cities").onclick=()=>{stgCities=new Set;renderCityChips();renderCityList();updateBadges();};
+$("county-search").oninput=()=>renderCountyList();
+$("city-search").oninput=()=>renderCityList();
 $("zip-add-btn").onclick=addZipManual;
 $("zip-input").onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();addZipManual();}};
 $("zip-input").oninput=()=>{$("zip-error").textContent="";};
