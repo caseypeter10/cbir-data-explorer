@@ -826,7 +826,7 @@ app.get("/health",(req,res)=>{res.status(200).send("OK");});
 
 // ── Presets API (server-side, per user) ─────────────────────
 
-const PRESET_NAME_RE=/^[\w\s\-.,'()&!?]{1,60}$/;
+const PRESET_NAME_RE=/^[\w\s\-.,'()\[\]&!?]{1,80}$/;
 const MAX_PRESETS_PER_USER=200;
 
 function getUserPresets(email){
