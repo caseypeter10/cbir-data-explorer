@@ -517,6 +517,17 @@ function buildQuery(tableName, filters, splitBy, timeGroup) {
     conditions.push(`(${filters.months.map(()=>`(CAST(substr("${DATE_COL}",1,4) AS INTEGER)=? AND CAST(substr("${DATE_COL}",6,2) AS INTEGER)-1=?)`).join(" OR ")})`);
     filters.months.forEach(m => { const [y,mo] = m.split("-"); params.push(parseInt(y),parseInt(mo)); });
   }
+  // Date range filter (ISO YYYY-MM-DD strings); ignore values before the cutoff
+  const DATE_CUTOFF = "2024-10-01";
+  if (allCols.includes(DATE_COL) && typeof filters.dateFrom === "string" && /^\d{4}-\d{2}-\d{2}$/.test(filters.dateFrom)) {
+    const from = filters.dateFrom < DATE_CUTOFF ? DATE_CUTOFF : filters.dateFrom;
+    conditions.push(`substr("${DATE_COL}",1,10) >= ?`);
+    params.push(from);
+  }
+  if (allCols.includes(DATE_COL) && typeof filters.dateTo === "string" && /^\d{4}-\d{2}-\d{2}$/.test(filters.dateTo)) {
+    conditions.push(`substr("${DATE_COL}",1,10) <= ?`);
+    params.push(filters.dateTo);
+  }
 
   const useTime = timeGroup && timeGroup !== "none" && timeGroup !== "full" && allCols.includes(DATE_COL);
   let groupExpr, sortExpr;
@@ -865,6 +876,9 @@ app.put("/api/presets/:table/:name",verifyAuthAPI,apiLimiter,(req,res)=>{
     appliedQuarters:Array.isArray(body.appliedQuarters)?body.appliedQuarters.slice(0,20):[],
     appliedYearQuarters:Array.isArray(body.appliedYearQuarters)?body.appliedYearQuarters.slice(0,80):[],
     appliedMonths:Array.isArray(body.appliedMonths)?body.appliedMonths.slice(0,200):[],
+    appliedDateFrom:typeof body.appliedDateFrom==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(body.appliedDateFrom)?body.appliedDateFrom:"",
+    appliedDateTo:typeof body.appliedDateTo==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(body.appliedDateTo)?body.appliedDateTo:"",
+    timeMode:body.timeMode==="range"?"range":"quarters",
     chartType:typeof body.chartType==="string"?body.chartType.slice(0,20):"bar",
     timeGroup:typeof body.timeGroup==="string"?body.timeGroup.slice(0,20):"full",
     splitBy:typeof body.splitBy==="string"?body.splitBy.slice(0,80):"__none__",
