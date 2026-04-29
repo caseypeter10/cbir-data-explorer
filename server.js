@@ -55,8 +55,8 @@ const TABLE_DESCRIPTIONS = {
   blower_door: "The blower door test indicates how much air leakage occurs in a home. Holding home size equal, a higher CFM50 value indicates that a home is less tightly sealed than a home with a lower value.",
   insulation: "Insulation data covers ceiling, wall, and slab insulation. R-value charts represent specific installed values, not ranges. For example, homes in the \"19\" column had R-19 cavity insulation installed. Wall framing and insulation type counts are based on exterior walls, not homes.",
   water_heating_combined: "Water heaters are divided into 4 top level categories (heat pump, natural gas, other electric, and propane). The \"other electric\" category represents non-heat pump electric water heating solutions, such as electric resistance.",
-  solar_pv: "Solar photovoltaic (PV) array data with system output in kW. Each size band in the distribution represents a 3kW range.",
-  battery: "Battery storage system data with capacity in kWh. Split-by options include installed capacity, design capacity, and battery control type. Not all climate zones have every size of battery represented. Design capacity and control type data is available for records from 2026 onward.",
+  solar_pv: "Solar photovoltaic (PV) array data with system output in kW. Each size band in the distribution represents a 1 kW range.",
+  battery: "Battery storage system data with capacity in kWh. Not all climate zones have every size of battery represented.",
   all_electric: "The following data features counts of homes in which both the HVAC and hot water systems were installed between the beginning of Q4 2024 and the end of Q4 2025. Mixed fuel homes have one major appliance (HVAC or water heating) fueled by gas and one powered by electricity.",
 };
 
