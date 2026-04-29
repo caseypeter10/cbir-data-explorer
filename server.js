@@ -359,7 +359,6 @@ function initDatabase() {
     db = new Database(DB_PATH, { readonly: true });
     db.pragma("journal_mode = WAL");
     console.log("Database connected (readonly):", DB_PATH);
-    loadGeoLookups();
   } catch (e) { console.error("Failed to open database:", e.message); }
 }
 
@@ -1320,6 +1319,7 @@ function termsPage(){
 (async () => {
   await downloadDatabase();
   initDatabase();
+  loadGeoLookups();
   app.listen(PORT,"0.0.0.0",()=>{
     console.log(`\nCalifornia Building Industry Research Data Explorer running at ${APP_URL}`);
     console.log(`Database: ${DB_PATH}`);
