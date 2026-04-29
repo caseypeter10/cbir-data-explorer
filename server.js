@@ -370,7 +370,7 @@ let cityToZips = {};
 
 function loadGeoLookups() {
   try {
-    const countyPath = path.join(__dirname, "data", "zip-to-county.json");
+    const countyPath = path.join(__dirname, "geo", "zip-to-county.json");
     if (fs.existsSync(countyPath)) {
       zipToCounty = JSON.parse(fs.readFileSync(countyPath, "utf8"));
       countyToZips = {};
@@ -380,9 +380,9 @@ function loadGeoLookups() {
       });
       console.log(`Loaded ${Object.keys(zipToCounty).length} zip→county mappings (${Object.keys(countyToZips).length} counties)`);
     } else {
-      console.warn("data/zip-to-county.json not found. County filter will be unavailable.");
+      console.warn("geo/zip-to-county.json not found. County filter will be unavailable.");
     }
-    const cityPath = path.join(__dirname, "data", "zip-to-city.json");
+    const cityPath = path.join(__dirname, "geo", "zip-to-city.json");
     if (fs.existsSync(cityPath)) {
       zipToCity = JSON.parse(fs.readFileSync(cityPath, "utf8"));
       cityToZips = {};
@@ -392,7 +392,7 @@ function loadGeoLookups() {
       });
       console.log(`Loaded ${Object.keys(zipToCity).length} zip→city mappings (${Object.keys(cityToZips).length} cities)`);
     } else {
-      console.warn("data/zip-to-city.json not found. City filter will be unavailable.");
+      console.warn("geo/zip-to-city.json not found. City filter will be unavailable.");
     }
   } catch (e) {
     console.error("Error loading geo lookups:", e.message);
