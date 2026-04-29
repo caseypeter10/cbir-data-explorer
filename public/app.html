@@ -1289,26 +1289,36 @@ $("apply-time-btn").onclick=()=>{
 $("apply-location-btn").onclick=()=>{
   // Block apply if non-Pro user is on a paid tab
   if(activeLocationTab!=="climate"&&userTier!=="pro"){return;}
-  // Reset all four filters first, then set the active one
-  appliedClimate=meta&&meta.climateZones?[...meta.climateZones]:[];
-  appliedZips=[];appliedCounties=[];appliedCities=[];
-  stgZips=new Set;stgCounties=new Set;stgCities=new Set;
-  if(meta&&meta.climateZones){stgClimate=new Set(meta.climateZones);}
+
+  // Snapshot the staged selection for the ACTIVE tab BEFORE we reset siblings.
+  // The four filters are mutually exclusive: applying one clears the others.
   switch(activeLocationTab){
     case "climate":
       appliedClimate=[...stgClimate];
+      // Reset siblings
+      appliedZips=[];appliedCounties=[];appliedCities=[];
+      stgZips=new Set;stgCounties=new Set;stgCities=new Set;
       break;
     case "county":
       appliedCounties=[...stgCounties];
-      stgCounties=new Set(appliedCounties);
+      // Reset siblings
+      appliedZips=[];appliedCities=[];
+      stgZips=new Set;stgCities=new Set;
+      if(meta&&meta.climateZones){appliedClimate=[...meta.climateZones];stgClimate=new Set(meta.climateZones);}
       break;
     case "city":
       appliedCities=[...stgCities];
-      stgCities=new Set(appliedCities);
+      // Reset siblings
+      appliedZips=[];appliedCounties=[];
+      stgZips=new Set;stgCounties=new Set;
+      if(meta&&meta.climateZones){appliedClimate=[...meta.climateZones];stgClimate=new Set(meta.climateZones);}
       break;
     case "zip":
       appliedZips=[...stgZips];
-      stgZips=new Set(appliedZips);
+      // Reset siblings
+      appliedCounties=[];appliedCities=[];
+      stgCounties=new Set;stgCities=new Set;
+      if(meta&&meta.climateZones){appliedClimate=[...meta.climateZones];stgClimate=new Set(meta.climateZones);}
       break;
   }
   // Re-render all subordinate panels to reflect the cleared state
