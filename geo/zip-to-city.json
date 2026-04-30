@@ -1,1034 +1,8956 @@
 {
-"90001": "Florence-Graham",
-"90002": "Los Angeles",
-"90003": "Los Angeles",
-"90004": "Los Angeles",
-"90005": "Los Angeles",
-"90006": "Los Angeles",
-"90007": "Los Angeles",
-"90008": "Los Angeles",
-"90010": "Los Angeles",
-"90011": "Los Angeles",
-"90012": "Los Angeles",
-"90013": "Los Angeles",
-"90014": "Los Angeles",
-"90015": "Los Angeles",
-"90016": "Los Angeles",
-"90017": "Los Angeles",
-"90018": "Los Angeles",
-"90019": "Los Angeles",
-"90020": "Los Angeles",
-"90021": "Los Angeles",
-"90022": "East Los Angeles",
-"90023": "Los Angeles",
-"90024": "Los Angeles",
-"90025": "Los Angeles",
-"90026": "Los Angeles",
-"90027": "Los Angeles",
-"90028": "Los Angeles",
-"90029": "Los Angeles",
-"90031": "Los Angeles",
-"90032": "Los Angeles",
-"90033": "Los Angeles",
-"90034": "Los Angeles",
-"90035": "Los Angeles",
-"90036": "Los Angeles",
-"90037": "Los Angeles",
-"90038": "Los Angeles",
-"90039": "Los Angeles",
-"90040": "Commerce",
-"90041": "Los Angeles",
-"90042": "Los Angeles",
-"90043": "Los Angeles",
-"90044": "Westmont",
-"90045": "Los Angeles",
-"90046": "Los Angeles",
-"90047": "Los Angeles",
-"90048": "Los Angeles",
-"90049": "Los Angeles",
-"90052": "Los Angeles",
-"90056": "Ladera Heights",
-"90057": "Los Angeles",
-"90058": "Vernon",
-"90059": "Willowbrook",
-"90061": "West Rancho Dominguez",
-"90062": "Los Angeles",
-"90063": "East Los Angeles",
-"90064": "Los Angeles",
-"90065": "Los Angeles",
-"90066": "Los Angeles",
-"90067": "Los Angeles",
-"90068": "Los Angeles",
-"90069": "Los Angeles",
-"90071": "Los Angeles",
-"90077": "Los Angeles",
-"90079": "Los Angeles",
-"90089": "Los Angeles",
-"90094": "Los Angeles",
-"90095": "Los Angeles",
-"90201": "Bell",
-"90210": "Los Angeles",
-"90211": "Beverly Hills",
-"90212": "Beverly Hills",
-"90220": "Compton",
-"90221": "Compton",
-"90222": "Compton",
-"90230": "Culver City",
-"90232": "Culver City",
-"90240": "Downey",
-"90241": "Downey",
-"90242": "Downey",
-"90245": "El Segundo",
-"90247": "Gardena",
-"90248": "Los Angeles",
-"90249": "Gardena",
-"90250": "Hawthorne",
-"90254": "Hermosa Beach",
-"90255": "Huntington Park",
-"90260": "Lawndale",
-"90262": "Lynwood",
-"90263": "Pepperdine University",
-"90266": "Manhattan Beach",
-"90270": "Maywood",
-"90272": "Los Angeles",
-"90274": "Rolling Hills Estates",
-"90275": "Rancho Palos Verdes",
-"90277": "Redondo Beach",
-"90278": "Redondo Beach",
-"90280": "South Gate",
-"90290": "Topanga",
-"90291": "Los Angeles",
-"90292": "Marina del Rey",
-"90293": "Los Angeles",
-"90301": "Inglewood",
-"90302": "Inglewood",
-"90303": "Inglewood",
-"90304": "Lennox",
-"90305": "Inglewood",
-"90401": "Santa Monica",
-"90402": "Santa Monica",
-"90403": "Santa Monica",
-"90404": "Santa Monica",
-"90405": "Santa Monica",
-"90501": "Torrance",
-"90502": "West Carson",
-"90503": "Torrance",
-"90504": "Torrance",
-"90505": "Torrance",
-"90506": "Alondra Park",
-"90602": "Whittier",
-"90603": "Whittier",
-"90604": "South Whittier",
-"90605": "Whittier",
-"90606": "West Whittier-Los Nietos",
-"90620": "Buena Park",
-"90621": "Buena Park",
-"90623": "La Palma",
-"90630": "Cypress",
-"90631": "La Habra",
-"90638": "La Mirada",
-"90639": "La Mirada",
-"90640": "Montebello",
-"90650": "Norwalk",
-"90660": "Pico Rivera",
-"90670": "Santa Fe Springs",
-"90680": "Stanton",
-"90701": "Artesia",
-"90703": "Cerritos",
-"90706": "Bellflower",
-"90710": "Los Angeles",
-"90712": "Lakewood",
-"90713": "Lakewood",
-"90715": "Lakewood",
-"90716": "Hawaiian Gardens",
-"90717": "Lomita",
-"90720": "Los Alamitos",
-"90723": "Paramount",
-"90731": "Los Angeles",
-"90732": "Los Angeles",
-"90740": "Seal Beach",
-"90744": "Los Angeles",
-"90745": "Carson",
-"90746": "Carson",
-"90747": "Carson",
-"90755": "Signal Hill",
-"90802": "Long Beach",
-"90803": "Long Beach",
-"90804": "Long Beach",
-"90805": "Long Beach",
-"90806": "Long Beach",
-"90807": "Long Beach",
-"90808": "Long Beach",
-"90810": "Long Beach",
-"90813": "Long Beach",
-"90814": "Long Beach",
-"90815": "Long Beach",
-"90822": "Long Beach",
-"90831": "Long Beach",
-"90840": "Long Beach",
-"91001": "Altadena",
-"91006": "Arcadia",
-"91007": "Arcadia",
-"91008": "Bradbury",
-"91010": "Duarte",
-"91011": "La Ca\u00f1ada Flintridge",
-"91016": "Monrovia",
-"91020": "La Crescenta-Montrose",
-"91024": "Sierra Madre",
-"91030": "South Pasadena",
-"91040": "Los Angeles",
-"91046": "Glendale",
-"91101": "Pasadena",
-"91103": "Pasadena",
-"91104": "Pasadena",
-"91105": "Pasadena",
-"91106": "Pasadena",
-"91107": "Pasadena",
-"91108": "San Marino",
-"91125": "Pasadena",
-"91201": "Glendale",
-"91202": "Glendale",
-"91203": "Glendale",
-"91204": "Glendale",
-"91205": "Glendale",
-"91206": "Glendale",
-"91207": "Glendale",
-"91208": "Glendale",
-"91210": "Glendale",
-"91214": "La Crescenta-Montrose",
-"91302": "Calabasas",
-"91303": "Los Angeles",
-"91304": "Los Angeles",
-"91306": "Los Angeles",
-"91307": "Los Angeles",
-"91316": "Los Angeles",
-"91320": "Thousand Oaks",
-"91321": "Santa Clarita",
-"91324": "Los Angeles",
-"91325": "Los Angeles",
-"91326": "Los Angeles",
-"91330": "Los Angeles",
-"91331": "Los Angeles",
-"91335": "Los Angeles",
-"91340": "San Fernando",
-"91343": "Los Angeles",
-"91344": "Los Angeles",
-"91345": "Los Angeles",
-"91350": "Santa Clarita",
-"91351": "Santa Clarita",
-"91352": "Los Angeles",
-"91354": "Santa Clarita",
-"91356": "Los Angeles",
-"91360": "Thousand Oaks",
-"91361": "Lake Sherwood",
-"91362": "Thousand Oaks",
-"91364": "Los Angeles",
-"91367": "Los Angeles",
-"91371": "Los Angeles",
-"91377": "Oak Park",
-"91401": "Los Angeles",
-"91402": "Los Angeles",
-"91403": "Los Angeles",
-"91405": "Los Angeles",
-"91406": "Los Angeles",
-"91411": "Los Angeles",
-"91423": "Los Angeles",
-"91436": "Los Angeles",
-"91501": "Burbank",
-"91502": "Burbank",
-"91504": "Burbank",
-"91505": "Burbank",
-"91506": "Burbank",
-"91601": "Los Angeles",
-"91602": "Los Angeles",
-"91604": "Los Angeles",
-"91605": "Los Angeles",
-"91606": "Los Angeles",
-"91607": "Los Angeles",
-"91701": "Rancho Cucamonga",
-"91706": "Baldwin Park",
-"91708": "Chino",
-"91709": "Chino Hills",
-"91710": "Chino",
-"91711": "Claremont",
-"91722": "Covina",
-"91723": "Covina",
-"91730": "Rancho Cucamonga",
-"91731": "El Monte",
-"91732": "El Monte",
-"91733": "South El Monte",
-"91737": "Rancho Cucamonga",
-"91739": "Rancho Cucamonga",
-"91740": "Glendora",
-"91741": "Glendora",
-"91744": "Industry",
-"91745": "Hacienda Heights",
-"91746": "Avocado Heights",
-"91748": "Rowland Heights",
-"91750": "La Verne",
-"91752": "Jurupa Valley",
-"91754": "Monterey Park",
-"91755": "Monterey Park",
-"91761": "Ontario",
-"91762": "Ontario",
-"91763": "Montclair",
-"91764": "Ontario",
-"91765": "Diamond Bar",
-"91766": "Pomona",
-"91767": "Pomona",
-"91768": "Pomona",
-"91770": "Rosemead",
-"91773": "San Dimas",
-"91775": "East San Gabriel",
-"91776": "San Gabriel",
-"91780": "Temple City",
-"91784": "Upland",
-"91786": "Upland",
-"91789": "Walnut",
-"91790": "West Covina",
-"91791": "West Covina",
-"91792": "West Covina",
-"91801": "Alhambra",
-"91803": "Alhambra",
-"91902": "Bonita",
-"91906": "Campo",
-"91910": "Chula Vista",
-"91911": "Chula Vista",
-"91913": "Chula Vista",
-"91914": "Chula Vista",
-"91915": "Chula Vista",
-"91932": "Imperial Beach",
-"91941": "Casa de Oro-Mount Helix",
-"91942": "La Mesa",
-"91945": "Lemon Grove",
-"91950": "National City",
-"91977": "La Presa",
-"92003": "Bonsall",
-"92007": "Encinitas",
-"92008": "Carlsbad",
-"92009": "Carlsbad",
-"92010": "Carlsbad",
-"92011": "Carlsbad",
-"92014": "San Diego",
-"92020": "El Cajon",
-"92024": "Encinitas",
-"92025": "San Diego",
-"92026": "Hidden Meadows",
-"92028": "Fallbrook",
-"92029": "Escondido",
-"92037": "San Diego",
-"92054": "Oceanside",
-"92056": "Oceanside",
-"92057": "Oceanside",
-"92064": "Poway",
-"92065": "Ramona",
-"92067": "Rancho Santa Fe",
-"92069": "San Marcos",
-"92071": "Santee",
-"92075": "Solana Beach",
-"92078": "San Marcos",
-"92081": "Vista",
-"92082": "Valley Center",
-"92083": "Vista",
-"92091": "Rancho Santa Fe",
-"92092": "San Diego",
-"92093": "San Diego",
-"92096": "San Marcos",
-"92101": "San Diego",
-"92102": "San Diego",
-"92103": "San Diego",
-"92104": "San Diego",
-"92105": "San Diego",
-"92106": "San Diego",
-"92107": "San Diego",
-"92108": "San Diego",
-"92109": "San Diego",
-"92110": "San Diego",
-"92111": "San Diego",
-"92113": "San Diego",
-"92114": "San Diego",
-"92115": "San Diego",
-"92116": "San Diego",
-"92117": "San Diego",
-"92118": "Coronado",
-"92119": "San Diego",
-"92120": "San Diego",
-"92121": "San Diego",
-"92122": "San Diego",
-"92123": "San Diego",
-"92124": "San Diego",
-"92126": "San Diego",
-"92127": "San Diego",
-"92128": "San Diego",
-"92129": "San Diego",
-"92130": "San Diego",
-"92131": "San Diego",
-"92132": "San Diego",
-"92134": "San Diego",
-"92135": "Coronado",
-"92136": "San Diego",
-"92139": "San Diego",
-"92140": "San Diego",
-"92145": "San Diego",
-"92147": "San Diego",
-"92154": "San Diego",
-"92155": "Coronado",
-"92161": "San Diego",
-"92173": "San Diego",
-"92182": "San Diego",
-"92201": "Indio",
-"92203": "Indio",
-"92210": "Indian Wells",
-"92211": "Palm Desert",
-"92223": "Beaumont",
-"92230": "Cabazon",
-"92234": "Cathedral City",
-"92240": "Desert Hot Springs",
-"92241": "Indio Hills",
-"92252": "Joshua Tree",
-"92253": "La Quinta",
-"92258": "Palm Springs",
-"92260": "Palm Desert",
-"92262": "Palm Springs",
-"92264": "Palm Springs",
-"92270": "Rancho Mirage",
-"92276": "Thousand Palms",
-"92278": "Twentynine Palms",
-"92284": "Yucca Valley",
-"92313": "Grand Terrace",
-"92314": "Big Bear City",
-"92316": "Bloomington",
-"92317": "Lake Arrowhead",
-"92320": "Calimesa",
-"92322": "Crestline",
-"92324": "Colton",
-"92325": "Crestline",
-"92336": "Fontana",
-"92337": "Fontana",
-"92342": "Silver Lakes",
-"92344": "Hesperia",
-"92346": "Highland",
-"92350": "Loma Linda",
-"92352": "Lake Arrowhead",
-"92354": "Loma Linda",
-"92359": "Highland",
-"92369": "San Bernardino",
-"92371": "Phelan",
-"92372": "Pi\u00f1on Hills",
-"92373": "Redlands",
-"92374": "Redlands",
-"92376": "Rialto",
-"92377": "Rialto",
-"92378": "Lake Arrowhead",
-"92382": "Running Springs",
-"92386": "Big Bear City",
-"92391": "Lake Arrowhead",
-"92392": "Victorville",
-"92394": "Victorville",
-"92395": "Victorville",
-"92399": "Yucaipa",
-"92401": "San Bernardino",
-"92405": "San Bernardino",
-"92407": "San Bernardino",
-"92408": "San Bernardino",
-"92410": "San Bernardino",
-"92411": "San Bernardino",
-"92415": "San Bernardino",
-"92501": "Riverside",
-"92503": "El Sobrante",
-"92504": "Riverside",
-"92505": "Riverside",
-"92506": "Riverside",
-"92507": "Riverside",
-"92508": "Riverside",
-"92509": "Jurupa Valley",
-"92518": "March ARB",
-"92521": "Riverside",
-"92532": "Lake Elsinore",
-"92543": "Hemet",
-"92545": "Hemet",
-"92551": "Moreno Valley",
-"92553": "Moreno Valley",
-"92555": "Moreno Valley",
-"92557": "Moreno Valley",
-"92563": "Murrieta",
-"92571": "Perris",
-"92582": "San Jacinto",
-"92583": "San Jacinto",
-"92584": "Menifee",
-"92585": "Menifee",
-"92586": "Menifee",
-"92587": "Menifee",
-"92591": "Temecula",
-"92595": "Wildomar",
-"92602": "Irvine",
-"92603": "Irvine",
-"92604": "Irvine",
-"92606": "Tustin",
-"92610": "Lake Forest",
-"92612": "Irvine",
-"92614": "Irvine",
-"92617": "Irvine",
-"92618": "Irvine",
-"92620": "Irvine",
-"92624": "Dana Point",
-"92625": "Newport Beach",
-"92626": "Costa Mesa",
-"92627": "Costa Mesa",
-"92629": "Dana Point",
-"92630": "Lake Forest",
-"92637": "Laguna Woods",
-"92646": "Huntington Beach",
-"92647": "Huntington Beach",
-"92648": "Huntington Beach",
-"92649": "Huntington Beach",
-"92653": "Laguna Hills",
-"92655": "Midway City",
-"92656": "Aliso Viejo",
-"92657": "Newport Beach",
-"92660": "Newport Beach",
-"92661": "Newport Beach",
-"92662": "Newport Beach",
-"92663": "Newport Beach",
-"92673": "San Clemente",
-"92675": "San Juan Capistrano",
-"92676": "Silverado",
-"92677": "Laguna Niguel",
-"92679": "Rancho Santa Margarita",
-"92683": "Westminster",
-"92688": "Rancho Santa Margarita",
-"92691": "Mission Viejo",
-"92692": "Mission Viejo",
-"92694": "Rancho Mission Viejo",
-"92697": "Irvine",
-"92701": "Santa Ana",
-"92703": "Santa Ana",
-"92704": "Santa Ana",
-"92705": "North Tustin",
-"92706": "Santa Ana",
-"92707": "Santa Ana",
-"92708": "Fountain Valley",
-"92780": "Tustin",
-"92782": "Tustin",
-"92801": "Anaheim",
-"92802": "Anaheim",
-"92804": "Anaheim",
-"92805": "Anaheim",
-"92806": "Anaheim",
-"92807": "Anaheim",
-"92808": "Anaheim",
-"92821": "Brea",
-"92823": "Brea",
-"92831": "Fullerton",
-"92832": "Fullerton",
-"92833": "Fullerton",
-"92835": "Fullerton",
-"92840": "Garden Grove",
-"92841": "Garden Grove",
-"92843": "Garden Grove",
-"92844": "Garden Grove",
-"92845": "Garden Grove",
-"92860": "Norco",
-"92861": "Villa Park",
-"92865": "Orange",
-"92866": "Orange",
-"92867": "Orange",
-"92868": "Orange",
-"92869": "Orange",
-"92870": "Placentia",
-"92879": "Corona",
-"92880": "Eastvale",
-"92881": "Corona",
-"92882": "Corona",
-"92883": "Temescal Valley",
-"92886": "Yorba Linda",
-"92887": "Yorba Linda",
-"93003": "San Buenaventura (Ventura)",
-"93004": "San Buenaventura (Ventura)",
-"93010": "Camarillo",
-"93012": "Camarillo",
-"93021": "Moorpark",
-"93022": "Oak View",
-"93030": "Oxnard",
-"93035": "Oxnard",
-"93036": "El Rio",
-"93041": "Oxnard",
-"93043": "Port Hueneme",
-"93065": "Simi Valley",
-"93067": "Summerland",
-"93101": "Santa Barbara",
-"93103": "Santa Barbara",
-"93106": "University of California-Santa Barbara",
-"93108": "Montecito",
-"93109": "Santa Barbara",
-"93110": "Eastern Goleta Valley",
-"93111": "Eastern Goleta Valley",
-"93202": "Armona",
-"93223": "Farmersville",
-"93227": "Goshen",
-"93235": "Ivanhoe",
-"93237": "Three Rivers",
-"93240": "Lake Isabella",
-"93241": "Weedpatch",
-"93245": "Lemoore",
-"93247": "Lindsay",
-"93258": "Poplar-Cotton Center",
-"93263": "Shafter",
-"93267": "Strathmore",
-"93271": "Three Rivers",
-"93274": "Tulare",
-"93292": "Ivanhoe",
-"93301": "Bakersfield",
-"93304": "Bakersfield",
-"93305": "Bakersfield",
-"93309": "Bakersfield",
-"93312": "Greenacres",
-"93314": "Rosedale",
-"93402": "Los Osos",
-"93407": "California Polytechnic State University",
-"93410": "California Polytechnic State University",
-"93422": "Atascadero",
-"93433": "Grover Beach",
-"93437": "Vandenberg AFB",
-"93444": "Nipomo",
-"93463": "Solvang",
-"93465": "Templeton",
-"93501": "Mojave",
-"93505": "California City",
-"93514": "Chalfant",
-"93516": "Boron",
-"93528": "Johannesburg",
-"93530": "Keeler",
-"93531": "Keene",
-"93534": "Lancaster",
-"93551": "Palmdale",
-"93552": "Palmdale",
-"93581": "Tehachapi",
-"93591": "Lake Los Angeles",
-"93601": "Nipinnawasee",
-"93602": "Auberry",
-"93606": "Biola",
-"93608": "Cantua Creek",
-"93611": "Clovis",
-"93612": "Clovis",
-"93614": "Coarsegold",
-"93616": "Del Rey",
-"93625": "Fowler",
-"93636": "Bonadelle Ranchos",
-"93650": "Fresno",
-"93665": "South Dos Palos",
-"93666": "Sultana",
-"93670": "Yettem",
-"93673": "Traver",
-"93675": "Squaw Valley",
-"93701": "Fresno",
-"93702": "Fresno",
-"93703": "Mayfair",
-"93704": "Old Fig Garden",
-"93705": "Fresno",
-"93710": "Fresno",
-"93711": "Fresno",
-"93720": "Fresno",
-"93721": "Fresno",
-"93722": "Fresno",
-"93726": "Fresno",
-"93728": "Fresno",
-"93730": "Fresno",
-"93740": "Fresno",
-"93741": "Fresno",
-"93901": "Salinas",
-"93905": "Salinas",
-"93906": "Salinas",
-"93907": "Prunedale",
-"93921": "Carmel-by-the-Sea",
-"93933": "Marina",
-"93943": "Monterey",
-"93944": "Monterey",
-"93950": "Pacific Grove",
-"93953": "Del Monte Forest",
-"93962": "Spreckels",
-"94002": "Belmont",
-"94005": "Brisbane",
-"94010": "Hillsborough",
-"94015": "Daly City",
-"94018": "El Granada",
-"94022": "Los Altos Hills",
-"94024": "Loyola",
-"94025": "Menlo Park",
-"94027": "Atherton",
-"94028": "Portola Valley",
-"94030": "Millbrae",
-"94037": "Montara",
-"94040": "Mountain View",
-"94041": "Mountain View",
-"94043": "Mountain View",
-"94044": "Pacifica",
-"94061": "Redwood City",
-"94062": "Woodside",
-"94063": "Redwood City",
-"94065": "Redwood City",
-"94066": "San Bruno",
-"94070": "San Carlos",
-"94080": "South San Francisco",
-"94085": "Sunnyvale",
-"94086": "Sunnyvale",
-"94087": "Sunnyvale",
-"94089": "Sunnyvale",
-"94102": "San Francisco",
-"94103": "San Francisco",
-"94104": "San Francisco",
-"94105": "San Francisco",
-"94107": "San Francisco",
-"94108": "San Francisco",
-"94109": "San Francisco",
-"94110": "San Francisco",
-"94111": "San Francisco",
-"94112": "San Francisco",
-"94114": "San Francisco",
-"94115": "San Francisco",
-"94116": "San Francisco",
-"94117": "San Francisco",
-"94118": "San Francisco",
-"94121": "San Francisco",
-"94122": "San Francisco",
-"94123": "San Francisco",
-"94124": "San Francisco",
-"94127": "San Francisco",
-"94129": "San Francisco",
-"94130": "San Francisco",
-"94131": "San Francisco",
-"94132": "San Francisco",
-"94133": "San Francisco",
-"94134": "San Francisco",
-"94158": "San Francisco",
-"94188": "San Francisco",
-"94301": "Palo Alto",
-"94303": "Palo Alto",
-"94304": "Los Altos Hills",
-"94305": "Stanford",
-"94306": "Palo Alto",
-"94401": "San Mateo",
-"94402": "Hillsborough",
-"94403": "San Mateo",
-"94404": "Foster City",
-"94501": "Alameda",
-"94502": "Alameda",
-"94506": "Blackhawk",
-"94507": "Alamo",
-"94508": "Angwin",
-"94509": "Antioch",
-"94511": "Bethel Island",
-"94513": "Brentwood",
-"94518": "Concord",
-"94519": "Concord",
-"94520": "Concord",
-"94521": "Concord",
-"94523": "Pleasant Hill",
-"94525": "Crockett",
-"94526": "Danville",
-"94528": "Diablo",
-"94530": "El Cerrito",
-"94531": "Antioch",
-"94533": "Fairfield",
-"94535": "Fairfield",
-"94536": "Fremont",
-"94538": "Fremont",
-"94539": "Fremont",
-"94541": "Hayward",
-"94542": "Hayward",
-"94544": "Hayward",
-"94545": "Hayward",
-"94547": "Hercules",
-"94548": "Knightsen",
-"94549": "Lafayette",
-"94555": "Fremont",
-"94556": "Moraga",
-"94560": "Newark",
-"94561": "Oakley",
-"94564": "Pinole",
-"94565": "Pittsburg",
-"94566": "Pleasanton",
-"94568": "Dublin",
-"94573": "Rutherford",
-"94575": "Moraga",
-"94576": "Deer Park",
-"94577": "San Leandro",
-"94578": "Ashland",
-"94579": "San Leandro",
-"94580": "San Lorenzo",
-"94582": "San Ramon",
-"94583": "San Ramon",
-"94587": "Union City",
-"94589": "Vallejo",
-"94590": "Vallejo",
-"94591": "Vallejo",
-"94595": "Walnut Creek",
-"94596": "San Miguel",
-"94597": "Walnut Creek",
-"94601": "Oakland",
-"94602": "Oakland",
-"94603": "Oakland",
-"94605": "Oakland",
-"94606": "Oakland",
-"94607": "Oakland",
-"94608": "Emeryville",
-"94609": "Oakland",
-"94610": "Oakland",
-"94611": "Oakland",
-"94612": "Oakland",
-"94613": "Oakland",
-"94618": "Oakland",
-"94619": "Oakland",
-"94621": "Oakland",
-"94702": "Berkeley",
-"94703": "Berkeley",
-"94704": "Berkeley",
-"94705": "Oakland",
-"94706": "Albany",
-"94707": "Berkeley",
-"94709": "Berkeley",
-"94710": "Berkeley",
-"94720": "Berkeley",
-"94801": "Richmond",
-"94803": "Richmond",
-"94804": "Richmond",
-"94805": "Richmond",
-"94806": "Richmond",
-"94903": "San Rafael",
-"94904": "Kentfield",
-"94920": "Tiburon",
-"94923": "Bodega Bay",
-"94925": "Corte Madera",
-"94928": "Rohnert Park",
-"94929": "Dillon Beach",
-"94931": "Cotati",
-"94933": "Lagunitas-Forest Knolls",
-"94939": "Larkspur",
-"94949": "Novato",
-"94957": "Ross",
-"94960": "San Anselmo",
-"94963": "San Geronimo",
-"94965": "Tamalpais-Homestead Valley",
-"94973": "Woodacre",
-"95002": "San Jose",
-"95003": "Day Valley",
-"95004": "Aromas",
-"95005": "Brookdale",
-"95007": "Brookdale",
-"95008": "Campbell",
-"95010": "Capitola",
-"95013": "San Jose",
-"95019": "Watsonville",
-"95020": "Gilroy",
-"95030": "Los Gatos",
-"95033": "Lexington Hills",
-"95035": "Milpitas",
-"95037": "Morgan Hill",
-"95041": "Mount Hermon",
-"95046": "San Martin",
-"95050": "Santa Clara",
-"95051": "Santa Clara",
-"95053": "Santa Clara",
-"95054": "Santa Clara",
-"95062": "Live Oak",
-"95064": "Santa Cruz",
-"95070": "Saratoga",
-"95076": "Interlaken",
-"95110": "San Jose",
-"95111": "San Jose",
-"95112": "San Jose",
-"95113": "San Jose",
-"95116": "San Jose",
-"95117": "San Jose",
-"95118": "San Jose",
-"95119": "San Jose",
-"95121": "San Jose",
-"95122": "San Jose",
-"95123": "San Jose",
-"95124": "Cambrian Park",
-"95125": "San Jose",
-"95126": "San Jose",
-"95128": "Fruitdale",
-"95129": "San Jose",
-"95130": "Campbell",
-"95131": "San Jose",
-"95133": "San Jose",
-"95134": "San Jose",
-"95136": "San Jose",
-"95138": "San Jose",
-"95139": "San Jose",
-"95148": "San Jose",
-"95202": "Stockton",
-"95203": "Stockton",
-"95204": "Stockton",
-"95205": "Stockton",
-"95207": "Stockton",
-"95209": "Stockton",
-"95210": "Stockton",
-"95211": "Stockton",
-"95221": "Angels",
-"95232": "Glencoe",
-"95233": "Hathaway Pines",
-"95237": "Lockeford",
-"95240": "Lockeford",
-"95247": "Murphys",
-"95251": "Vallecito",
-"95252": "Rancho Calaveras",
-"95254": "Wallace",
-"95257": "Wilseyville",
-"95258": "Woodbridge",
-"95309": "Chinese Camp",
-"95311": "Greeley Hill",
-"95312": "Cressey",
-"95315": "Delhi",
-"95317": "El Nido",
-"95318": "El Portal",
-"95328": "Keyes",
-"95330": "Lathrop",
-"95338": "Mariposa",
-"95346": "Sierra Village",
-"95350": "Modesto",
-"95354": "Modesto",
-"95355": "Modesto",
-"95361": "East Oakdale",
-"95365": "Planada",
-"95366": "Ripon",
-"95367": "Riverbank",
-"95368": "Salida",
-"95370": "East Sonora",
-"95372": "Soulsbyville",
-"95376": "Tracy",
-"95382": "Turlock",
-"95403": "Larkfield-Wikiup",
-"95404": "Santa Rosa",
-"95405": "Santa Rosa",
-"95415": "Boonville",
-"95419": "Occidental",
-"95426": "Cobb",
-"95436": "Forestville",
-"95439": "Fulton",
-"95444": "Graton",
-"95452": "Kenwood",
-"95462": "Monte Rio",
-"95464": "Nice",
-"95467": "Hidden Valley Lake",
-"95471": "Guerneville",
-"95486": "Monte Rio",
-"95492": "Windsor",
-"95497": "Sea Ranch",
-"95501": "Eureka",
-"95519": "McKinleyville",
-"95538": "Fort Dick",
-"95540": "Fortuna",
-"95547": "Hydesville",
-"95552": "Ruth",
-"95563": "Burnt Ranch",
-"95564": "Fairhaven",
-"95603": "North Auburn",
-"95604": "Carnelian Bay",
-"95605": "West Sacramento",
-"95608": "Carmichael",
-"95610": "Citrus Heights",
-"95613": "Coloma",
-"95614": "Auburn Lake Trails",
-"95618": "El Macero",
-"95619": "Diamond Springs",
-"95621": "Citrus Heights",
-"95624": "Elk Grove",
-"95625": "Elmira",
-"95626": "Elverta",
-"95628": "Fair Oaks",
-"95630": "Folsom",
-"95640": "Ione",
-"95642": "Jackson",
-"95652": "McClellan Park",
-"95655": "Mather",
-"95660": "North Highlands",
-"95661": "Roseville",
-"95662": "Orangevale",
-"95665": "Pine Grove",
-"95667": "Placerville",
-"95670": "Rancho Cordova",
-"95671": "Folsom",
-"95673": "Rio Linda",
-"95675": "River Pines",
-"95676": "Robbins",
-"95677": "Rocklin",
-"95678": "Roseville",
-"95681": "Sheridan",
-"95683": "Rancho Murieta",
-"95689": "Lockwood",
-"95693": "Wilton",
-"95697": "Yolo",
-"95699": "Drytown",
-"95722": "Meadow Vista",
-"95742": "Rancho Cordova",
-"95746": "Granite Bay",
-"95747": "Roseville",
-"95758": "Elk Grove",
-"95762": "El Dorado Hills",
-"95765": "Rocklin",
-"95811": "Sacramento",
-"95814": "Sacramento",
-"95815": "Sacramento",
-"95816": "Sacramento",
-"95817": "Sacramento",
-"95818": "Sacramento",
-"95819": "Sacramento",
-"95820": "Sacramento",
-"95821": "Arden-Arcade",
-"95822": "Sacramento",
-"95823": "Sacramento",
-"95824": "Sacramento",
-"95825": "Arden-Arcade",
-"95826": "Rosemont",
-"95827": "Mather",
-"95828": "Florin",
-"95829": "Vineyard",
-"95830": "Vineyard",
-"95831": "Sacramento",
-"95833": "Sacramento",
-"95834": "Sacramento",
-"95835": "Sacramento",
-"95838": "Sacramento",
-"95841": "North Highlands",
-"95842": "Foothill Farms",
-"95843": "Antelope",
-"95864": "Arden-Arcade",
-"95903": "Beale AFB",
-"95913": "Artois",
-"95916": "Berry Creek",
-"95926": "Chico",
-"95928": "Durham",
-"95929": "Chico",
-"95935": "Dobbins",
-"95938": "Durham",
-"95958": "Durham",
-"95968": "Palermo",
-"95971": "East Quincy",
-"95972": "Rackerby",
-"95974": "Richvale",
-"95978": "Stirling City",
-"96001": "Shasta",
-"96002": "Redding",
-"96007": "Anderson",
-"96019": "Shasta Lake",
-"96037": "Greenview",
-"96040": "Hat Creek",
-"96041": "Hayfork",
-"96046": "Hyampom",
-"96052": "Lewiston",
-"96059": "Manton",
-"96063": "Mineral",
-"96067": "Mount Shasta",
-"96069": "Oak Run",
-"96078": "Proberta",
-"96088": "Shingletown",
-"96114": "Janesville",
-"96121": "Milford",
-"96122": "Portola",
-"96133": "Topaz",
-"96143": "Kings Beach",
-"96148": "Tahoe Vista",
-"96161": "Truckee"
+"90001": [
+"Florence-Graham",
+"Huntington Park",
+"Los Angeles",
+"Vernon"
+],
+"90002": [
+"Florence-Graham",
+"Los Angeles",
+"Lynwood",
+"South Gate"
+],
+"90003": [
+"Los Angeles"
+],
+"90004": [
+"Los Angeles"
+],
+"90005": [
+"Los Angeles"
+],
+"90006": [
+"Los Angeles"
+],
+"90007": [
+"Los Angeles"
+],
+"90008": [
+"Culver City",
+"Ladera Heights",
+"Los Angeles",
+"View Park-Windsor Hills"
+],
+"90010": [
+"Los Angeles"
+],
+"90011": [
+"Florence-Graham",
+"Los Angeles"
+],
+"90012": [
+"Los Angeles"
+],
+"90013": [
+"Los Angeles"
+],
+"90014": [
+"Los Angeles"
+],
+"90015": [
+"Los Angeles"
+],
+"90016": [
+"Culver City",
+"Los Angeles"
+],
+"90017": [
+"Los Angeles"
+],
+"90018": [
+"Los Angeles"
+],
+"90019": [
+"Los Angeles"
+],
+"90020": [
+"Los Angeles"
+],
+"90021": [
+"Los Angeles"
+],
+"90022": [
+"Commerce",
+"East Los Angeles",
+"Montebello",
+"Monterey Park"
+],
+"90023": [
+"Commerce",
+"East Los Angeles",
+"Los Angeles",
+"Vernon"
+],
+"90024": [
+"Beverly Hills",
+"Los Angeles"
+],
+"90025": [
+"Los Angeles",
+"Santa Monica"
+],
+"90026": [
+"Los Angeles"
+],
+"90027": [
+"Burbank",
+"Glendale",
+"Los Angeles"
+],
+"90028": [
+"Los Angeles",
+"West Hollywood"
+],
+"90029": [
+"Los Angeles"
+],
+"90031": [
+"Los Angeles"
+],
+"90032": [
+"Alhambra",
+"East Los Angeles",
+"Los Angeles",
+"Monterey Park",
+"South Pasadena"
+],
+"90033": [
+"East Los Angeles",
+"Los Angeles"
+],
+"90034": [
+"Culver City",
+"Los Angeles"
+],
+"90035": [
+"Beverly Hills",
+"Los Angeles"
+],
+"90036": [
+"Los Angeles"
+],
+"90037": [
+"Los Angeles"
+],
+"90038": [
+"Los Angeles",
+"West Hollywood"
+],
+"90039": [
+"Glendale",
+"Los Angeles"
+],
+"90040": [
+"Bell",
+"Bell Gardens",
+"Commerce",
+"Downey",
+"East Los Angeles",
+"Montebello",
+"Pico Rivera",
+"Vernon"
+],
+"90041": [
+"Glendale",
+"Los Angeles",
+"Pasadena"
+],
+"90042": [
+"Los Angeles",
+"Pasadena",
+"South Pasadena"
+],
+"90043": [
+"Inglewood",
+"Ladera Heights",
+"Los Angeles",
+"View Park-Windsor Hills"
+],
+"90044": [
+"Gardena",
+"Los Angeles",
+"West Athens",
+"Westmont"
+],
+"90045": [
+"Culver City",
+"Del Aire",
+"El Segundo",
+"Hawthorne",
+"Inglewood",
+"Ladera Heights",
+"Lennox",
+"Los Angeles"
+],
+"90046": [
+"Beverly Hills",
+"Los Angeles",
+"West Hollywood"
+],
+"90047": [
+"Gardena",
+"Hawthorne",
+"Inglewood",
+"Los Angeles",
+"West Athens",
+"Westmont"
+],
+"90048": [
+"Beverly Hills",
+"Los Angeles",
+"West Hollywood"
+],
+"90049": [
+"Los Angeles",
+"Santa Monica"
+],
+"90052": [
+"Florence-Graham",
+"Los Angeles"
+],
+"90056": [
+"Culver City",
+"Inglewood",
+"Ladera Heights",
+"Los Angeles",
+"View Park-Windsor Hills"
+],
+"90057": [
+"Los Angeles"
+],
+"90058": [
+"Bell",
+"Commerce",
+"Florence-Graham",
+"Huntington Park",
+"Los Angeles",
+"Maywood",
+"Vernon"
+],
+"90059": [
+"Compton",
+"Los Angeles",
+"Lynwood",
+"West Rancho Dominguez",
+"Willowbrook"
+],
+"90061": [
+"Compton",
+"Los Angeles",
+"West Rancho Dominguez"
+],
+"90062": [
+"Los Angeles"
+],
+"90063": [
+"East Los Angeles",
+"Los Angeles",
+"Monterey Park"
+],
+"90064": [
+"Los Angeles",
+"Santa Monica"
+],
+"90065": [
+"Glendale",
+"Los Angeles"
+],
+"90066": [
+"Culver City",
+"Los Angeles",
+"Marina del Rey",
+"Santa Monica"
+],
+"90067": [
+"Beverly Hills",
+"Los Angeles"
+],
+"90068": [
+"Burbank",
+"Los Angeles"
+],
+"90069": [
+"Beverly Hills",
+"Los Angeles",
+"West Hollywood"
+],
+"90071": [
+"Los Angeles"
+],
+"90073": [
+"Los Angeles"
+],
+"90077": [
+"Beverly Hills",
+"Los Angeles"
+],
+"90079": [
+"Los Angeles"
+],
+"90089": [
+"Los Angeles"
+],
+"90094": [
+"Culver City",
+"Los Angeles",
+"Marina del Rey"
+],
+"90095": [
+"Los Angeles"
+],
+"90201": [
+"Bell",
+"Bell Gardens",
+"Commerce",
+"Cudahy",
+"Downey",
+"Huntington Park",
+"Maywood",
+"South Gate",
+"Vernon"
+],
+"90210": [
+"Beverly Hills",
+"Los Angeles",
+"West Hollywood"
+],
+"90211": [
+"Beverly Hills",
+"Los Angeles"
+],
+"90212": [
+"Beverly Hills",
+"Los Angeles"
+],
+"90220": [
+"Carson",
+"Compton",
+"West Rancho Dominguez"
+],
+"90221": [
+"Carson",
+"Compton",
+"East Rancho Dominguez",
+"Long Beach",
+"Lynwood",
+"Paramount"
+],
+"90222": [
+"Compton",
+"Lynwood",
+"West Rancho Dominguez",
+"Willowbrook"
+],
+"90230": [
+"Culver City",
+"Ladera Heights",
+"Los Angeles"
+],
+"90232": [
+"Culver City",
+"Ladera Heights",
+"Los Angeles"
+],
+"90240": [
+"Bell Gardens",
+"Commerce",
+"Downey",
+"Pico Rivera",
+"Santa Fe Springs"
+],
+"90241": [
+"Downey",
+"Norwalk",
+"Santa Fe Springs",
+"South Gate"
+],
+"90242": [
+"Bellflower",
+"Downey",
+"Norwalk",
+"Paramount",
+"South Gate"
+],
+"90245": [
+"Del Aire",
+"El Segundo",
+"Hawthorne",
+"Los Angeles",
+"Manhattan Beach"
+],
+"90247": [
+"Gardena",
+"Los Angeles",
+"Torrance",
+"West Athens"
+],
+"90248": [
+"Carson",
+"Compton",
+"Gardena",
+"Los Angeles",
+"Torrance",
+"West Carson",
+"West Rancho Dominguez"
+],
+"90249": [
+"Alondra Park",
+"Gardena",
+"Hawthorne",
+"West Athens"
+],
+"90250": [
+"Alondra Park",
+"Del Aire",
+"El Segundo",
+"Gardena",
+"Hawthorne",
+"Inglewood",
+"Lawndale",
+"Lennox",
+"Los Angeles",
+"Manhattan Beach",
+"Redondo Beach",
+"West Athens",
+"Westmont"
+],
+"90254": [
+"Hermosa Beach",
+"Manhattan Beach",
+"Redondo Beach"
+],
+"90255": [
+"Bell",
+"Cudahy",
+"Florence-Graham",
+"Huntington Park",
+"Maywood",
+"South Gate",
+"Vernon",
+"Walnut Park"
+],
+"90260": [
+"Alondra Park",
+"Hawthorne",
+"Lawndale",
+"Redondo Beach",
+"Torrance"
+],
+"90262": [
+"Compton",
+"East Rancho Dominguez",
+"Lynwood",
+"Paramount",
+"South Gate",
+"Willowbrook"
+],
+"90263": [
+"Malibu",
+"Pepperdine University"
+],
+"90265": [
+"Los Angeles",
+"Malibu",
+"Pepperdine University",
+"Topanga",
+"Westlake Village"
+],
+"90266": [
+"El Segundo",
+"Hawthorne",
+"Hermosa Beach",
+"Los Angeles",
+"Manhattan Beach",
+"Redondo Beach"
+],
+"90270": [
+"Bell",
+"Huntington Park",
+"Maywood",
+"Vernon"
+],
+"90272": [
+"Los Angeles",
+"Santa Monica",
+"Topanga"
+],
+"90274": [
+"Lomita",
+"Palos Verdes Estates",
+"Rancho Palos Verdes",
+"Rolling Hills",
+"Rolling Hills Estates",
+"Torrance"
+],
+"90275": [
+"Lomita",
+"Los Angeles",
+"Palos Verdes Estates",
+"Rancho Palos Verdes",
+"Rolling Hills",
+"Rolling Hills Estates"
+],
+"90277": [
+"Hermosa Beach",
+"Palos Verdes Estates",
+"Redondo Beach",
+"Torrance"
+],
+"90278": [
+"Hawthorne",
+"Hermosa Beach",
+"Lawndale",
+"Manhattan Beach",
+"Redondo Beach",
+"Torrance"
+],
+"90280": [
+"Bell Gardens",
+"Cudahy",
+"Downey",
+"Florence-Graham",
+"Huntington Park",
+"Los Angeles",
+"Lynwood",
+"Paramount",
+"South Gate",
+"Walnut Park"
+],
+"90290": [
+"Calabasas",
+"Los Angeles",
+"Malibu",
+"Topanga"
+],
+"90291": [
+"Culver City",
+"Los Angeles",
+"Marina del Rey",
+"Santa Monica"
+],
+"90292": [
+"Culver City",
+"Los Angeles",
+"Marina del Rey"
+],
+"90293": [
+"El Segundo",
+"Los Angeles",
+"Marina del Rey"
+],
+"90301": [
+"Inglewood",
+"Lennox",
+"Los Angeles"
+],
+"90302": [
+"Inglewood",
+"Ladera Heights",
+"Los Angeles"
+],
+"90303": [
+"Hawthorne",
+"Inglewood",
+"Lennox",
+"Los Angeles",
+"Westmont"
+],
+"90304": [
+"Del Aire",
+"El Segundo",
+"Hawthorne",
+"Inglewood",
+"Lennox",
+"Los Angeles"
+],
+"90305": [
+"Inglewood",
+"Los Angeles",
+"Westmont"
+],
+"90401": [
+"Santa Monica"
+],
+"90402": [
+"Los Angeles",
+"Santa Monica"
+],
+"90403": [
+"Los Angeles",
+"Santa Monica"
+],
+"90404": [
+"Los Angeles",
+"Santa Monica"
+],
+"90405": [
+"Los Angeles",
+"Santa Monica"
+],
+"90501": [
+"Lomita",
+"Los Angeles",
+"Torrance",
+"West Carson"
+],
+"90502": [
+"Carson",
+"Los Angeles",
+"West Carson"
+],
+"90503": [
+"Redondo Beach",
+"Torrance"
+],
+"90504": [
+"Alondra Park",
+"Gardena",
+"Lawndale",
+"Los Angeles",
+"Redondo Beach",
+"Torrance"
+],
+"90505": [
+"Lomita",
+"Palos Verdes Estates",
+"Redondo Beach",
+"Rolling Hills Estates",
+"Torrance"
+],
+"90506": [
+"Alondra Park",
+"Gardena"
+],
+"90601": [
+"Avocado Heights",
+"Hacienda Heights",
+"Industry",
+"Pico Rivera",
+"Rose Hills",
+"West Whittier-Los Nietos",
+"Whittier"
+],
+"90602": [
+"Hacienda Heights",
+"Santa Fe Springs",
+"South Whittier",
+"Whittier"
+],
+"90603": [
+"East Whittier",
+"La Habra",
+"La Habra Heights",
+"South Whittier",
+"Whittier"
+],
+"90604": [
+"East Whittier",
+"La Habra",
+"La Mirada",
+"South Whittier",
+"Whittier"
+],
+"90605": [
+"Hacienda Heights",
+"La Habra Heights",
+"La Mirada",
+"Santa Fe Springs",
+"South Whittier",
+"Whittier"
+],
+"90606": [
+"Pico Rivera",
+"Santa Fe Springs",
+"West Whittier-Los Nietos",
+"Whittier"
+],
+"90620": [
+"Anaheim",
+"Buena Park",
+"Cerritos",
+"Cypress",
+"La Mirada",
+"La Palma"
+],
+"90621": [
+"Anaheim",
+"Buena Park",
+"Fullerton",
+"La Mirada"
+],
+"90623": [
+"Buena Park",
+"Cerritos",
+"Cypress",
+"La Palma"
+],
+"90630": [
+"Anaheim",
+"Buena Park",
+"Cerritos",
+"Cypress",
+"Garden Grove",
+"Hawaiian Gardens",
+"La Palma",
+"Lakewood",
+"Long Beach",
+"Los Alamitos",
+"Stanton"
+],
+"90631": [
+"Brea",
+"East Whittier",
+"Fullerton",
+"Hacienda Heights",
+"La Habra",
+"La Habra Heights",
+"La Mirada",
+"Rowland Heights",
+"Whittier"
+],
+"90638": [
+"Buena Park",
+"Cerritos",
+"East Whittier",
+"Fullerton",
+"La Habra",
+"La Mirada",
+"Santa Fe Springs",
+"South Whittier"
+],
+"90639": [
+"La Mirada"
+],
+"90640": [
+"Commerce",
+"East Los Angeles",
+"Montebello",
+"Monterey Park",
+"Pico Rivera",
+"Rosemead",
+"South San Gabriel"
+],
+"90650": [
+"Artesia",
+"Bellflower",
+"Cerritos",
+"Downey",
+"Norwalk",
+"Santa Fe Springs"
+],
+"90660": [
+"Commerce",
+"Downey",
+"Industry",
+"Montebello",
+"Pico Rivera",
+"Santa Fe Springs"
+],
+"90670": [
+"Cerritos",
+"Downey",
+"La Mirada",
+"Norwalk",
+"Pico Rivera",
+"Santa Fe Springs",
+"South Whittier",
+"West Whittier-Los Nietos",
+"Whittier"
+],
+"90680": [
+"Anaheim",
+"Cypress",
+"Garden Grove",
+"Stanton"
+],
+"90701": [
+"Artesia",
+"Cerritos",
+"Norwalk"
+],
+"90703": [
+"Artesia",
+"Bellflower",
+"Buena Park",
+"Cerritos",
+"Cypress",
+"La Mirada",
+"La Palma",
+"Lakewood",
+"Norwalk",
+"Santa Fe Springs"
+],
+"90704": [
+"Avalon"
+],
+"90706": [
+"Bellflower",
+"Cerritos",
+"Downey",
+"Lakewood",
+"Long Beach",
+"Norwalk",
+"Paramount"
+],
+"90710": [
+"Carson",
+"Lomita",
+"Los Angeles",
+"West Carson"
+],
+"90712": [
+"Bellflower",
+"Lakewood",
+"Long Beach"
+],
+"90713": [
+"Bellflower",
+"Cerritos",
+"Lakewood",
+"Long Beach"
+],
+"90715": [
+"Cerritos",
+"Cypress",
+"Hawaiian Gardens",
+"La Palma",
+"Lakewood"
+],
+"90716": [
+"Cypress",
+"Hawaiian Gardens",
+"Lakewood",
+"Long Beach"
+],
+"90717": [
+"Lomita",
+"Los Angeles",
+"Rancho Palos Verdes",
+"Rolling Hills Estates",
+"Torrance"
+],
+"90720": [
+"Cypress",
+"Garden Grove",
+"Long Beach",
+"Los Alamitos",
+"Rossmoor",
+"Seal Beach"
+],
+"90723": [
+"Bellflower",
+"Compton",
+"Downey",
+"East Rancho Dominguez",
+"Long Beach",
+"Lynwood",
+"Paramount",
+"South Gate"
+],
+"90731": [
+"Long Beach",
+"Los Angeles",
+"Rancho Palos Verdes"
+],
+"90732": [
+"Lomita",
+"Los Angeles",
+"Rancho Palos Verdes"
+],
+"90740": [
+"Garden Grove",
+"Huntington Beach",
+"Long Beach",
+"Los Alamitos",
+"Rossmoor",
+"Seal Beach",
+"Westminster"
+],
+"90742": [
+"Huntington Beach",
+"Seal Beach"
+],
+"90743": [
+"Huntington Beach",
+"Seal Beach"
+],
+"90744": [
+"Carson",
+"Long Beach",
+"Los Angeles",
+"West Carson"
+],
+"90745": [
+"Carson",
+"Los Angeles",
+"West Carson"
+],
+"90746": [
+"Carson",
+"Compton"
+],
+"90747": [
+"Carson"
+],
+"90755": [
+"Long Beach",
+"Signal Hill"
+],
+"90802": [
+"Long Beach",
+"Los Angeles"
+],
+"90803": [
+"Long Beach",
+"Seal Beach"
+],
+"90804": [
+"Long Beach",
+"Signal Hill"
+],
+"90805": [
+"Bellflower",
+"Carson",
+"Compton",
+"Lakewood",
+"Long Beach",
+"Paramount"
+],
+"90806": [
+"Lakewood",
+"Long Beach",
+"Signal Hill"
+],
+"90807": [
+"Lakewood",
+"Long Beach",
+"Signal Hill"
+],
+"90808": [
+"Cypress",
+"Hawaiian Gardens",
+"Lakewood",
+"Long Beach",
+"Los Alamitos"
+],
+"90810": [
+"Carson",
+"Long Beach",
+"Los Angeles"
+],
+"90813": [
+"Long Beach",
+"Los Angeles"
+],
+"90814": [
+"Long Beach"
+],
+"90815": [
+"Long Beach",
+"Los Alamitos",
+"Seal Beach",
+"Signal Hill"
+],
+"90822": [
+"Long Beach"
+],
+"90831": [
+"Long Beach"
+],
+"90840": [
+"Long Beach"
+],
+"91001": [
+"Altadena",
+"Pasadena"
+],
+"91006": [
+"Arcadia",
+"East Pasadena",
+"El Monte",
+"Irwindale",
+"Mayflower Village",
+"Monrovia",
+"North El Monte",
+"Pasadena",
+"Sierra Madre",
+"Temple City"
+],
+"91007": [
+"Arcadia",
+"East Pasadena",
+"East San Gabriel",
+"Temple City"
+],
+"91008": [
+"Bradbury",
+"Duarte",
+"Monrovia"
+],
+"91010": [
+"Azusa",
+"Bradbury",
+"Duarte",
+"Irwindale",
+"Monrovia",
+"South Monrovia Island"
+],
+"91011": [
+"Glendale",
+"La Ca\u00f1ada Flintridge",
+"La Crescenta-Montrose",
+"Pasadena"
+],
+"91016": [
+"Arcadia",
+"Bradbury",
+"Duarte",
+"Irwindale",
+"Mayflower Village",
+"Monrovia",
+"South Monrovia Island"
+],
+"91020": [
+"Glendale",
+"La Ca\u00f1ada Flintridge",
+"La Crescenta-Montrose"
+],
+"91024": [
+"Arcadia",
+"Monrovia",
+"Pasadena",
+"Sierra Madre"
+],
+"91030": [
+"Alhambra",
+"Los Angeles",
+"Pasadena",
+"San Marino",
+"South Pasadena"
+],
+"91040": [
+"Los Angeles"
+],
+"91042": [
+"Glendale",
+"Los Angeles"
+],
+"91046": [
+"Glendale"
+],
+"91101": [
+"Pasadena"
+],
+"91103": [
+"Altadena",
+"Glendale",
+"La Ca\u00f1ada Flintridge",
+"Pasadena"
+],
+"91104": [
+"Altadena",
+"Pasadena"
+],
+"91105": [
+"Glendale",
+"Los Angeles",
+"Pasadena",
+"South Pasadena"
+],
+"91106": [
+"Pasadena",
+"San Marino",
+"South Pasadena"
+],
+"91107": [
+"Altadena",
+"Arcadia",
+"East Pasadena",
+"East San Gabriel",
+"Pasadena",
+"San Marino",
+"San Pasqual",
+"Sierra Madre"
+],
+"91108": [
+"Alhambra",
+"East Pasadena",
+"East San Gabriel",
+"Pasadena",
+"San Gabriel",
+"San Marino",
+"San Pasqual",
+"South Pasadena"
+],
+"91125": [
+"Pasadena"
+],
+"91201": [
+"Burbank",
+"Glendale",
+"Los Angeles"
+],
+"91202": [
+"Burbank",
+"Glendale"
+],
+"91203": [
+"Glendale"
+],
+"91204": [
+"Glendale",
+"Los Angeles"
+],
+"91205": [
+"Glendale",
+"Los Angeles"
+],
+"91206": [
+"Glendale",
+"La Ca\u00f1ada Flintridge",
+"Los Angeles",
+"Pasadena"
+],
+"91207": [
+"Glendale"
+],
+"91208": [
+"Burbank",
+"Glendale",
+"La Ca\u00f1ada Flintridge",
+"Los Angeles"
+],
+"91210": [
+"Glendale"
+],
+"91214": [
+"Glendale",
+"La Ca\u00f1ada Flintridge",
+"La Crescenta-Montrose",
+"Los Angeles"
+],
+"91301": [
+"Agoura Hills",
+"Calabasas",
+"Oak Park",
+"Westlake Village"
+],
+"91302": [
+"Calabasas",
+"Hidden Hills",
+"Los Angeles",
+"Topanga"
+],
+"91303": [
+"Los Angeles"
+],
+"91304": [
+"Bell Canyon",
+"Los Angeles"
+],
+"91306": [
+"Los Angeles"
+],
+"91307": [
+"Bell Canyon",
+"Los Angeles"
+],
+"91311": [
+"Los Angeles",
+"Simi Valley"
+],
+"91316": [
+"Los Angeles"
+],
+"91320": [
+"Camarillo",
+"Casa Conejo",
+"Thousand Oaks"
+],
+"91321": [
+"Los Angeles",
+"Santa Clarita"
+],
+"91324": [
+"Los Angeles"
+],
+"91325": [
+"Los Angeles"
+],
+"91326": [
+"Los Angeles"
+],
+"91330": [
+"Los Angeles"
+],
+"91331": [
+"Los Angeles"
+],
+"91335": [
+"Los Angeles"
+],
+"91340": [
+"Los Angeles",
+"San Fernando"
+],
+"91342": [
+"Los Angeles",
+"San Fernando",
+"Santa Clarita"
+],
+"91343": [
+"Los Angeles"
+],
+"91344": [
+"Los Angeles"
+],
+"91345": [
+"Los Angeles"
+],
+"91350": [
+"Santa Clarita"
+],
+"91351": [
+"Santa Clarita"
+],
+"91352": [
+"Burbank",
+"Los Angeles"
+],
+"91354": [
+"Santa Clarita"
+],
+"91355": [
+"Castaic",
+"Hasley Canyon",
+"Santa Clarita",
+"Val Verde"
+],
+"91356": [
+"Los Angeles"
+],
+"91360": [
+"Santa Rosa Valley",
+"Simi Valley",
+"Thousand Oaks"
+],
+"91361": [
+"Agoura Hills",
+"Lake Sherwood",
+"Thousand Oaks",
+"Westlake Village"
+],
+"91362": [
+"Agoura Hills",
+"Oak Park",
+"Simi Valley",
+"Thousand Oaks",
+"Westlake Village"
+],
+"91364": [
+"Calabasas",
+"Los Angeles",
+"Topanga"
+],
+"91367": [
+"Hidden Hills",
+"Los Angeles"
+],
+"91371": [
+"Los Angeles"
+],
+"91377": [
+"Agoura Hills",
+"Oak Park",
+"Thousand Oaks",
+"Westlake Village"
+],
+"91381": [
+"Los Angeles",
+"Santa Clarita",
+"Stevenson Ranch"
+],
+"91384": [
+"Castaic",
+"Hasley Canyon",
+"Santa Clarita",
+"Val Verde"
+],
+"91387": [
+"Agua Dulce",
+"Santa Clarita"
+],
+"91390": [
+"Acton",
+"Agua Dulce",
+"Green Valley",
+"Lake Hughes",
+"Leona Valley",
+"Palmdale",
+"Santa Clarita"
+],
+"91401": [
+"Los Angeles"
+],
+"91402": [
+"Los Angeles"
+],
+"91403": [
+"Los Angeles"
+],
+"91405": [
+"Los Angeles"
+],
+"91406": [
+"Los Angeles"
+],
+"91411": [
+"Los Angeles"
+],
+"91423": [
+"Los Angeles"
+],
+"91436": [
+"Los Angeles"
+],
+"91501": [
+"Burbank",
+"Glendale"
+],
+"91502": [
+"Burbank",
+"Glendale"
+],
+"91504": [
+"Burbank",
+"Glendale",
+"Los Angeles"
+],
+"91505": [
+"Burbank",
+"Los Angeles"
+],
+"91506": [
+"Burbank",
+"Glendale",
+"Los Angeles"
+],
+"91601": [
+"Burbank",
+"Los Angeles"
+],
+"91602": [
+"Burbank",
+"Los Angeles"
+],
+"91604": [
+"Los Angeles"
+],
+"91605": [
+"Burbank",
+"Los Angeles"
+],
+"91606": [
+"Burbank",
+"Los Angeles"
+],
+"91607": [
+"Los Angeles"
+],
+"91608": [
+"Los Angeles"
+],
+"91701": [
+"Rancho Cucamonga",
+"San Antonio Heights",
+"Upland"
+],
+"91702": [
+"Azusa",
+"Citrus",
+"Covina",
+"Duarte",
+"Glendora",
+"Irwindale",
+"Vincent"
+],
+"91706": [
+"Arcadia",
+"Avocado Heights",
+"Azusa",
+"Baldwin Park",
+"El Monte",
+"Industry",
+"Irwindale",
+"Monrovia",
+"South Monrovia Island",
+"Vincent",
+"West Covina",
+"West Puente Valley"
+],
+"91708": [
+"Chino",
+"Chino Hills",
+"Eastvale"
+],
+"91709": [
+"Brea",
+"Chino",
+"Chino Hills",
+"Corona",
+"Diamond Bar",
+"Pomona",
+"Yorba Linda"
+],
+"91710": [
+"Chino",
+"Chino Hills",
+"Eastvale",
+"Montclair",
+"Ontario",
+"Pomona"
+],
+"91711": [
+"Claremont",
+"La Verne",
+"Montclair",
+"Pomona",
+"San Antonio Heights",
+"Upland"
+],
+"91722": [
+"Azusa",
+"Charter Oak",
+"Citrus",
+"Covina",
+"Glendora",
+"Irwindale",
+"Vincent",
+"West Covina"
+],
+"91723": [
+"Charter Oak",
+"Covina",
+"West Covina"
+],
+"91724": [
+"Charter Oak",
+"Covina",
+"Glendora",
+"San Dimas",
+"Walnut",
+"West Covina"
+],
+"91730": [
+"Ontario",
+"Rancho Cucamonga",
+"Upland"
+],
+"91731": [
+"Arcadia",
+"El Monte",
+"Rosemead",
+"South El Monte",
+"Temple City"
+],
+"91732": [
+"Arcadia",
+"Baldwin Park",
+"El Monte",
+"Industry",
+"Irwindale",
+"South El Monte"
+],
+"91733": [
+"El Monte",
+"Industry",
+"Montebello",
+"Pico Rivera",
+"Rosemead",
+"South El Monte",
+"Whittier"
+],
+"91737": [
+"Rancho Cucamonga"
+],
+"91739": [
+"Fontana",
+"Ontario",
+"Rancho Cucamonga"
+],
+"91740": [
+"Azusa",
+"Charter Oak",
+"Citrus",
+"Covina",
+"Glendora",
+"San Dimas"
+],
+"91741": [
+"Azusa",
+"Glendora",
+"San Dimas"
+],
+"91744": [
+"Avocado Heights",
+"Industry",
+"La Puente",
+"South San Jose Hills",
+"Valinda",
+"West Covina",
+"West Puente Valley"
+],
+"91745": [
+"Avocado Heights",
+"Hacienda Heights",
+"Industry",
+"La Habra Heights",
+"Rowland Heights",
+"Whittier"
+],
+"91746": [
+"Avocado Heights",
+"Baldwin Park",
+"El Monte",
+"Hacienda Heights",
+"Industry",
+"La Puente",
+"West Covina",
+"West Puente Valley"
+],
+"91748": [
+"Brea",
+"Hacienda Heights",
+"Industry",
+"La Habra",
+"La Habra Heights",
+"La Puente",
+"Rowland Heights",
+"South San Jose Hills",
+"Walnut",
+"West Covina"
+],
+"91750": [
+"Claremont",
+"Glendora",
+"La Verne",
+"Pomona",
+"San Dimas"
+],
+"91752": [
+"Eastvale",
+"Fontana",
+"Jurupa Valley",
+"Norco",
+"Ontario"
+],
+"91754": [
+"Alhambra",
+"East Los Angeles",
+"Los Angeles",
+"Montebello",
+"Monterey Park"
+],
+"91755": [
+"Alhambra",
+"Montebello",
+"Monterey Park",
+"Rosemead",
+"San Gabriel",
+"South San Gabriel"
+],
+"91759": [
+"Claremont",
+"San Antonio Heights",
+"Wrightwood"
+],
+"91761": [
+"Chino",
+"Eastvale",
+"Fontana",
+"Jurupa Valley",
+"Ontario"
+],
+"91762": [
+"Chino",
+"Eastvale",
+"Montclair",
+"Ontario",
+"Upland"
+],
+"91763": [
+"Chino",
+"Claremont",
+"Montclair",
+"Ontario",
+"Pomona",
+"Upland"
+],
+"91764": [
+"Fontana",
+"Ontario",
+"Rancho Cucamonga",
+"Upland"
+],
+"91765": [
+"Brea",
+"Chino Hills",
+"Diamond Bar",
+"Industry",
+"Pomona",
+"Rowland Heights"
+],
+"91766": [
+"Chino",
+"Chino Hills",
+"Diamond Bar",
+"Montclair",
+"Pomona"
+],
+"91767": [
+"Claremont",
+"La Verne",
+"Montclair",
+"Pomona"
+],
+"91768": [
+"Diamond Bar",
+"Industry",
+"La Verne",
+"Pomona",
+"San Dimas",
+"Walnut"
+],
+"91770": [
+"Alhambra",
+"East San Gabriel",
+"El Monte",
+"Montebello",
+"Monterey Park",
+"Rosemead",
+"San Gabriel",
+"South El Monte",
+"South San Gabriel",
+"Temple City"
+],
+"91773": [
+"Charter Oak",
+"Covina",
+"Glendora",
+"La Verne",
+"Pomona",
+"San Dimas"
+],
+"91775": [
+"Alhambra",
+"Arcadia",
+"East Pasadena",
+"East San Gabriel",
+"San Gabriel",
+"San Marino",
+"Temple City"
+],
+"91776": [
+"Alhambra",
+"East San Gabriel",
+"Rosemead",
+"San Gabriel",
+"Temple City"
+],
+"91780": [
+"Arcadia",
+"East San Gabriel",
+"El Monte",
+"North El Monte",
+"San Gabriel",
+"Temple City"
+],
+"91784": [
+"Claremont",
+"Rancho Cucamonga",
+"San Antonio Heights",
+"Upland"
+],
+"91786": [
+"Claremont",
+"Montclair",
+"Ontario",
+"Rancho Cucamonga",
+"Upland"
+],
+"91789": [
+"Diamond Bar",
+"Industry",
+"Pomona",
+"Rowland Heights",
+"Walnut",
+"West Covina"
+],
+"91790": [
+"Baldwin Park",
+"Irwindale",
+"La Puente",
+"Valinda",
+"Vincent",
+"West Covina",
+"West Puente Valley"
+],
+"91791": [
+"Covina",
+"Valinda",
+"Walnut",
+"West Covina"
+],
+"91792": [
+"Industry",
+"South San Jose Hills",
+"Valinda",
+"Walnut",
+"West Covina"
+],
+"91801": [
+"Alhambra",
+"Los Angeles",
+"Monterey Park",
+"San Gabriel",
+"San Marino",
+"South Pasadena"
+],
+"91803": [
+"Alhambra",
+"Los Angeles",
+"Monterey Park"
+],
+"91901": [
+"Alpine",
+"Descanso",
+"Harbison Canyon"
+],
+"91902": [
+"Bonita",
+"Chula Vista",
+"La Presa",
+"National City",
+"San Diego",
+"Spring Valley"
+],
+"91905": [
+"Boulevard",
+"Jacumba"
+],
+"91906": [
+"Campo"
+],
+"91910": [
+"Bonita",
+"Chula Vista",
+"National City"
+],
+"91911": [
+"Chula Vista",
+"National City",
+"San Diego"
+],
+"91913": [
+"Bonita",
+"Chula Vista"
+],
+"91914": [
+"Bonita",
+"Chula Vista",
+"San Diego"
+],
+"91915": [
+"Chula Vista",
+"San Diego"
+],
+"91916": [
+"Alpine",
+"Descanso"
+],
+"91931": [
+"Descanso",
+"Pine Valley"
+],
+"91932": [
+"Coronado",
+"Imperial Beach",
+"San Diego"
+],
+"91934": [
+"Boulevard",
+"Jacumba"
+],
+"91935": [
+"Jamul",
+"Rancho San Diego"
+],
+"91941": [
+"Casa de Oro-Mount Helix",
+"El Cajon",
+"La Mesa",
+"Lemon Grove",
+"Rancho San Diego",
+"San Diego",
+"Spring Valley"
+],
+"91942": [
+"El Cajon",
+"La Mesa",
+"San Diego"
+],
+"91945": [
+"La Mesa",
+"La Presa",
+"Lemon Grove",
+"San Diego",
+"Spring Valley"
+],
+"91948": [
+"Mount Laguna",
+"Pine Valley"
+],
+"91950": [
+"Bonita",
+"Chula Vista",
+"National City",
+"San Diego"
+],
+"91962": [
+"Descanso",
+"Pine Valley"
+],
+"91963": [
+"Potrero"
+],
+"91977": [
+"Bonita",
+"Casa de Oro-Mount Helix",
+"La Mesa",
+"La Presa",
+"Lemon Grove",
+"San Diego",
+"Spring Valley"
+],
+"91978": [
+"Casa de Oro-Mount Helix",
+"Chula Vista",
+"Jamul",
+"La Presa",
+"Rancho San Diego",
+"Spring Valley"
+],
+"91980": [
+"Potrero"
+],
+"92003": [
+"Bonsall",
+"Oceanside"
+],
+"92004": [
+"Borrego Springs",
+"Salton City"
+],
+"92007": [
+"Encinitas",
+"Solana Beach"
+],
+"92008": [
+"Carlsbad",
+"Oceanside"
+],
+"92009": [
+"Carlsbad",
+"Encinitas",
+"Lake San Marcos",
+"San Marcos"
+],
+"92010": [
+"Carlsbad",
+"Oceanside",
+"Vista"
+],
+"92011": [
+"Carlsbad"
+],
+"92014": [
+"Del Mar",
+"Fairbanks Ranch",
+"San Diego",
+"Solana Beach"
+],
+"92019": [
+"Alpine",
+"Casa de Oro-Mount Helix",
+"Crest",
+"El Cajon",
+"Granite Hills",
+"Harbison Canyon",
+"Jamul",
+"Rancho San Diego",
+"Spring Valley"
+],
+"92020": [
+"Bostonia",
+"Casa de Oro-Mount Helix",
+"El Cajon",
+"La Mesa",
+"Rancho San Diego",
+"San Diego",
+"Santee"
+],
+"92021": [
+"Alpine",
+"Bostonia",
+"Crest",
+"El Cajon",
+"Granite Hills",
+"Harbison Canyon",
+"Lakeside",
+"Santee",
+"Winter Gardens"
+],
+"92024": [
+"Carlsbad",
+"Elfin Forest",
+"Encinitas",
+"San Marcos"
+],
+"92025": [
+"Escondido",
+"Poway",
+"Ramona",
+"San Diego"
+],
+"92026": [
+"Bonsall",
+"Escondido",
+"Hidden Meadows",
+"San Marcos"
+],
+"92027": [
+"Escondido",
+"San Diego",
+"Valley Center"
+],
+"92028": [
+"Bonsall",
+"Camp Pendleton Mainside",
+"Fallbrook",
+"Oceanside",
+"Rainbow",
+"Temecula"
+],
+"92029": [
+"Del Dios",
+"Elfin Forest",
+"Encinitas",
+"Escondido",
+"Harmony Grove",
+"San Diego",
+"San Marcos"
+],
+"92036": [
+"Borrego Springs",
+"Julian"
+],
+"92037": [
+"Del Mar",
+"San Diego"
+],
+"92040": [
+"Eucalyptus Hills",
+"Lakeside",
+"Poway",
+"San Diego",
+"Santee",
+"Winter Gardens"
+],
+"92054": [
+"Camp Pendleton South",
+"Carlsbad",
+"Oceanside"
+],
+"92055": [
+"Camp Pendleton Mainside",
+"Camp Pendleton South",
+"Fallbrook",
+"Rancho Mission Viejo",
+"San Clemente"
+],
+"92056": [
+"Carlsbad",
+"Oceanside",
+"Vista"
+],
+"92057": [
+"Bonsall",
+"Camp Pendleton Mainside",
+"Oceanside"
+],
+"92058": [
+"Camp Pendleton Mainside",
+"Camp Pendleton South",
+"Oceanside"
+],
+"92059": [
+"Pala",
+"Rainbow"
+],
+"92060": [
+"Aguanga"
+],
+"92064": [
+"Eucalyptus Hills",
+"Poway",
+"San Diego",
+"Santee"
+],
+"92065": [
+"Poway",
+"Ramona",
+"San Diego",
+"San Diego Country Estates"
+],
+"92067": [
+"Del Dios",
+"Encinitas",
+"Fairbanks Ranch",
+"Rancho Santa Fe",
+"San Diego",
+"Solana Beach"
+],
+"92069": [
+"Escondido",
+"San Marcos"
+],
+"92071": [
+"Bostonia",
+"El Cajon",
+"Eucalyptus Hills",
+"San Diego",
+"Santee",
+"Winter Gardens"
+],
+"92075": [
+"Del Mar",
+"Encinitas",
+"San Diego",
+"Solana Beach"
+],
+"92078": [
+"Carlsbad",
+"Elfin Forest",
+"Escondido",
+"Harmony Grove",
+"Lake San Marcos",
+"San Marcos",
+"Vista"
+],
+"92081": [
+"Carlsbad",
+"Oceanside",
+"San Marcos",
+"Vista"
+],
+"92082": [
+"Escondido",
+"Hidden Meadows",
+"Pala",
+"Valley Center"
+],
+"92083": [
+"Oceanside",
+"San Marcos",
+"Vista"
+],
+"92084": [
+"Bonsall",
+"Oceanside",
+"San Marcos",
+"Vista"
+],
+"92086": [
+"Aguanga"
+],
+"92091": [
+"Encinitas",
+"Fairbanks Ranch",
+"Rancho Santa Fe",
+"San Diego"
+],
+"92092": [
+"San Diego"
+],
+"92093": [
+"San Diego"
+],
+"92096": [
+"San Marcos"
+],
+"92101": [
+"Coronado",
+"San Diego"
+],
+"92102": [
+"San Diego"
+],
+"92103": [
+"San Diego"
+],
+"92104": [
+"San Diego"
+],
+"92105": [
+"Lemon Grove",
+"San Diego"
+],
+"92106": [
+"San Diego"
+],
+"92107": [
+"San Diego"
+],
+"92108": [
+"San Diego"
+],
+"92109": [
+"San Diego"
+],
+"92110": [
+"San Diego"
+],
+"92111": [
+"San Diego"
+],
+"92113": [
+"Coronado",
+"National City",
+"San Diego"
+],
+"92114": [
+"La Presa",
+"Lemon Grove",
+"National City",
+"San Diego"
+],
+"92115": [
+"La Mesa",
+"Lemon Grove",
+"San Diego"
+],
+"92116": [
+"San Diego"
+],
+"92117": [
+"San Diego"
+],
+"92118": [
+"Coronado",
+"Imperial Beach",
+"San Diego"
+],
+"92119": [
+"El Cajon",
+"La Mesa",
+"San Diego",
+"Santee"
+],
+"92120": [
+"La Mesa",
+"San Diego"
+],
+"92121": [
+"Del Mar",
+"San Diego"
+],
+"92122": [
+"San Diego"
+],
+"92123": [
+"San Diego"
+],
+"92124": [
+"San Diego"
+],
+"92126": [
+"San Diego"
+],
+"92127": [
+"Fairbanks Ranch",
+"Rancho Santa Fe",
+"San Diego"
+],
+"92128": [
+"Poway",
+"San Diego"
+],
+"92129": [
+"San Diego"
+],
+"92130": [
+"Fairbanks Ranch",
+"San Diego"
+],
+"92131": [
+"Poway",
+"San Diego",
+"Santee"
+],
+"92132": [
+"San Diego"
+],
+"92134": [
+"San Diego"
+],
+"92135": [
+"Coronado",
+"San Diego"
+],
+"92136": [
+"National City",
+"San Diego"
+],
+"92139": [
+"Bonita",
+"La Presa",
+"National City",
+"San Diego"
+],
+"92140": [
+"San Diego"
+],
+"92145": [
+"San Diego"
+],
+"92147": [
+"San Diego"
+],
+"92154": [
+"Chula Vista",
+"Imperial Beach",
+"San Diego"
+],
+"92155": [
+"Coronado",
+"San Diego"
+],
+"92161": [
+"San Diego"
+],
+"92173": [
+"San Diego"
+],
+"92182": [
+"San Diego"
+],
+"92201": [
+"Coachella",
+"Indio",
+"La Quinta",
+"Vista Santa Rosa"
+],
+"92203": [
+"Bermuda Dunes",
+"Coachella",
+"Desert Palms",
+"Indio",
+"La Quinta",
+"Palm Desert"
+],
+"92210": [
+"Indian Wells",
+"La Quinta",
+"Palm Desert"
+],
+"92211": [
+"Bermuda Dunes",
+"Desert Palms",
+"Indian Wells",
+"Indio",
+"La Quinta",
+"Palm Desert",
+"Rancho Mirage",
+"Thousand Palms"
+],
+"92220": [
+"Banning",
+"Beaumont",
+"Cabazon",
+"Oak Glen",
+"Whitewater"
+],
+"92223": [
+"Banning",
+"Beaumont",
+"Calimesa",
+"Cherry Valley",
+"Oak Glen",
+"Yucaipa"
+],
+"92225": [
+"Blythe",
+"Mesa Verde",
+"Palo Verde",
+"Ripley"
+],
+"92227": [
+"Brawley",
+"Westmorland"
+],
+"92230": [
+"Banning",
+"Cabazon"
+],
+"92231": [
+"Calexico"
+],
+"92233": [
+"Calipatria"
+],
+"92234": [
+"Cathedral City",
+"Palm Springs",
+"Rancho Mirage"
+],
+"92236": [
+"Coachella",
+"Indio",
+"La Quinta",
+"Thermal",
+"Vista Santa Rosa"
+],
+"92239": [
+"Desert Center"
+],
+"92240": [
+"Cathedral City",
+"Desert Edge",
+"Desert Hot Springs",
+"Garnet",
+"Palm Springs"
+],
+"92241": [
+"Cathedral City",
+"Desert Edge",
+"Desert Hot Springs",
+"Desert Palms",
+"Garnet",
+"Indio",
+"Indio Hills",
+"Sky Valley",
+"Thousand Palms"
+],
+"92242": [
+"Big River",
+"Bluewater"
+],
+"92243": [
+"El Centro",
+"El Centro Naval Air Facility",
+"Heber",
+"Imperial",
+"Seeley"
+],
+"92249": [
+"Calexico",
+"Heber"
+],
+"92250": [
+"Holtville"
+],
+"92251": [
+"El Centro",
+"El Centro Naval Air Facility",
+"Imperial"
+],
+"92252": [
+"Joshua Tree",
+"Twentynine Palms",
+"Yucca Valley"
+],
+"92253": [
+"Bermuda Dunes",
+"Indian Wells",
+"Indio",
+"La Quinta",
+"Palm Desert",
+"Vista Santa Rosa"
+],
+"92254": [
+"Mecca",
+"North Shore",
+"Oasis"
+],
+"92256": [
+"Morongo Valley"
+],
+"92257": [
+"Bombay Beach",
+"Niland"
+],
+"92258": [
+"Desert Hot Springs",
+"Palm Springs"
+],
+"92259": [
+"Ocotillo"
+],
+"92260": [
+"Indian Wells",
+"Palm Desert",
+"Palm Springs",
+"Rancho Mirage"
+],
+"92262": [
+"Cathedral City",
+"Desert Hot Springs",
+"Palm Springs"
+],
+"92264": [
+"Cathedral City",
+"Palm Springs",
+"Rancho Mirage"
+],
+"92266": [
+"Palo Verde"
+],
+"92267": [
+"Bluewater"
+],
+"92268": [
+"Homestead Valley",
+"Morongo Valley",
+"Yucca Valley"
+],
+"92270": [
+"Cathedral City",
+"Palm Desert",
+"Palm Springs",
+"Rancho Mirage",
+"Thousand Palms"
+],
+"92273": [
+"El Centro Naval Air Facility",
+"Seeley"
+],
+"92274": [
+"Coachella",
+"Desert Shores",
+"La Quinta",
+"Mecca",
+"Oasis",
+"Salton City",
+"Salton Sea Beach",
+"Thermal",
+"Vista Santa Rosa"
+],
+"92275": [
+"Salton City"
+],
+"92276": [
+"Cathedral City",
+"Desert Hot Springs",
+"Desert Palms",
+"Garnet",
+"Indio",
+"Palm Springs",
+"Rancho Mirage",
+"Sky Valley",
+"Thousand Palms"
+],
+"92277": [
+"Joshua Tree",
+"Twentynine Palms"
+],
+"92278": [
+"Twentynine Palms"
+],
+"92281": [
+"Westmorland"
+],
+"92282": [
+"Cabazon",
+"Desert Hot Springs",
+"Morongo Valley",
+"Palm Springs",
+"Whitewater"
+],
+"92283": [
+"Winterhaven"
+],
+"92284": [
+"Homestead Valley",
+"Joshua Tree",
+"Morongo Valley",
+"Yucca Valley"
+],
+"92285": [
+"Homestead Valley"
+],
+"92301": [
+"Adelanto",
+"Victorville"
+],
+"92305": [
+"Big Bear City",
+"Big Bear Lake"
+],
+"92307": [
+"Apple Valley",
+"Lucerne Valley",
+"Spring Valley Lake",
+"Victorville"
+],
+"92308": [
+"Apple Valley",
+"Hesperia",
+"Lucerne Valley",
+"Spring Valley Lake",
+"Victorville"
+],
+"92309": [
+"Baker"
+],
+"92310": [
+"Fort Irwin"
+],
+"92311": [
+"Barstow",
+"Lenwood"
+],
+"92313": [
+"Colton",
+"Grand Terrace",
+"Highgrove"
+],
+"92314": [
+"Big Bear City",
+"Big Bear Lake"
+],
+"92315": [
+"Big Bear City",
+"Big Bear Lake"
+],
+"92316": [
+"Bloomington",
+"Colton",
+"Fontana",
+"Jurupa Valley",
+"Rialto"
+],
+"92317": [
+"Lake Arrowhead"
+],
+"92320": [
+"Beaumont",
+"Calimesa",
+"Cherry Valley",
+"Redlands",
+"Yucaipa"
+],
+"92321": [
+"Lake Arrowhead"
+],
+"92322": [
+"Crestline"
+],
+"92324": [
+"Colton",
+"Grand Terrace",
+"Highgrove",
+"Loma Linda",
+"Moreno Valley",
+"Redlands",
+"Rialto",
+"Riverside",
+"San Bernardino"
+],
+"92325": [
+"Crestline",
+"Lake Arrowhead"
+],
+"92327": [
+"Barstow"
+],
+"92328": [
+"Furnace Creek",
+"Homewood Canyon",
+"Searles Valley",
+"Trona",
+"Valley Wells"
+],
+"92333": [
+"Big Bear Lake"
+],
+"92335": [
+"Bloomington",
+"Fontana",
+"Ontario",
+"Rancho Cucamonga",
+"Rialto"
+],
+"92336": [
+"Fontana",
+"Rancho Cucamonga",
+"Rialto"
+],
+"92337": [
+"Bloomington",
+"Fontana",
+"Jurupa Valley",
+"Ontario"
+],
+"92339": [
+"Banning",
+"Oak Glen"
+],
+"92341": [
+"Running Springs"
+],
+"92342": [
+"Silver Lakes"
+],
+"92344": [
+"Hesperia",
+"Oak Hills",
+"Phelan",
+"Victorville"
+],
+"92345": [
+"Apple Valley",
+"Crestline",
+"Hesperia",
+"Lake Arrowhead",
+"Oak Hills",
+"Victorville"
+],
+"92346": [
+"Highland",
+"Redlands",
+"San Bernardino"
+],
+"92347": [
+"Barstow",
+"Lenwood"
+],
+"92350": [
+"Loma Linda"
+],
+"92352": [
+"Lake Arrowhead"
+],
+"92354": [
+"Colton",
+"Loma Linda",
+"Redlands",
+"San Bernardino"
+],
+"92356": [
+"Big Bear City",
+"Lucerne Valley"
+],
+"92358": [
+"Fontana",
+"Lytle Creek",
+"Rancho Cucamonga",
+"San Antonio Heights",
+"Wrightwood"
+],
+"92359": [
+"Highland",
+"Mentone",
+"Redlands",
+"Yucaipa"
+],
+"92363": [
+"Needles"
+],
+"92368": [
+"Adelanto",
+"Victorville"
+],
+"92369": [
+"Highland",
+"San Bernardino"
+],
+"92371": [
+"Adelanto",
+"Hesperia",
+"Oak Hills",
+"Phelan",
+"Pi\u00f1on Hills",
+"Wrightwood"
+],
+"92372": [
+"Phelan",
+"Pi\u00f1on Hills"
+],
+"92373": [
+"Beaumont",
+"Calimesa",
+"Loma Linda",
+"Redlands",
+"Yucaipa"
+],
+"92374": [
+"Loma Linda",
+"Mentone",
+"Redlands",
+"San Bernardino",
+"Yucaipa"
+],
+"92376": [
+"Colton",
+"Fontana",
+"Rialto",
+"San Bernardino"
+],
+"92377": [
+"Fontana",
+"Rialto"
+],
+"92378": [
+"Lake Arrowhead"
+],
+"92382": [
+"Lake Arrowhead",
+"Running Springs"
+],
+"92384": [
+"Shoshone",
+"Tecopa"
+],
+"92385": [
+"Crestline",
+"Lake Arrowhead",
+"San Bernardino"
+],
+"92386": [
+"Big Bear City",
+"Big Bear Lake"
+],
+"92389": [
+"Tecopa"
+],
+"92391": [
+"Crestline",
+"Lake Arrowhead"
+],
+"92392": [
+"Adelanto",
+"Hesperia",
+"Mountain View Acres",
+"Oak Hills",
+"Phelan",
+"Victorville"
+],
+"92394": [
+"Adelanto",
+"Apple Valley",
+"Victorville"
+],
+"92395": [
+"Apple Valley",
+"Hesperia",
+"Spring Valley Lake",
+"Victorville"
+],
+"92397": [
+"Phelan",
+"Pi\u00f1on Hills",
+"Wrightwood"
+],
+"92398": [
+"Yermo"
+],
+"92399": [
+"Banning",
+"Calimesa",
+"Cherry Valley",
+"Mentone",
+"Oak Glen",
+"Redlands",
+"Yucaipa"
+],
+"92401": [
+"San Bernardino"
+],
+"92404": [
+"Crestline",
+"Highland",
+"Lake Arrowhead",
+"San Bernardino"
+],
+"92405": [
+"San Bernardino"
+],
+"92407": [
+"Crestline",
+"Fontana",
+"Lytle Creek",
+"Muscoy",
+"Rialto",
+"San Bernardino"
+],
+"92408": [
+"Colton",
+"Highland",
+"Loma Linda",
+"Redlands",
+"San Bernardino"
+],
+"92410": [
+"Colton",
+"Highland",
+"Rialto",
+"San Bernardino"
+],
+"92411": [
+"Rialto",
+"San Bernardino"
+],
+"92415": [
+"San Bernardino"
+],
+"92501": [
+"Colton",
+"Jurupa Valley",
+"Riverside"
+],
+"92503": [
+"Corona",
+"El Sobrante",
+"Home Gardens",
+"Jurupa Valley",
+"Lake Mathews",
+"Norco",
+"Riverside",
+"Woodcrest"
+],
+"92504": [
+"Jurupa Valley",
+"Lake Mathews",
+"Riverside",
+"Woodcrest"
+],
+"92505": [
+"Corona",
+"Norco",
+"Riverside"
+],
+"92506": [
+"Riverside",
+"Woodcrest"
+],
+"92507": [
+"Colton",
+"Grand Terrace",
+"Highgrove",
+"March ARB",
+"Moreno Valley",
+"Riverside"
+],
+"92508": [
+"Lake Mathews",
+"March ARB",
+"Mead Valley",
+"Riverside",
+"Woodcrest"
+],
+"92509": [
+"Bloomington",
+"Colton",
+"Fontana",
+"Jurupa Valley",
+"Rialto",
+"Riverside"
+],
+"92518": [
+"March ARB",
+"Moreno Valley",
+"Riverside"
+],
+"92521": [
+"Riverside"
+],
+"92530": [
+"Lake Elsinore",
+"Lakeland Village",
+"Temescal Valley",
+"Warm Springs",
+"Wildomar"
+],
+"92532": [
+"Canyon Lake",
+"Lake Elsinore",
+"Meadowbrook",
+"Menifee",
+"Warm Springs",
+"Wildomar"
+],
+"92536": [
+"Aguanga",
+"Anza",
+"Lake Riverside",
+"Sage"
+],
+"92539": [
+"Anza",
+"Lake Riverside"
+],
+"92543": [
+"East Hemet",
+"Hemet",
+"Sage",
+"San Jacinto"
+],
+"92544": [
+"Anza",
+"East Hemet",
+"Hemet",
+"Idyllwild-Pine Cove",
+"Sage",
+"San Jacinto",
+"Valle Vista"
+],
+"92545": [
+"Green Acres",
+"Hemet",
+"Homeland",
+"San Jacinto",
+"Winchester"
+],
+"92548": [
+"Green Acres",
+"Hemet",
+"Homeland",
+"Menifee",
+"Nuevo",
+"Romoland"
+],
+"92549": [
+"Idyllwild-Pine Cove",
+"Mountain Center",
+"Palm Springs"
+],
+"92551": [
+"March ARB",
+"Moreno Valley",
+"Perris"
+],
+"92553": [
+"March ARB",
+"Moreno Valley",
+"Riverside"
+],
+"92555": [
+"Beaumont",
+"Moreno Valley",
+"Perris",
+"San Jacinto"
+],
+"92557": [
+"Highgrove",
+"Moreno Valley",
+"Riverside"
+],
+"92561": [
+"Anza",
+"Idyllwild-Pine Cove",
+"Mountain Center",
+"Palm Desert",
+"Palm Springs"
+],
+"92562": [
+"Menifee",
+"Murrieta",
+"Rancho Mission Viejo",
+"Temecula",
+"Wildomar"
+],
+"92563": [
+"French Valley",
+"Menifee",
+"Murrieta",
+"Temecula"
+],
+"92567": [
+"Lakeview",
+"Moreno Valley",
+"Nuevo",
+"Romoland",
+"San Jacinto"
+],
+"92570": [
+"Canyon Lake",
+"Good Hope",
+"Lake Elsinore",
+"Lake Mathews",
+"March ARB",
+"Mead Valley",
+"Meadowbrook",
+"Menifee",
+"Perris",
+"Temescal Valley",
+"Warm Springs",
+"Woodcrest"
+],
+"92571": [
+"Lakeview",
+"March ARB",
+"Mead Valley",
+"Menifee",
+"Moreno Valley",
+"Nuevo",
+"Perris",
+"Riverside",
+"Romoland",
+"Woodcrest"
+],
+"92582": [
+"Hemet",
+"San Jacinto"
+],
+"92583": [
+"Beaumont",
+"Hemet",
+"San Jacinto"
+],
+"92584": [
+"Canyon Lake",
+"Lake Elsinore",
+"Menifee",
+"Murrieta",
+"Wildomar",
+"Winchester"
+],
+"92585": [
+"Homeland",
+"Menifee",
+"Nuevo",
+"Perris",
+"Romoland"
+],
+"92586": [
+"Menifee",
+"Perris"
+],
+"92587": [
+"Canyon Lake",
+"Lake Elsinore",
+"Meadowbrook",
+"Menifee",
+"Perris"
+],
+"92590": [
+"Murrieta",
+"Rainbow",
+"Temecula"
+],
+"92591": [
+"Murrieta",
+"Temecula"
+],
+"92592": [
+"Rainbow",
+"Sage",
+"Temecula"
+],
+"92595": [
+"Lake Elsinore",
+"Lakeland Village",
+"Menifee",
+"Murrieta",
+"Wildomar"
+],
+"92596": [
+"French Valley",
+"Green Acres",
+"Hemet",
+"Menifee",
+"Murrieta",
+"Winchester"
+],
+"92602": [
+"Irvine",
+"Lake Forest",
+"Tustin"
+],
+"92603": [
+"Irvine",
+"Laguna Woods",
+"Newport Beach"
+],
+"92604": [
+"Irvine"
+],
+"92606": [
+"Irvine",
+"Santa Ana",
+"Tustin"
+],
+"92610": [
+"Lake Forest",
+"Mission Viejo",
+"Trabuco Canyon"
+],
+"92612": [
+"Irvine",
+"Newport Beach"
+],
+"92614": [
+"Costa Mesa",
+"Irvine",
+"Santa Ana"
+],
+"92617": [
+"Irvine",
+"Newport Beach"
+],
+"92618": [
+"Irvine",
+"Laguna Hills",
+"Laguna Woods",
+"Lake Forest"
+],
+"92620": [
+"Irvine"
+],
+"92624": [
+"Dana Point",
+"San Clemente",
+"San Juan Capistrano"
+],
+"92625": [
+"Newport Beach"
+],
+"92626": [
+"Costa Mesa",
+"Huntington Beach",
+"Newport Beach",
+"Santa Ana"
+],
+"92627": [
+"Costa Mesa",
+"Huntington Beach",
+"Newport Beach"
+],
+"92629": [
+"Dana Point",
+"Laguna Beach",
+"Laguna Niguel",
+"San Juan Capistrano"
+],
+"92630": [
+"Irvine",
+"Laguna Hills",
+"Lake Forest",
+"Mission Viejo"
+],
+"92637": [
+"Aliso Viejo",
+"Irvine",
+"Laguna Beach",
+"Laguna Hills",
+"Laguna Woods"
+],
+"92646": [
+"Costa Mesa",
+"Fountain Valley",
+"Huntington Beach",
+"Newport Beach"
+],
+"92647": [
+"Fountain Valley",
+"Huntington Beach",
+"Midway City",
+"Seal Beach",
+"Westminster"
+],
+"92648": [
+"Huntington Beach"
+],
+"92649": [
+"Huntington Beach",
+"Seal Beach"
+],
+"92651": [
+"Aliso Viejo",
+"Dana Point",
+"Irvine",
+"Laguna Beach",
+"Laguna Niguel",
+"Laguna Woods",
+"Newport Beach"
+],
+"92653": [
+"Aliso Viejo",
+"Irvine",
+"Laguna Hills",
+"Laguna Niguel",
+"Laguna Woods",
+"Lake Forest",
+"Mission Viejo"
+],
+"92655": [
+"Huntington Beach",
+"Midway City",
+"Westminster"
+],
+"92656": [
+"Aliso Viejo",
+"Laguna Beach",
+"Laguna Hills",
+"Laguna Niguel",
+"Laguna Woods"
+],
+"92657": [
+"Irvine",
+"Newport Beach"
+],
+"92660": [
+"Costa Mesa",
+"Irvine",
+"Newport Beach"
+],
+"92661": [
+"Newport Beach"
+],
+"92662": [
+"Newport Beach"
+],
+"92663": [
+"Costa Mesa",
+"Newport Beach"
+],
+"92672": [
+"Dana Point",
+"San Clemente"
+],
+"92673": [
+"Dana Point",
+"Rancho Mission Viejo",
+"San Clemente",
+"San Juan Capistrano"
+],
+"92675": [
+"Dana Point",
+"Ladera Ranch",
+"Laguna Niguel",
+"Mission Viejo",
+"Rancho Mission Viejo",
+"San Clemente",
+"San Juan Capistrano"
+],
+"92676": [
+"Irvine",
+"Lake Forest",
+"Modjeska",
+"Orange",
+"Silverado",
+"Trabuco Canyon",
+"Tustin",
+"Williams Canyon"
+],
+"92677": [
+"Aliso Viejo",
+"Dana Point",
+"Laguna Beach",
+"Laguna Hills",
+"Laguna Niguel",
+"Mission Viejo",
+"San Juan Capistrano"
+],
+"92678": [
+"Rancho Santa Margarita",
+"Trabuco Canyon"
+],
+"92679": [
+"Coto de Caza",
+"Lake Forest",
+"Mission Viejo",
+"Modjeska",
+"Rancho Mission Viejo",
+"Rancho Santa Margarita",
+"Trabuco Canyon"
+],
+"92683": [
+"Fountain Valley",
+"Garden Grove",
+"Huntington Beach",
+"Midway City",
+"Seal Beach",
+"Westminster"
+],
+"92688": [
+"Coto de Caza",
+"Ladera Ranch",
+"Las Flores",
+"Mission Viejo",
+"Rancho Mission Viejo",
+"Rancho Santa Margarita",
+"Trabuco Canyon"
+],
+"92691": [
+"Laguna Hills",
+"Lake Forest",
+"Mission Viejo"
+],
+"92692": [
+"Ladera Ranch",
+"Lake Forest",
+"Las Flores",
+"Mission Viejo",
+"Rancho Santa Margarita",
+"San Juan Capistrano"
+],
+"92694": [
+"Coto de Caza",
+"Ladera Ranch",
+"Las Flores",
+"Mission Viejo",
+"Rancho Mission Viejo",
+"San Clemente",
+"San Juan Capistrano"
+],
+"92697": [
+"Irvine",
+"Newport Beach"
+],
+"92701": [
+"Santa Ana",
+"Tustin"
+],
+"92703": [
+"Garden Grove",
+"Santa Ana"
+],
+"92704": [
+"Costa Mesa",
+"Fountain Valley",
+"Garden Grove",
+"Santa Ana"
+],
+"92705": [
+"Irvine",
+"North Tustin",
+"Orange",
+"Santa Ana",
+"Tustin"
+],
+"92706": [
+"Garden Grove",
+"Orange",
+"Santa Ana"
+],
+"92707": [
+"Costa Mesa",
+"Irvine",
+"Newport Beach",
+"Santa Ana"
+],
+"92708": [
+"Fountain Valley",
+"Garden Grove",
+"Huntington Beach",
+"Santa Ana",
+"Westminster"
+],
+"92780": [
+"Irvine",
+"North Tustin",
+"Orange",
+"Santa Ana",
+"Tustin"
+],
+"92782": [
+"Irvine",
+"North Tustin",
+"Orange",
+"Tustin"
+],
+"92801": [
+"Anaheim",
+"Buena Park",
+"Fullerton"
+],
+"92802": [
+"Anaheim",
+"Garden Grove",
+"Orange"
+],
+"92804": [
+"Anaheim",
+"Buena Park",
+"Cypress",
+"Garden Grove",
+"Stanton"
+],
+"92805": [
+"Anaheim",
+"Fullerton",
+"Orange"
+],
+"92806": [
+"Anaheim",
+"Fullerton",
+"Orange",
+"Placentia"
+],
+"92807": [
+"Anaheim",
+"Orange",
+"Placentia",
+"Yorba Linda"
+],
+"92808": [
+"Anaheim",
+"Yorba Linda"
+],
+"92821": [
+"Brea",
+"Chino Hills",
+"Fullerton",
+"La Habra",
+"Placentia",
+"Rowland Heights"
+],
+"92823": [
+"Brea",
+"Chino Hills",
+"Placentia",
+"Yorba Linda"
+],
+"92831": [
+"Anaheim",
+"Fullerton",
+"Placentia"
+],
+"92832": [
+"Anaheim",
+"Fullerton"
+],
+"92833": [
+"Anaheim",
+"Buena Park",
+"Fullerton",
+"La Habra",
+"La Mirada"
+],
+"92835": [
+"Brea",
+"Fullerton",
+"La Habra",
+"Placentia"
+],
+"92840": [
+"Anaheim",
+"Garden Grove",
+"Orange"
+],
+"92841": [
+"Anaheim",
+"Cypress",
+"Garden Grove",
+"Stanton",
+"Westminster"
+],
+"92843": [
+"Fountain Valley",
+"Garden Grove",
+"Orange",
+"Santa Ana",
+"Westminster"
+],
+"92844": [
+"Garden Grove",
+"Stanton",
+"Westminster"
+],
+"92845": [
+"Cypress",
+"Garden Grove",
+"Los Alamitos",
+"Seal Beach",
+"Westminster"
+],
+"92860": [
+"Corona",
+"Eastvale",
+"Jurupa Valley",
+"Norco",
+"Riverside"
+],
+"92861": [
+"Orange",
+"Villa Park"
+],
+"92865": [
+"Anaheim",
+"Orange"
+],
+"92866": [
+"Orange",
+"Santa Ana"
+],
+"92867": [
+"Anaheim",
+"Orange",
+"Villa Park"
+],
+"92868": [
+"Anaheim",
+"Garden Grove",
+"Orange",
+"Santa Ana"
+],
+"92869": [
+"North Tustin",
+"Orange",
+"Tustin",
+"Villa Park"
+],
+"92870": [
+"Anaheim",
+"Brea",
+"Fullerton",
+"Placentia",
+"Yorba Linda"
+],
+"92879": [
+"Corona",
+"El Cerrito",
+"Home Gardens",
+"Norco",
+"Riverside"
+],
+"92880": [
+"Anaheim",
+"Chino",
+"Chino Hills",
+"Corona",
+"Coronita",
+"Eastvale",
+"Norco",
+"Ontario"
+],
+"92881": [
+"Corona",
+"El Cerrito"
+],
+"92882": [
+"Corona",
+"Coronita"
+],
+"92883": [
+"Corona",
+"El Cerrito",
+"Lake Elsinore",
+"Temescal Valley"
+],
+"92886": [
+"Anaheim",
+"Brea",
+"Chino Hills",
+"Placentia",
+"Yorba Linda"
+],
+"92887": [
+"Anaheim",
+"Chino Hills",
+"Corona",
+"Yorba Linda"
+],
+"93001": [
+"Mira Monte",
+"Oak View",
+"Oxnard",
+"San Buenaventura (Ventura)"
+],
+"93003": [
+"San Buenaventura (Ventura)"
+],
+"93004": [
+"San Buenaventura (Ventura)",
+"Saticoy"
+],
+"93010": [
+"Camarillo",
+"El Rio",
+"Oxnard",
+"Somis"
+],
+"93012": [
+"Camarillo",
+"Moorpark",
+"Santa Rosa Valley",
+"Somis",
+"Thousand Oaks"
+],
+"93013": [
+"Carpinteria",
+"Summerland",
+"Toro Canyon"
+],
+"93015": [
+"Fillmore",
+"Piru"
+],
+"93021": [
+"Moorpark",
+"Santa Rosa Valley",
+"Simi Valley",
+"Thousand Oaks"
+],
+"93022": [
+"Mira Monte",
+"Oak View"
+],
+"93023": [
+"Meiners Oaks",
+"Mira Monte",
+"Oak View",
+"Ojai"
+],
+"93030": [
+"Oxnard"
+],
+"93033": [
+"Oxnard",
+"Port Hueneme"
+],
+"93035": [
+"Channel Islands Beach",
+"Oxnard",
+"Port Hueneme"
+],
+"93036": [
+"El Rio",
+"Oxnard",
+"San Buenaventura (Ventura)"
+],
+"93040": [
+"Frazier Park",
+"Piru"
+],
+"93041": [
+"Channel Islands Beach",
+"Oxnard",
+"Port Hueneme"
+],
+"93042": [
+"Oxnard"
+],
+"93043": [
+"Port Hueneme"
+],
+"93060": [
+"San Buenaventura (Ventura)",
+"Santa Paula"
+],
+"93063": [
+"Los Angeles",
+"Santa Susana",
+"Simi Valley"
+],
+"93064": [
+"Santa Susana",
+"Simi Valley"
+],
+"93065": [
+"Moorpark",
+"Simi Valley",
+"Thousand Oaks"
+],
+"93066": [
+"Camarillo",
+"Somis"
+],
+"93067": [
+"Montecito",
+"Summerland",
+"Toro Canyon"
+],
+"93101": [
+"Santa Barbara"
+],
+"93103": [
+"Mission Canyon",
+"Montecito",
+"Santa Barbara"
+],
+"93105": [
+"Eastern Goleta Valley",
+"Mission Canyon",
+"Santa Barbara"
+],
+"93106": [
+"Goleta",
+"Isla Vista",
+"Santa Barbara",
+"University of California-Santa Barbara"
+],
+"93108": [
+"Montecito",
+"Santa Barbara",
+"Summerland",
+"Toro Canyon"
+],
+"93109": [
+"Eastern Goleta Valley",
+"Santa Barbara"
+],
+"93110": [
+"Eastern Goleta Valley",
+"Santa Barbara"
+],
+"93111": [
+"Eastern Goleta Valley",
+"Goleta"
+],
+"93117": [
+"Eastern Goleta Valley",
+"Goleta",
+"Isla Vista",
+"Santa Barbara",
+"University of California-Santa Barbara"
+],
+"93201": [
+"Alpaugh"
+],
+"93202": [
+"Armona"
+],
+"93203": [
+"Arvin",
+"Bakersfield",
+"Di Giorgio",
+"Edmundson Acres"
+],
+"93204": [
+"Avenal"
+],
+"93205": [
+"Bodfish",
+"Lake Isabella"
+],
+"93206": [
+"Buttonwillow",
+"Shafter",
+"Stebbins"
+],
+"93207": [
+"California Hot Springs",
+"Pine Flat"
+],
+"93208": [
+"Camp Nelson",
+"Pierpoint"
+],
+"93210": [
+"Avenal",
+"Coalinga"
+],
+"93212": [
+"Corcoran"
+],
+"93215": [
+"Delano",
+"Earlimart",
+"Jovista",
+"Richgrove",
+"Rodriguez Camp"
+],
+"93218": [
+"Ducor"
+],
+"93219": [
+"Allensworth",
+"Earlimart",
+"Teviston"
+],
+"93220": [
+"Bakersfield",
+"Edison",
+"Tarina"
+],
+"93221": [
+"Exeter",
+"Farmersville",
+"Lemon Cove",
+"Lindcove",
+"Tooleville"
+],
+"93222": [
+"Pine Mountain Club"
+],
+"93223": [
+"Farmersville"
+],
+"93224": [
+"Derby Acres",
+"Fellows",
+"McKittrick"
+],
+"93225": [
+"Frazier Park",
+"Lake of the Woods",
+"Lebec",
+"Pine Mountain Club"
+],
+"93226": [
+"Glennville",
+"Woody"
+],
+"93227": [
+"Goshen"
+],
+"93230": [
+"Armona",
+"Corcoran",
+"Grangeville",
+"Hanford",
+"Hardwick",
+"Home Garden",
+"Laton",
+"Lemoore",
+"Visalia",
+"West Goshen"
+],
+"93234": [
+"Avenal",
+"Huron"
+],
+"93235": [
+"Ivanhoe"
+],
+"93237": [
+"Three Rivers"
+],
+"93238": [
+"Kernville",
+"Lake Isabella",
+"Wofford Heights"
+],
+"93239": [
+"Avenal",
+"Kettleman City"
+],
+"93240": [
+"Bodfish",
+"Lake Isabella",
+"Mountain Mesa",
+"Squirrel Mountain Valley",
+"Weldon"
+],
+"93241": [
+"Lamont",
+"Weedpatch"
+],
+"93242": [
+"Laton",
+"Lemoore"
+],
+"93243": [
+"Frazier Park",
+"Lebec"
+],
+"93244": [
+"Lemon Cove"
+],
+"93245": [
+"Armona",
+"Lemoore",
+"Lemoore Station"
+],
+"93246": [
+"Lemoore Station"
+],
+"93247": [
+"El Rancho",
+"Lindsay",
+"Strathmore",
+"Tonyville"
+],
+"93249": [
+"Lost Hills"
+],
+"93250": [
+"Delano",
+"McFarland"
+],
+"93251": [
+"McKittrick"
+],
+"93252": [
+"Maricopa",
+"Taft"
+],
+"93254": [
+"Cuyama",
+"New Cuyama"
+],
+"93255": [
+"Onyx",
+"Weldon"
+],
+"93256": [
+"Pixley",
+"Teviston"
+],
+"93257": [
+"East Porterville",
+"Poplar-Cotton Center",
+"Porterville",
+"Woodville",
+"Woodville Farm Labor Camp"
+],
+"93258": [
+"Poplar-Cotton Center"
+],
+"93260": [
+"Idlewild",
+"McClenney Tract",
+"Panorama Heights",
+"Posey",
+"Poso Park",
+"Sugarloaf Saw Mill",
+"Sugarloaf Village"
+],
+"93261": [
+"Richgrove",
+"Rodriguez Camp"
+],
+"93262": [
+"Silver City",
+"Three Rivers"
+],
+"93263": [
+"Bakersfield",
+"Cherokee Strip",
+"Mexican Colony",
+"Rosedale",
+"Shafter",
+"Smith Corner"
+],
+"93265": [
+"Camp Nelson",
+"Cedar Slope",
+"Pierpoint",
+"Ponderosa",
+"Sequoia Crest",
+"Springville"
+],
+"93266": [
+"Stratford"
+],
+"93267": [
+"Plainview",
+"Strathmore"
+],
+"93268": [
+"Dustin Acres",
+"Ford City",
+"South Taft",
+"Taft",
+"Taft Heights",
+"Valley Acres"
+],
+"93270": [
+"Terra Bella"
+],
+"93271": [
+"Three Rivers"
+],
+"93272": [
+"Pixley",
+"Tipton"
+],
+"93274": [
+"Corcoran",
+"East Tulare Villa",
+"Matheny",
+"Tulare",
+"Visalia",
+"Waukena",
+"Woodville"
+],
+"93276": [
+"Tupman"
+],
+"93277": [
+"Visalia"
+],
+"93280": [
+"Delano",
+"Lost Hills",
+"McFarland",
+"Wasco"
+],
+"93283": [
+"Bodfish",
+"Onyx",
+"Weldon"
+],
+"93285": [
+"Alta Sierra",
+"Kernville",
+"Lake Isabella",
+"Wofford Heights"
+],
+"93286": [
+"Lemon Cove",
+"Woodlake"
+],
+"93287": [
+"Glennville",
+"Woody"
+],
+"93291": [
+"Goshen",
+"Monson",
+"Patterson Tract",
+"Visalia",
+"West Goshen"
+],
+"93292": [
+"Exeter",
+"Farmersville",
+"Hypericum",
+"Ivanhoe",
+"Linnell Camp",
+"Patterson Tract",
+"Seville",
+"Visalia",
+"Woodlake",
+"Yettem"
+],
+"93301": [
+"Bakersfield"
+],
+"93304": [
+"Bakersfield",
+"Benton Park",
+"Casa Loma",
+"Old Stine"
+],
+"93305": [
+"Bakersfield",
+"East Bakersfield",
+"Hillcrest",
+"La Cresta",
+"Potomac Park"
+],
+"93306": [
+"Bakersfield",
+"Bakersfield Country Club",
+"Choctaw Valley",
+"East Bakersfield",
+"East Niles",
+"Hillcrest",
+"Tarina"
+],
+"93307": [
+"Arvin",
+"Bakersfield",
+"Casa Loma",
+"Cottonwood",
+"East Bakersfield",
+"East Niles",
+"Edison",
+"El Adobe",
+"Fairfax",
+"Fuller Acres",
+"Greenfield",
+"Hillcrest",
+"Lamont",
+"Potomac Park",
+"Rexland Acres",
+"Tarina",
+"Weedpatch"
+],
+"93308": [
+"Bakersfield",
+"Choctaw Valley",
+"Goodmanville",
+"Oildale",
+"Rivergrove",
+"Shafter",
+"Woody"
+],
+"93309": [
+"Bakersfield",
+"Old Stine",
+"Olde Stockdale"
+],
+"93311": [
+"Bakersfield",
+"Lakeside",
+"Old River"
+],
+"93312": [
+"Bakersfield",
+"Greenacres",
+"Rosedale"
+],
+"93313": [
+"Bakersfield",
+"Lakeside",
+"Mettler",
+"Old River",
+"Pumpkin Center"
+],
+"93314": [
+"Bakersfield",
+"Rosedale",
+"Shafter",
+"Stebbins"
+],
+"93401": [
+"Avila Beach",
+"Edna",
+"Los Ranchos",
+"San Luis Obispo"
+],
+"93402": [
+"Los Osos",
+"Morro Bay"
+],
+"93405": [
+"Avila Beach",
+"California Polytechnic State University",
+"Los Osos",
+"Morro Bay",
+"Pismo Beach",
+"San Luis Obispo"
+],
+"93407": [
+"California Polytechnic State University"
+],
+"93410": [
+"California Polytechnic State University",
+"San Luis Obispo"
+],
+"93420": [
+"Arroyo Grande",
+"Blacklake",
+"Callender",
+"Grover Beach",
+"Los Berros",
+"Nipomo",
+"Oceano",
+"Pismo Beach",
+"Woodlands"
+],
+"93422": [
+"Atascadero",
+"Garden Farms",
+"Santa Margarita",
+"Templeton"
+],
+"93424": [
+"Avila Beach"
+],
+"93426": [
+"Bradley",
+"Lake Nacimiento",
+"Lockwood",
+"Oak Shores"
+],
+"93427": [
+"Buellton",
+"Los Alamos"
+],
+"93428": [
+"Cambria",
+"San Simeon"
+],
+"93429": [
+"Casmalia"
+],
+"93430": [
+"Cambria",
+"Cayucos",
+"Morro Bay"
+],
+"93432": [
+"Atascadero",
+"Creston"
+],
+"93433": [
+"Arroyo Grande",
+"Grover Beach",
+"Oceano",
+"Pismo Beach"
+],
+"93434": [
+"Guadalupe"
+],
+"93436": [
+"Lompoc",
+"Mission Hills",
+"Vandenberg AFB",
+"Vandenberg Village"
+],
+"93437": [
+"Casmalia",
+"Lompoc",
+"Vandenberg AFB",
+"Vandenberg Village"
+],
+"93440": [
+"Los Alamos"
+],
+"93441": [
+"Ballard",
+"Los Olivos"
+],
+"93442": [
+"Cayucos",
+"Los Osos",
+"Morro Bay"
+],
+"93444": [
+"Blacklake",
+"Callender",
+"Nipomo",
+"Woodlands"
+],
+"93445": [
+"Arroyo Grande",
+"Grover Beach",
+"Oceano"
+],
+"93446": [
+"El Paso de Robles (Paso Robles)",
+"Lake Nacimiento",
+"Oak Shores",
+"San Miguel",
+"Shandon",
+"Templeton",
+"Whitley Gardens"
+],
+"93449": [
+"Arroyo Grande",
+"Avila Beach",
+"Grover Beach",
+"Pismo Beach"
+],
+"93450": [
+"San Ardo"
+],
+"93451": [
+"San Miguel"
+],
+"93452": [
+"San Simeon"
+],
+"93453": [
+"Atascadero",
+"Garden Farms",
+"Santa Margarita"
+],
+"93454": [
+"Garey",
+"Orcutt",
+"Santa Maria",
+"Sisquoc"
+],
+"93455": [
+"Casmalia",
+"Guadalupe",
+"Orcutt",
+"Santa Maria",
+"Vandenberg AFB"
+],
+"93458": [
+"Santa Maria"
+],
+"93460": [
+"Ballard",
+"Los Olivos",
+"Santa Ynez"
+],
+"93461": [
+"Shandon"
+],
+"93463": [
+"Ballard",
+"Buellton",
+"Los Olivos",
+"Santa Ynez",
+"Solvang"
+],
+"93465": [
+"Atascadero",
+"Templeton"
+],
+"93501": [
+"California City",
+"Mojave",
+"Rosamond"
+],
+"93505": [
+"California City"
+],
+"93510": [
+"Acton",
+"Agua Dulce",
+"Palmdale"
+],
+"93512": [
+"Benton"
+],
+"93513": [
+"Big Pine"
+],
+"93514": [
+"Benton",
+"Big Pine",
+"Bishop",
+"Chalfant",
+"Dixon Lane-MeadowCreek",
+"Mesa",
+"Paradise",
+"Round Valley",
+"Swall Meadows",
+"West Bishop",
+"Wilkerson"
+],
+"93516": [
+"Boron",
+"North Edwards"
+],
+"93517": [
+"Bridgeport",
+"Twin Lakes",
+"Virginia Lakes",
+"Walker"
+],
+"93518": [
+"Bodfish",
+"Keene"
+],
+"93519": [
+"California City"
+],
+"93522": [
+"Darwin"
+],
+"93523": [
+"Edwards AFB",
+"North Edwards"
+],
+"93524": [
+"Edwards AFB"
+],
+"93526": [
+"Independence"
+],
+"93527": [
+"China Lake Acres",
+"Inyokern",
+"Kennedy Meadows",
+"Pearsonville"
+],
+"93528": [
+"Johannesburg",
+"Randsburg"
+],
+"93529": [
+"June Lake"
+],
+"93530": [
+"Keeler"
+],
+"93531": [
+"Bear Valley Springs",
+"Keene"
+],
+"93532": [
+"Elizabeth Lake",
+"Green Valley",
+"Lake Hughes",
+"Leona Valley"
+],
+"93534": [
+"Lancaster",
+"Palmdale"
+],
+"93535": [
+"Lake Los Angeles",
+"Lancaster",
+"Palmdale"
+],
+"93536": [
+"Lake Hughes",
+"Lancaster",
+"Palmdale",
+"Quartz Hill",
+"Rosamond"
+],
+"93541": [
+"Lee Vining",
+"Mono City",
+"Virginia Lakes"
+],
+"93543": [
+"Littlerock",
+"Palmdale",
+"Sun Village"
+],
+"93544": [
+"Lake Los Angeles",
+"Pi\u00f1on Hills"
+],
+"93545": [
+"Keeler",
+"Lone Pine"
+],
+"93546": [
+"Aspen Springs",
+"Crowley Lake",
+"Mammoth Lakes",
+"McGee Creek",
+"Sunny Slopes",
+"Swall Meadows"
+],
+"93549": [
+"Cartago",
+"Keeler",
+"Olancha"
+],
+"93550": [
+"Acton",
+"Lancaster",
+"Palmdale"
+],
+"93551": [
+"Acton",
+"Agua Dulce",
+"Desert View Highlands",
+"Elizabeth Lake",
+"Green Valley",
+"Lancaster",
+"Leona Valley",
+"Palmdale",
+"Quartz Hill"
+],
+"93552": [
+"Lancaster",
+"Palmdale",
+"Sun Village"
+],
+"93554": [
+"California City",
+"Johannesburg",
+"Randsburg"
+],
+"93555": [
+"China Lake Acres",
+"Inyokern",
+"Ridgecrest",
+"Ridgecrest Heights"
+],
+"93558": [
+"Johannesburg"
+],
+"93560": [
+"Rosamond"
+],
+"93561": [
+"Bear Valley Springs",
+"Golden Hills",
+"Keene",
+"Mountain Meadows",
+"Stallion Springs",
+"Tehachapi"
+],
+"93562": [
+"Searles Valley",
+"Trona"
+],
+"93581": [
+"Bear Valley Springs",
+"Tehachapi"
+],
+"93591": [
+"Lake Los Angeles",
+"Lancaster",
+"Palmdale",
+"Sun Village"
+],
+"93601": [
+"Ahwahnee",
+"Nipinnawasee"
+],
+"93602": [
+"Auberry",
+"Shaver Lake"
+],
+"93603": [
+"Hartland"
+],
+"93604": [
+"Bass Lake",
+"Oakhurst"
+],
+"93605": [
+"Big Creek"
+],
+"93606": [
+"Biola"
+],
+"93608": [
+"Cantua Creek",
+"Three Rocks"
+],
+"93609": [
+"Caruthers"
+],
+"93610": [
+"Chowchilla",
+"Fairmead"
+],
+"93611": [
+"Clovis",
+"Fresno",
+"Tarpey Village"
+],
+"93612": [
+"Clovis",
+"Fresno",
+"Tarpey Village"
+],
+"93614": [
+"Ahwahnee",
+"Coarsegold",
+"North Fork",
+"Oakhurst",
+"Yosemite Lakes"
+],
+"93615": [
+"Cutler",
+"Monson",
+"Orosi",
+"Yettem"
+],
+"93616": [
+"Del Rey"
+],
+"93618": [
+"Delft Colony",
+"Dinuba",
+"El Monte Mobile Village",
+"London",
+"Monson",
+"Sultana"
+],
+"93619": [
+"Auberry",
+"Clovis",
+"Fresno"
+],
+"93620": [
+"Dos Palos",
+"Dos Palos Y",
+"South Dos Palos"
+],
+"93622": [
+"Firebaugh"
+],
+"93623": [
+"Fish Camp"
+],
+"93624": [
+"Westside"
+],
+"93625": [
+"Del Rey",
+"Fowler",
+"Selma"
+],
+"93626": [
+"Clovis",
+"Friant",
+"Millerton"
+],
+"93630": [
+"Biola",
+"Kerman"
+],
+"93631": [
+"Kingsburg",
+"London",
+"Selma",
+"Traver"
+],
+"93633": [
+"Wilsonia"
+],
+"93634": [
+"Big Creek"
+],
+"93635": [
+"Los Banos",
+"Santa Nella",
+"South Dos Palos",
+"Volta"
+],
+"93636": [
+"Bonadelle Ranchos",
+"Fresno",
+"Madera",
+"Madera Ranchos",
+"Parksdale",
+"Rolling Hills",
+"Yosemite Lakes"
+],
+"93637": [
+"Fairmead",
+"La Vina",
+"Madera",
+"Madera Acres",
+"Parkwood"
+],
+"93638": [
+"Chowchilla",
+"Fairmead",
+"Madera",
+"Madera Acres",
+"Parksdale"
+],
+"93640": [
+"Firebaugh",
+"Mendota"
+],
+"93641": [
+"Squaw Valley"
+],
+"93643": [
+"North Fork",
+"Oakhurst"
+],
+"93644": [
+"Ahwahnee",
+"Bass Lake",
+"Oakhurst"
+],
+"93645": [
+"North Fork"
+],
+"93646": [
+"Orange Cove",
+"Squaw Valley"
+],
+"93647": [
+"Cutler",
+"East Orosi",
+"Orosi",
+"Squaw Valley"
+],
+"93648": [
+"Parlier",
+"Sanger"
+],
+"93650": [
+"Fresno"
+],
+"93651": [
+"Auberry"
+],
+"93652": [
+"Raisin City"
+],
+"93653": [
+"Yosemite Lakes"
+],
+"93654": [
+"Dinuba",
+"Minkler",
+"Reedley",
+"Squaw Valley"
+],
+"93656": [
+"Lanare",
+"Riverdale"
+],
+"93657": [
+"Centerville",
+"Minkler",
+"Reedley",
+"Sanger",
+"Squaw Valley"
+],
+"93660": [
+"San Joaquin"
+],
+"93662": [
+"Fowler",
+"Kingsburg",
+"Parlier",
+"Selma"
+],
+"93664": [
+"Auberry",
+"Shaver Lake"
+],
+"93665": [
+"South Dos Palos"
+],
+"93666": [
+"Sultana"
+],
+"93667": [
+"Auberry"
+],
+"93668": [
+"Tranquillity"
+],
+"93669": [
+"Bass Lake",
+"North Fork"
+],
+"93670": [
+"Yettem"
+],
+"93673": [
+"Traver"
+],
+"93675": [
+"Squaw Valley"
+],
+"93701": [
+"Fresno"
+],
+"93702": [
+"Calwa",
+"Fresno"
+],
+"93703": [
+"Fresno",
+"Mayfair"
+],
+"93704": [
+"Fresno",
+"Old Fig Garden"
+],
+"93705": [
+"Fresno",
+"Old Fig Garden"
+],
+"93706": [
+"Easton",
+"Fresno",
+"Raisin City",
+"West Park"
+],
+"93710": [
+"Clovis",
+"Fresno"
+],
+"93711": [
+"Fresno",
+"Old Fig Garden"
+],
+"93720": [
+"Clovis",
+"Fort Washington",
+"Fresno"
+],
+"93721": [
+"Fresno"
+],
+"93722": [
+"Fresno"
+],
+"93723": [
+"Biola",
+"Fresno"
+],
+"93725": [
+"Bowles",
+"Calwa",
+"Easton",
+"Fresno",
+"Malaga",
+"Monmouth"
+],
+"93726": [
+"Clovis",
+"Fresno",
+"Old Fig Garden"
+],
+"93727": [
+"Clovis",
+"Fresno",
+"Sunnyside",
+"Tarpey Village"
+],
+"93728": [
+"Fresno"
+],
+"93730": [
+"Fort Washington",
+"Fresno"
+],
+"93737": [
+"Clovis",
+"Fresno"
+],
+"93740": [
+"Fresno"
+],
+"93741": [
+"Fresno"
+],
+"93901": [
+"Boronda",
+"Salinas"
+],
+"93905": [
+"Salinas"
+],
+"93906": [
+"Prunedale",
+"Salinas"
+],
+"93907": [
+"Boronda",
+"Castroville",
+"Elkhorn",
+"Prunedale",
+"Salinas"
+],
+"93908": [
+"Carmel Valley Village",
+"Chualar",
+"Gonzales",
+"Marina",
+"Prunedale",
+"Salinas",
+"Spreckels"
+],
+"93921": [
+"Carmel-by-the-Sea",
+"Del Monte Forest"
+],
+"93923": [
+"Carmel Valley Village",
+"Carmel-by-the-Sea",
+"Del Monte Forest",
+"Monterey"
+],
+"93924": [
+"Carmel Valley Village"
+],
+"93925": [
+"Chualar"
+],
+"93926": [
+"Gonzales",
+"Soledad"
+],
+"93927": [
+"Greenfield"
+],
+"93928": [
+"Fort Hunter Liggett"
+],
+"93930": [
+"King City",
+"Pine Canyon",
+"San Ardo",
+"San Lucas"
+],
+"93932": [
+"Lockwood"
+],
+"93933": [
+"Marina",
+"Seaside"
+],
+"93940": [
+"Carmel-by-the-Sea",
+"Del Monte Forest",
+"Del Rey Oaks",
+"Monterey",
+"Pacific Grove",
+"Seaside"
+],
+"93943": [
+"Monterey"
+],
+"93944": [
+"Del Monte Forest",
+"Monterey",
+"Pacific Grove"
+],
+"93950": [
+"Del Monte Forest",
+"Monterey",
+"Pacific Grove"
+],
+"93953": [
+"Carmel-by-the-Sea",
+"Del Monte Forest",
+"Monterey",
+"Pacific Grove"
+],
+"93954": [
+"San Lucas"
+],
+"93955": [
+"Del Rey Oaks",
+"Marina",
+"Monterey",
+"Sand City",
+"Seaside"
+],
+"93960": [
+"Greenfield",
+"Soledad"
+],
+"93962": [
+"Spreckels"
+],
+"94002": [
+"Belmont",
+"Foster City",
+"Highlands",
+"Redwood City",
+"San Carlos",
+"San Mateo"
+],
+"94005": [
+"Brisbane",
+"Daly City",
+"San Francisco",
+"South San Francisco"
+],
+"94010": [
+"Baywood Park",
+"Burlingame",
+"Highlands",
+"Hillsborough",
+"Millbrae",
+"Pacifica",
+"San Bruno",
+"San Mateo"
+],
+"94014": [
+"Brisbane",
+"Colma",
+"Daly City",
+"San Francisco",
+"South San Francisco"
+],
+"94015": [
+"Broadmoor",
+"Colma",
+"Daly City",
+"Pacifica",
+"San Francisco",
+"South San Francisco"
+],
+"94018": [
+"El Granada",
+"Half Moon Bay"
+],
+"94019": [
+"El Granada",
+"Half Moon Bay",
+"Moss Beach"
+],
+"94020": [
+"La Honda",
+"Loma Mar",
+"Palo Alto"
+],
+"94021": [
+"Loma Mar"
+],
+"94022": [
+"Los Altos",
+"Los Altos Hills",
+"Mountain View",
+"Palo Alto"
+],
+"94024": [
+"Cupertino",
+"Los Altos",
+"Los Altos Hills",
+"Loyola",
+"Mountain View",
+"Palo Alto",
+"Sunnyvale"
+],
+"94025": [
+"Atherton",
+"East Palo Alto",
+"Menlo Park",
+"North Fair Oaks",
+"Palo Alto",
+"Redwood City",
+"Stanford",
+"West Menlo Park",
+"Woodside"
+],
+"94027": [
+"Atherton",
+"Menlo Park",
+"North Fair Oaks",
+"Redwood City",
+"West Menlo Park",
+"Woodside"
+],
+"94028": [
+"Ladera",
+"Menlo Park",
+"Palo Alto",
+"Portola Valley",
+"Woodside"
+],
+"94030": [
+"Burlingame",
+"Millbrae",
+"San Bruno"
+],
+"94037": [
+"Montara",
+"Moss Beach"
+],
+"94038": [
+"El Granada",
+"Montara",
+"Moss Beach"
+],
+"94040": [
+"Los Altos",
+"Mountain View",
+"Palo Alto",
+"Sunnyvale"
+],
+"94041": [
+"Mountain View",
+"Sunnyvale"
+],
+"94043": [
+"Mountain View",
+"Palo Alto",
+"Sunnyvale"
+],
+"94044": [
+"Daly City",
+"Montara",
+"Pacifica",
+"San Bruno",
+"South San Francisco"
+],
+"94060": [
+"Loma Mar",
+"Pescadero"
+],
+"94061": [
+"Atherton",
+"Emerald Lake Hills",
+"North Fair Oaks",
+"Redwood City",
+"Woodside"
+],
+"94062": [
+"Atherton",
+"Emerald Lake Hills",
+"Highlands",
+"La Honda",
+"Menlo Park",
+"Portola Valley",
+"Redwood City",
+"San Carlos",
+"Woodside"
+],
+"94063": [
+"Atherton",
+"Menlo Park",
+"North Fair Oaks",
+"Redwood City",
+"San Carlos"
+],
+"94065": [
+"Belmont",
+"Foster City",
+"Redwood City",
+"San Carlos"
+],
+"94066": [
+"Millbrae",
+"Pacifica",
+"San Bruno",
+"South San Francisco"
+],
+"94070": [
+"Belmont",
+"Redwood City",
+"San Carlos"
+],
+"94080": [
+"Brisbane",
+"Colma",
+"Daly City",
+"Pacifica",
+"San Bruno",
+"South San Francisco"
+],
+"94085": [
+"Mountain View",
+"Santa Clara",
+"Sunnyvale"
+],
+"94086": [
+"Mountain View",
+"Santa Clara",
+"Sunnyvale"
+],
+"94087": [
+"Cupertino",
+"Los Altos",
+"Mountain View",
+"Santa Clara",
+"Sunnyvale"
+],
+"94089": [
+"San Jose",
+"Santa Clara",
+"Sunnyvale"
+],
+"94102": [
+"San Francisco"
+],
+"94103": [
+"San Francisco"
+],
+"94104": [
+"San Francisco"
+],
+"94105": [
+"San Francisco"
+],
+"94107": [
+"San Francisco"
+],
+"94108": [
+"San Francisco"
+],
+"94109": [
+"San Francisco"
+],
+"94110": [
+"San Francisco"
+],
+"94111": [
+"San Francisco"
+],
+"94112": [
+"Daly City",
+"San Francisco"
+],
+"94114": [
+"San Francisco"
+],
+"94115": [
+"San Francisco"
+],
+"94116": [
+"San Francisco"
+],
+"94117": [
+"San Francisco"
+],
+"94118": [
+"San Francisco"
+],
+"94121": [
+"San Francisco"
+],
+"94122": [
+"San Francisco"
+],
+"94123": [
+"San Francisco"
+],
+"94124": [
+"Brisbane",
+"San Francisco"
+],
+"94127": [
+"San Francisco"
+],
+"94128": [
+"Millbrae",
+"South San Francisco"
+],
+"94129": [
+"San Francisco"
+],
+"94130": [
+"San Francisco"
+],
+"94131": [
+"San Francisco"
+],
+"94132": [
+"Daly City",
+"San Francisco"
+],
+"94133": [
+"San Francisco"
+],
+"94134": [
+"Brisbane",
+"Daly City",
+"San Francisco"
+],
+"94158": [
+"San Francisco"
+],
+"94188": [
+"San Francisco"
+],
+"94301": [
+"East Palo Alto",
+"Menlo Park",
+"Palo Alto",
+"Stanford"
+],
+"94303": [
+"East Palo Alto",
+"Menlo Park",
+"Mountain View",
+"Palo Alto"
+],
+"94304": [
+"Los Altos Hills",
+"Menlo Park",
+"Palo Alto",
+"Portola Valley",
+"Stanford"
+],
+"94305": [
+"Menlo Park",
+"Palo Alto",
+"Stanford"
+],
+"94306": [
+"Los Altos",
+"Los Altos Hills",
+"Mountain View",
+"Palo Alto",
+"Stanford"
+],
+"94401": [
+"Burlingame",
+"San Mateo"
+],
+"94402": [
+"Baywood Park",
+"Burlingame",
+"Highlands",
+"Hillsborough",
+"San Mateo"
+],
+"94403": [
+"Belmont",
+"Foster City",
+"San Mateo"
+],
+"94404": [
+"Belmont",
+"Foster City",
+"Redwood City",
+"San Mateo"
+],
+"94501": [
+"Alameda",
+"Oakland",
+"San Francisco"
+],
+"94502": [
+"Alameda",
+"Oakland"
+],
+"94503": [
+"American Canyon",
+"Fairfield",
+"Green Valley",
+"Napa",
+"Vallejo"
+],
+"94505": [
+"Byron",
+"Discovery Bay",
+"Mountain House"
+],
+"94506": [
+"Blackhawk",
+"Camino Tassajara",
+"Danville",
+"Diablo",
+"San Ramon"
+],
+"94507": [
+"Alamo",
+"Castle Hill",
+"Danville",
+"Diablo",
+"Walnut Creek"
+],
+"94508": [
+"Angwin",
+"Deer Park"
+],
+"94509": [
+"Antioch",
+"Oakley",
+"Pittsburg"
+],
+"94510": [
+"Benicia",
+"Fairfield",
+"Vallejo"
+],
+"94511": [
+"Bethel Island"
+],
+"94513": [
+"Antioch",
+"Bethel Island",
+"Brentwood",
+"Byron",
+"Discovery Bay",
+"Knightsen",
+"Oakley"
+],
+"94514": [
+"Byron",
+"Discovery Bay",
+"Mountain House"
+],
+"94515": [
+"Angwin",
+"Calistoga",
+"Deer Park"
+],
+"94516": [
+"Moraga",
+"Oakland",
+"Orinda"
+],
+"94517": [
+"Clayton",
+"Concord",
+"North Gate"
+],
+"94518": [
+"Concord",
+"Pleasant Hill",
+"Walnut Creek"
+],
+"94519": [
+"Concord"
+],
+"94520": [
+"Bay Point",
+"Clyde",
+"Concord",
+"Pacheco",
+"Pittsburg",
+"Pleasant Hill",
+"Vine Hill"
+],
+"94521": [
+"Clayton",
+"Concord",
+"Walnut Creek"
+],
+"94523": [
+"Concord",
+"Contra Costa Centre",
+"Martinez",
+"Pacheco",
+"Pleasant Hill",
+"Reliez Valley",
+"Walnut Creek"
+],
+"94525": [
+"Crockett",
+"Rodeo"
+],
+"94526": [
+"Alamo",
+"Danville",
+"Diablo",
+"San Ramon"
+],
+"94528": [
+"Alamo",
+"Blackhawk",
+"Danville",
+"Diablo"
+],
+"94530": [
+"Albany",
+"East Richmond Heights",
+"El Cerrito",
+"Kensington",
+"Richmond"
+],
+"94531": [
+"Antioch",
+"Brentwood"
+],
+"94533": [
+"Fairfield",
+"Suisun City",
+"Vacaville"
+],
+"94534": [
+"Fairfield",
+"Green Valley",
+"Suisun City",
+"Vacaville",
+"Vallejo"
+],
+"94535": [
+"Fairfield",
+"Suisun City"
+],
+"94536": [
+"Fremont",
+"Newark",
+"Sunol",
+"Union City"
+],
+"94538": [
+"Fremont",
+"Milpitas",
+"Newark",
+"San Jose"
+],
+"94539": [
+"Fremont",
+"Milpitas",
+"Sunol"
+],
+"94541": [
+"Ashland",
+"Castro Valley",
+"Cherryland",
+"Fairview",
+"Hayward",
+"San Lorenzo"
+],
+"94542": [
+"Castro Valley",
+"Fairview",
+"Hayward",
+"Union City"
+],
+"94544": [
+"Hayward",
+"Union City"
+],
+"94545": [
+"Hayward",
+"San Leandro",
+"San Lorenzo",
+"Union City"
+],
+"94546": [
+"Ashland",
+"Castro Valley",
+"Cherryland",
+"Fairview",
+"Hayward",
+"Oakland"
+],
+"94547": [
+"Hercules",
+"Pinole",
+"Rodeo"
+],
+"94548": [
+"Knightsen",
+"Oakley"
+],
+"94549": [
+"Acalanes Ridge",
+"Lafayette",
+"Martinez",
+"Moraga",
+"Orinda",
+"Pleasant Hill",
+"Reliez Valley",
+"Saranap",
+"Walnut Creek"
+],
+"94550": [
+"Livermore",
+"Pleasanton",
+"Sunol"
+],
+"94551": [
+"Dublin",
+"Livermore",
+"Pleasanton"
+],
+"94552": [
+"Castro Valley",
+"Dublin",
+"Fairview",
+"Fremont",
+"Hayward",
+"Norris Canyon",
+"San Ramon",
+"Sunol",
+"Union City"
+],
+"94553": [
+"Alhambra Valley",
+"Clyde",
+"Concord",
+"Crockett",
+"Hercules",
+"Martinez",
+"Mountain View",
+"Pacheco",
+"Pleasant Hill",
+"Port Costa",
+"Reliez Valley",
+"Richmond",
+"Vine Hill"
+],
+"94555": [
+"Fremont",
+"Hayward",
+"Menlo Park",
+"Newark",
+"Union City"
+],
+"94556": [
+"Lafayette",
+"Moraga",
+"Orinda",
+"Walnut Creek"
+],
+"94558": [
+"American Canyon",
+"Moskowite Corner",
+"Napa",
+"Oakville",
+"Rutherford",
+"Silverado Resort",
+"Yountville"
+],
+"94559": [
+"American Canyon",
+"Green Valley",
+"Napa"
+],
+"94560": [
+"Fremont",
+"Newark"
+],
+"94561": [
+"Antioch",
+"Bethel Island",
+"Brentwood",
+"Knightsen",
+"Oakley"
+],
+"94562": [
+"Oakville"
+],
+"94563": [
+"Berkeley",
+"Lafayette",
+"Moraga",
+"Oakland",
+"Orinda",
+"Richmond"
+],
+"94564": [
+"Bayview",
+"El Sobrante",
+"Hercules",
+"Pinole",
+"Richmond",
+"Tara Hills"
+],
+"94565": [
+"Antioch",
+"Bay Point",
+"Clayton",
+"Clyde",
+"Concord",
+"Pittsburg"
+],
+"94566": [
+"Livermore",
+"Pleasanton",
+"Sunol"
+],
+"94568": [
+"Dublin",
+"Norris Canyon",
+"Pleasanton",
+"San Ramon"
+],
+"94569": [
+"Crockett",
+"Port Costa"
+],
+"94571": [
+"Rio Vista"
+],
+"94572": [
+"Crockett",
+"Hercules",
+"Rodeo"
+],
+"94573": [
+"Rutherford"
+],
+"94574": [
+"Deer Park",
+"Rutherford",
+"St. Helena"
+],
+"94575": [
+"Moraga"
+],
+"94576": [
+"Deer Park"
+],
+"94577": [
+"Castro Valley",
+"Oakland",
+"San Leandro"
+],
+"94578": [
+"Ashland",
+"Castro Valley",
+"San Leandro"
+],
+"94579": [
+"Ashland",
+"San Leandro",
+"San Lorenzo"
+],
+"94580": [
+"Ashland",
+"Cherryland",
+"Hayward",
+"San Leandro",
+"San Lorenzo"
+],
+"94582": [
+"Camino Tassajara",
+"Danville",
+"Dublin",
+"San Ramon"
+],
+"94583": [
+"Alamo",
+"Danville",
+"Dublin",
+"Norris Canyon",
+"San Ramon",
+"Walnut Creek"
+],
+"94585": [
+"Fairfield",
+"Suisun City"
+],
+"94586": [
+"Fremont",
+"Hayward",
+"Pleasanton",
+"Sunol"
+],
+"94587": [
+"Fremont",
+"Hayward",
+"Union City"
+],
+"94588": [
+"Blackhawk",
+"Dublin",
+"Hayward",
+"Livermore",
+"Pleasanton",
+"Sunol"
+],
+"94589": [
+"American Canyon",
+"Vallejo"
+],
+"94590": [
+"Vallejo"
+],
+"94591": [
+"Benicia",
+"Fairfield",
+"Vallejo"
+],
+"94592": [
+"Vallejo"
+],
+"94595": [
+"Acalanes Ridge",
+"Alamo",
+"Castle Hill",
+"Lafayette",
+"Saranap",
+"Walnut Creek"
+],
+"94596": [
+"Alamo",
+"Contra Costa Centre",
+"San Miguel",
+"Shell Ridge",
+"Walnut Creek"
+],
+"94597": [
+"Acalanes Ridge",
+"Concord",
+"Contra Costa Centre",
+"Lafayette",
+"Pleasant Hill",
+"Reliez Valley",
+"Saranap",
+"Walnut Creek"
+],
+"94598": [
+"Alamo",
+"Concord",
+"Contra Costa Centre",
+"North Gate",
+"Shell Ridge",
+"Walnut Creek"
+],
+"94599": [
+"Yountville"
+],
+"94601": [
+"Alameda",
+"Oakland"
+],
+"94602": [
+"Oakland",
+"Piedmont"
+],
+"94603": [
+"Oakland",
+"San Leandro"
+],
+"94605": [
+"Castro Valley",
+"Oakland",
+"San Leandro"
+],
+"94606": [
+"Alameda",
+"Oakland"
+],
+"94607": [
+"Alameda",
+"Emeryville",
+"Oakland",
+"San Francisco"
+],
+"94608": [
+"Berkeley",
+"Emeryville",
+"Oakland"
+],
+"94609": [
+"Berkeley",
+"Oakland"
+],
+"94610": [
+"Oakland",
+"Piedmont"
+],
+"94611": [
+"Oakland",
+"Orinda",
+"Piedmont"
+],
+"94612": [
+"Oakland"
+],
+"94613": [
+"Oakland"
+],
+"94618": [
+"Berkeley",
+"Oakland",
+"Piedmont"
+],
+"94619": [
+"Oakland"
+],
+"94621": [
+"Alameda",
+"Oakland",
+"San Leandro"
+],
+"94702": [
+"Berkeley",
+"Oakland"
+],
+"94703": [
+"Berkeley",
+"Oakland"
+],
+"94704": [
+"Berkeley",
+"Oakland"
+],
+"94705": [
+"Berkeley",
+"Oakland"
+],
+"94706": [
+"Albany",
+"Berkeley",
+"El Cerrito",
+"Kensington",
+"Richmond"
+],
+"94707": [
+"Albany",
+"Berkeley",
+"El Cerrito",
+"Kensington",
+"Richmond"
+],
+"94708": [
+"Berkeley",
+"Kensington",
+"Oakland",
+"Richmond"
+],
+"94709": [
+"Berkeley"
+],
+"94710": [
+"Albany",
+"Berkeley",
+"Emeryville",
+"Oakland",
+"Richmond"
+],
+"94720": [
+"Berkeley",
+"Oakland"
+],
+"94801": [
+"Albany",
+"Bayview",
+"Montalvin Manor",
+"North Richmond",
+"Richmond",
+"San Francisco",
+"San Pablo"
+],
+"94803": [
+"East Richmond Heights",
+"El Sobrante",
+"Pinole",
+"Richmond",
+"Rollingwood",
+"San Pablo"
+],
+"94804": [
+"Albany",
+"El Cerrito",
+"Richmond",
+"San Pablo"
+],
+"94805": [
+"East Richmond Heights",
+"El Cerrito",
+"El Sobrante",
+"Richmond",
+"San Pablo"
+],
+"94806": [
+"Bayview",
+"East Richmond Heights",
+"El Sobrante",
+"Montalvin Manor",
+"North Richmond",
+"Pinole",
+"Richmond",
+"Rollingwood",
+"San Pablo",
+"Tara Hills"
+],
+"94901": [
+"Kentfield",
+"Larkspur",
+"Ross",
+"San Anselmo",
+"San Rafael",
+"Santa Venetia"
+],
+"94903": [
+"Lucas Valley-Marinwood",
+"Novato",
+"San Anselmo",
+"San Rafael",
+"Santa Venetia",
+"Sleepy Hollow"
+],
+"94904": [
+"Corte Madera",
+"Kentfield",
+"Larkspur",
+"Ross",
+"San Rafael"
+],
+"94920": [
+"Belvedere",
+"Corte Madera",
+"San Francisco",
+"Strawberry",
+"Tiburon"
+],
+"94922": [
+"Bodega"
+],
+"94923": [
+"Bodega",
+"Bodega Bay",
+"Carmet",
+"Salmon Creek",
+"Sereno del Mar"
+],
+"94924": [
+"Bolinas"
+],
+"94925": [
+"Corte Madera",
+"Larkspur",
+"Mill Valley",
+"Strawberry",
+"Tiburon"
+],
+"94928": [
+"Cotati",
+"Rohnert Park",
+"Sonoma State University"
+],
+"94929": [
+"Dillon Beach"
+],
+"94930": [
+"Fairfax",
+"Ross",
+"San Anselmo",
+"Sleepy Hollow",
+"Woodacre"
+],
+"94931": [
+"Cotati",
+"Penngrove",
+"Rohnert Park"
+],
+"94933": [
+"Lagunitas-Forest Knolls",
+"San Geronimo"
+],
+"94937": [
+"Inverness"
+],
+"94938": [
+"Lagunitas-Forest Knolls"
+],
+"94939": [
+"Corte Madera",
+"Kentfield",
+"Larkspur",
+"Mill Valley",
+"San Rafael"
+],
+"94940": [
+"Inverness",
+"Point Reyes Station"
+],
+"94941": [
+"Alto",
+"Corte Madera",
+"Kentfield",
+"Lagunitas-Forest Knolls",
+"Larkspur",
+"Marin City",
+"Mill Valley",
+"Muir Beach",
+"San Geronimo",
+"Sausalito",
+"Stinson Beach",
+"Strawberry",
+"Tamalpais-Homestead Valley",
+"Tiburon",
+"Woodacre"
+],
+"94945": [
+"Black Point-Green Point",
+"Novato"
+],
+"94946": [
+"Lagunitas-Forest Knolls",
+"Lucas Valley-Marinwood",
+"Nicasio",
+"Sleepy Hollow"
+],
+"94947": [
+"Lucas Valley-Marinwood",
+"Novato"
+],
+"94949": [
+"Lucas Valley-Marinwood",
+"Novato"
+],
+"94951": [
+"Penngrove",
+"Petaluma",
+"Rohnert Park",
+"Sonoma State University"
+],
+"94952": [
+"Bloomfield",
+"Bodega Bay",
+"Dillon Beach",
+"Novato",
+"Petaluma",
+"Petaluma Center",
+"Valley Ford"
+],
+"94954": [
+"Black Point-Green Point",
+"Glen Ellen",
+"Penngrove",
+"Petaluma",
+"Temelec"
+],
+"94956": [
+"Inverness",
+"Point Reyes Station"
+],
+"94957": [
+"Kentfield",
+"Ross",
+"San Anselmo",
+"San Rafael"
+],
+"94960": [
+"Fairfax",
+"Ross",
+"San Anselmo",
+"San Rafael",
+"Sleepy Hollow"
+],
+"94963": [
+"Lagunitas-Forest Knolls",
+"San Geronimo",
+"Woodacre"
+],
+"94964": [
+"Corte Madera",
+"Larkspur",
+"San Rafael"
+],
+"94965": [
+"Belvedere",
+"Marin City",
+"Muir Beach",
+"San Francisco",
+"Sausalito",
+"Strawberry",
+"Tamalpais-Homestead Valley"
+],
+"94970": [
+"Bolinas",
+"Stinson Beach"
+],
+"94971": [
+"Dillon Beach",
+"Tomales"
+],
+"94972": [
+"Bodega",
+"Valley Ford"
+],
+"94973": [
+"Lagunitas-Forest Knolls",
+"San Geronimo",
+"Sleepy Hollow",
+"Woodacre"
+],
+"95002": [
+"Fremont",
+"San Jose",
+"Santa Clara",
+"Sunnyvale"
+],
+"95003": [
+"Aptos",
+"Aptos Hills-Larkin Valley",
+"Capitola",
+"Corralitos",
+"Day Valley",
+"La Selva Beach",
+"Rio del Mar",
+"Seacliff",
+"Soquel"
+],
+"95004": [
+"Aromas",
+"Prunedale"
+],
+"95005": [
+"Ben Lomond",
+"Boulder Creek",
+"Brookdale",
+"Lompico"
+],
+"95006": [
+"Boulder Creek",
+"Brookdale"
+],
+"95007": [
+"Boulder Creek",
+"Brookdale"
+],
+"95008": [
+"Campbell",
+"Los Gatos",
+"San Jose"
+],
+"95010": [
+"Capitola",
+"Live Oak",
+"Pleasure Point",
+"Seacliff",
+"Soquel"
+],
+"95012": [
+"Castroville",
+"Elkhorn",
+"Prunedale"
+],
+"95013": [
+"San Jose"
+],
+"95014": [
+"Cupertino",
+"Los Altos",
+"Loyola",
+"Palo Alto",
+"San Jose",
+"Santa Clara",
+"Saratoga",
+"Sunnyvale"
+],
+"95017": [
+"Bonny Doon",
+"Davenport"
+],
+"95018": [
+"Ben Lomond",
+"Bonny Doon",
+"Felton",
+"Lompico",
+"Mount Hermon",
+"Zayante"
+],
+"95019": [
+"Amesti",
+"Freedom",
+"Watsonville"
+],
+"95020": [
+"Gilroy",
+"San Martin"
+],
+"95023": [
+"Hollister",
+"Ridgemark",
+"Tres Pinos"
+],
+"95030": [
+"Los Gatos",
+"Monte Sereno",
+"Saratoga"
+],
+"95032": [
+"Campbell",
+"Los Gatos",
+"Monte Sereno",
+"San Jose",
+"Saratoga"
+],
+"95033": [
+"Day Valley",
+"Lexington Hills",
+"Lompico",
+"Los Gatos",
+"Palo Alto"
+],
+"95035": [
+"Fremont",
+"Milpitas",
+"San Jose"
+],
+"95037": [
+"Morgan Hill",
+"San Jose",
+"San Martin"
+],
+"95039": [
+"Castroville",
+"Elkhorn",
+"Moss Landing",
+"Pajaro Dunes",
+"Prunedale",
+"Watsonville"
+],
+"95041": [
+"Felton",
+"Mount Hermon"
+],
+"95045": [
+"Aromas",
+"Hollister",
+"Prunedale",
+"San Juan Bautista"
+],
+"95046": [
+"Morgan Hill",
+"San Martin"
+],
+"95050": [
+"San Jose",
+"Santa Clara"
+],
+"95051": [
+"Cupertino",
+"San Jose",
+"Santa Clara",
+"Sunnyvale"
+],
+"95053": [
+"Santa Clara"
+],
+"95054": [
+"San Jose",
+"Santa Clara",
+"Sunnyvale"
+],
+"95060": [
+"Ben Lomond",
+"Bonny Doon",
+"Boulder Creek",
+"Brookdale",
+"Davenport",
+"Felton",
+"Paradise Park",
+"Pasatiempo",
+"Santa Cruz",
+"Scotts Valley"
+],
+"95062": [
+"Capitola",
+"Live Oak",
+"Pleasure Point",
+"Santa Cruz",
+"Soquel",
+"Twin Lakes"
+],
+"95064": [
+"Santa Cruz"
+],
+"95065": [
+"Live Oak",
+"Santa Cruz",
+"Scotts Valley",
+"Soquel"
+],
+"95066": [
+"Felton",
+"Mount Hermon",
+"Paradise Park",
+"Scotts Valley",
+"Zayante"
+],
+"95070": [
+"Campbell",
+"Cupertino",
+"Los Gatos",
+"Monte Sereno",
+"San Jose",
+"Saratoga"
+],
+"95073": [
+"Aptos",
+"Capitola",
+"Day Valley",
+"Live Oak",
+"Seacliff",
+"Soquel"
+],
+"95075": [
+"Tres Pinos"
+],
+"95076": [
+"Amesti",
+"Aptos",
+"Aptos Hills-Larkin Valley",
+"Aromas",
+"Corralitos",
+"Day Valley",
+"Elkhorn",
+"Freedom",
+"Interlaken",
+"La Selva Beach",
+"Las Lomas",
+"Pajaro",
+"Pajaro Dunes",
+"Prunedale",
+"Rio del Mar",
+"Watsonville"
+],
+"95110": [
+"San Jose",
+"Santa Clara"
+],
+"95111": [
+"San Jose"
+],
+"95112": [
+"San Jose"
+],
+"95113": [
+"San Jose"
+],
+"95116": [
+"San Jose"
+],
+"95117": [
+"Campbell",
+"San Jose",
+"Santa Clara"
+],
+"95118": [
+"San Jose"
+],
+"95119": [
+"San Jose"
+],
+"95120": [
+"Los Gatos",
+"San Jose"
+],
+"95121": [
+"San Jose"
+],
+"95122": [
+"San Jose"
+],
+"95123": [
+"San Jose"
+],
+"95124": [
+"Cambrian Park",
+"Campbell",
+"Los Gatos",
+"San Jose"
+],
+"95125": [
+"Campbell",
+"San Jose"
+],
+"95126": [
+"Burbank",
+"Campbell",
+"San Jose",
+"Santa Clara"
+],
+"95127": [
+"Alum Rock",
+"East Foothills",
+"San Jose"
+],
+"95128": [
+"Burbank",
+"Campbell",
+"Fruitdale",
+"San Jose",
+"Santa Clara"
+],
+"95129": [
+"Cupertino",
+"San Jose",
+"Saratoga"
+],
+"95130": [
+"Campbell",
+"San Jose",
+"Saratoga"
+],
+"95131": [
+"Milpitas",
+"San Jose",
+"Santa Clara"
+],
+"95132": [
+"East Foothills",
+"Milpitas",
+"San Jose"
+],
+"95133": [
+"Alum Rock",
+"San Jose"
+],
+"95134": [
+"Fremont",
+"Milpitas",
+"San Jose",
+"Santa Clara"
+],
+"95135": [
+"San Jose"
+],
+"95136": [
+"San Jose"
+],
+"95138": [
+"San Jose"
+],
+"95139": [
+"San Jose"
+],
+"95140": [
+"San Jose"
+],
+"95148": [
+"San Jose"
+],
+"95202": [
+"Stockton"
+],
+"95203": [
+"Country Club",
+"Stockton"
+],
+"95204": [
+"Country Club",
+"Stockton"
+],
+"95205": [
+"August",
+"Garden Acres",
+"Kennedy",
+"Stockton"
+],
+"95206": [
+"Discovery Bay",
+"French Camp",
+"Kennedy",
+"Lathrop",
+"Stockton",
+"Taft Mosswood"
+],
+"95207": [
+"Country Club",
+"Lincoln Village",
+"Stockton"
+],
+"95209": [
+"Stockton"
+],
+"95210": [
+"Stockton"
+],
+"95211": [
+"Stockton"
+],
+"95212": [
+"Morada",
+"Stockton",
+"Waterloo"
+],
+"95215": [
+"August",
+"Farmington",
+"Garden Acres",
+"Kennedy",
+"Linden",
+"Stockton",
+"Waterloo"
+],
+"95219": [
+"Bethel Island",
+"Country Club",
+"Discovery Bay",
+"Oakley",
+"Stockton",
+"Terminous"
+],
+"95220": [
+"Acampo",
+"Collierville",
+"Dogtown",
+"Galt",
+"Lockeford",
+"Lodi",
+"Woodbridge"
+],
+"95221": [
+"Angels"
+],
+"95222": [
+"Angels",
+"Copperopolis",
+"San Andreas",
+"Vallecito"
+],
+"95223": [
+"Arnold",
+"Avery",
+"Bear Valley",
+"Dorrington"
+],
+"95224": [
+"Arnold",
+"Avery",
+"Hathaway Pines"
+],
+"95225": [
+"Campo Seco",
+"Valley Springs"
+],
+"95226": [
+"Campo Seco"
+],
+"95227": [
+"Camanche Village",
+"Dogtown",
+"Lockeford",
+"Wallace"
+],
+"95228": [
+"Copperopolis"
+],
+"95230": [
+"Farmington",
+"Peters"
+],
+"95231": [
+"French Camp",
+"Lathrop",
+"Stockton"
+],
+"95232": [
+"Glencoe",
+"Rail Road Flat",
+"Wilseyville"
+],
+"95233": [
+"Forest Meadows",
+"Hathaway Pines"
+],
+"95236": [
+"Farmington",
+"Linden",
+"Peters",
+"Wallace",
+"Waterloo"
+],
+"95237": [
+"Lockeford",
+"Victor"
+],
+"95240": [
+"Lockeford",
+"Lodi",
+"Morada",
+"Stockton",
+"Victor"
+],
+"95242": [
+"Lodi",
+"Stockton",
+"Terminous",
+"Thornton",
+"Woodbridge"
+],
+"95245": [
+"Glencoe",
+"Mokelumne Hill",
+"Paloma",
+"Rail Road Flat",
+"Wilseyville"
+],
+"95246": [
+"Mountain Ranch",
+"Sheep Ranch"
+],
+"95247": [
+"Angels",
+"Avery",
+"Douglas Flat",
+"Forest Meadows",
+"Hathaway Pines",
+"Murphys",
+"Vallecito"
+],
+"95248": [
+"Rail Road Flat",
+"Wilseyville"
+],
+"95249": [
+"Mountain Ranch",
+"San Andreas",
+"Sheep Ranch"
+],
+"95251": [
+"Douglas Flat",
+"Murphys",
+"Vallecito"
+],
+"95252": [
+"Paloma",
+"Rancho Calaveras",
+"San Andreas",
+"Valley Springs",
+"Wallace"
+],
+"95253": [
+"Lockeford",
+"Victor"
+],
+"95254": [
+"Wallace"
+],
+"95255": [
+"Glencoe",
+"Rail Road Flat",
+"West Point",
+"Wilseyville"
+],
+"95257": [
+"Rail Road Flat",
+"West Point",
+"Wilseyville"
+],
+"95258": [
+"Lodi",
+"Woodbridge"
+],
+"95301": [
+"Atwater",
+"Franklin",
+"McSwain",
+"Winton"
+],
+"95303": [
+"Ballico",
+"Cressey",
+"Livingston"
+],
+"95304": [
+"Lathrop",
+"Mountain House",
+"Tracy"
+],
+"95305": [
+"Chinese Camp",
+"Groveland"
+],
+"95306": [
+"Catheys Valley"
+],
+"95307": [
+"Bystrom",
+"Ceres",
+"Cowan",
+"Keyes",
+"Modesto",
+"Monterey Park Tract",
+"Parklawn"
+],
+"95309": [
+"Chinese Camp"
+],
+"95310": [
+"Columbia"
+],
+"95311": [
+"Coulterville",
+"Greeley Hill",
+"Lake Don Pedro"
+],
+"95312": [
+"Cressey"
+],
+"95313": [
+"Crows Landing",
+"Modesto"
+],
+"95315": [
+"Ballico",
+"Delhi",
+"Livingston"
+],
+"95316": [
+"Denair",
+"Turlock"
+],
+"95317": [
+"El Nido"
+],
+"95318": [
+"El Portal",
+"Yosemite West"
+],
+"95319": [
+"Empire",
+"Modesto"
+],
+"95320": [
+"Del Rio",
+"Escalon",
+"Farmington",
+"Riverbank"
+],
+"95321": [
+"Buck Meadows",
+"Greeley Hill",
+"Groveland",
+"Pine Mountain Lake"
+],
+"95322": [
+"Gustine",
+"Santa Nella"
+],
+"95323": [
+"Hickman",
+"Waterford"
+],
+"95324": [
+"Hilmar-Irwin"
+],
+"95325": [
+"Hornitos"
+],
+"95326": [
+"Ceres",
+"Hughson",
+"Keyes"
+],
+"95327": [
+"Chinese Camp",
+"Copperopolis",
+"Jamestown",
+"Sonora",
+"Tuttletown"
+],
+"95328": [
+"Keyes"
+],
+"95329": [
+"La Grange",
+"Lake Don Pedro"
+],
+"95330": [
+"Lathrop",
+"Manteca"
+],
+"95333": [
+"Le Grand",
+"Planada"
+],
+"95334": [
+"Cressey",
+"Livingston"
+],
+"95335": [
+"Cold Springs",
+"Long Barn",
+"Mi-Wuk Village",
+"Sierra Village"
+],
+"95336": [
+"French Camp",
+"Lathrop",
+"Manteca",
+"Stockton"
+],
+"95337": [
+"Lathrop",
+"Manteca"
+],
+"95338": [
+"Bear Valley",
+"Bootjack",
+"Catheys Valley",
+"Hornitos",
+"Lake Don Pedro",
+"Mariposa",
+"Midpines",
+"Mt. Bullion"
+],
+"95340": [
+"Bear Creek",
+"Merced",
+"Planada",
+"Tuttle",
+"University of California-Merced"
+],
+"95341": [
+"McSwain",
+"Merced",
+"Tuttle"
+],
+"95345": [
+"Midpines"
+],
+"95346": [
+"Long Barn",
+"Mi-Wuk Village",
+"Sierra Village"
+],
+"95348": [
+"Atwater",
+"Franklin",
+"Merced",
+"Snelling"
+],
+"95350": [
+"Modesto"
+],
+"95351": [
+"Bystrom",
+"Ceres",
+"Modesto",
+"Parklawn",
+"Riverdale Park",
+"Rouse",
+"West Modesto"
+],
+"95354": [
+"Airport",
+"Bystrom",
+"Modesto"
+],
+"95355": [
+"Modesto"
+],
+"95356": [
+"Del Rio",
+"Modesto",
+"Salida"
+],
+"95357": [
+"Ceres",
+"Empire",
+"Modesto",
+"Riverbank"
+],
+"95358": [
+"Bret Harte",
+"Ceres",
+"Cowan",
+"Modesto",
+"Parklawn",
+"Ripon",
+"Riverdale Park",
+"Salida",
+"West Modesto"
+],
+"95360": [
+"Crows Landing",
+"Newman"
+],
+"95361": [
+"East Oakdale",
+"Knights Ferry",
+"Oakdale",
+"Orange Blossom",
+"Riverbank",
+"Valley Home"
+],
+"95363": [
+"Diablo Grande",
+"Grayson",
+"Modesto",
+"Patterson",
+"Westley"
+],
+"95364": [
+"Strawberry"
+],
+"95365": [
+"Planada"
+],
+"95366": [
+"Manteca",
+"Ripon"
+],
+"95367": [
+"Riverbank"
+],
+"95368": [
+"Modesto",
+"Ripon",
+"Salida"
+],
+"95369": [
+"Lake Don Pedro",
+"Snelling"
+],
+"95370": [
+"Cedar Ridge",
+"Columbia",
+"East Sonora",
+"Jamestown",
+"Mono Vista",
+"Phoenix Lake",
+"Sonora",
+"Soulsbyville",
+"Tuttletown",
+"Twain Harte"
+],
+"95372": [
+"Mono Vista",
+"Soulsbyville",
+"Twain Harte"
+],
+"95374": [
+"Stevinson"
+],
+"95375": [
+"Cold Springs",
+"Strawberry"
+],
+"95376": [
+"Tracy"
+],
+"95377": [
+"Mountain House",
+"Tracy"
+],
+"95379": [
+"Pine Mountain Lake",
+"Soulsbyville",
+"Tuolumne City"
+],
+"95380": [
+"Ballico",
+"Delhi",
+"Denair",
+"Keyes",
+"Turlock"
+],
+"95382": [
+"Denair",
+"Keyes",
+"Turlock"
+],
+"95383": [
+"Cedar Ridge",
+"Mi-Wuk Village",
+"Mono Vista",
+"Sierra Village",
+"Soulsbyville",
+"Twain Harte"
+],
+"95386": [
+"Waterford"
+],
+"95387": [
+"Patterson",
+"Westley"
+],
+"95388": [
+"Atwater",
+"Cressey",
+"Winton"
+],
+"95389": [
+"El Portal",
+"Foresta",
+"Wawona",
+"Yosemite Valley",
+"Yosemite West"
+],
+"95391": [
+"Mountain House"
+],
+"95401": [
+"Forestville",
+"Santa Rosa",
+"Sebastopol"
+],
+"95403": [
+"Fulton",
+"Larkfield-Wikiup",
+"Santa Rosa",
+"Windsor"
+],
+"95404": [
+"Larkfield-Wikiup",
+"Rohnert Park",
+"Santa Rosa",
+"Sonoma State University"
+],
+"95405": [
+"Santa Rosa"
+],
+"95407": [
+"Rohnert Park",
+"Santa Rosa",
+"Sebastopol"
+],
+"95409": [
+"Kenwood",
+"Santa Rosa"
+],
+"95410": [
+"Albion"
+],
+"95412": [
+"Sea Ranch"
+],
+"95415": [
+"Boonville",
+"Philo"
+],
+"95419": [
+"Occidental"
+],
+"95420": [
+"Caspar"
+],
+"95421": [
+"Cazadero",
+"Guerneville",
+"Jenner",
+"Sea Ranch",
+"Timber Cove"
+],
+"95422": [
+"Clearlake",
+"Clearlake Oaks",
+"Lower Lake"
+],
+"95423": [
+"Clearlake",
+"Clearlake Oaks",
+"Spring Valley"
+],
+"95425": [
+"Cloverdale"
+],
+"95426": [
+"Cobb"
+],
+"95427": [
+"Comptche"
+],
+"95428": [
+"Covelo"
+],
+"95430": [
+"Monte Rio"
+],
+"95431": [
+"Eldridge"
+],
+"95436": [
+"Forestville",
+"Guerneville",
+"Windsor"
+],
+"95437": [
+"Caspar",
+"Cleone",
+"Fort Bragg"
+],
+"95439": [
+"Fulton",
+"Larkfield-Wikiup",
+"Santa Rosa"
+],
+"95441": [
+"Geyserville"
+],
+"95442": [
+"Eldridge",
+"Glen Ellen",
+"Kenwood"
+],
+"95443": [
+"Lucerne"
+],
+"95444": [
+"Graton"
+],
+"95445": [
+"Anchor Bay",
+"Sea Ranch"
+],
+"95446": [
+"Cazadero",
+"Guerneville",
+"Monte Rio"
+],
+"95448": [
+"Forestville",
+"Healdsburg",
+"Windsor"
+],
+"95449": [
+"Hopland"
+],
+"95450": [
+"Jenner",
+"Sea Ranch",
+"Timber Cove"
+],
+"95451": [
+"Clearlake Riviera",
+"Kelseyville",
+"Soda Bay"
+],
+"95452": [
+"Kenwood",
+"Santa Rosa"
+],
+"95453": [
+"Kelseyville",
+"Lakeport",
+"North Lakeport"
+],
+"95454": [
+"Laytonville"
+],
+"95456": [
+"Albion",
+"Little River"
+],
+"95457": [
+"Clearlake",
+"Clearlake Riviera",
+"Hidden Valley Lake",
+"Lower Lake"
+],
+"95458": [
+"Lucerne",
+"Nice"
+],
+"95459": [
+"Manchester"
+],
+"95460": [
+"Caspar",
+"Little River",
+"Mendocino"
+],
+"95461": [
+"Cobb",
+"Hidden Valley Lake",
+"Middletown"
+],
+"95462": [
+"Guerneville",
+"Monte Rio"
+],
+"95464": [
+"Lucerne",
+"Nice"
+],
+"95465": [
+"Bodega",
+"Carmet",
+"Jenner",
+"Monte Rio",
+"Occidental",
+"Salmon Creek",
+"Sereno del Mar"
+],
+"95466": [
+"Philo"
+],
+"95467": [
+"Hidden Valley Lake"
+],
+"95468": [
+"Point Arena"
+],
+"95469": [
+"Potter Valley"
+],
+"95470": [
+"Calpella",
+"Redwood Valley"
+],
+"95471": [
+"Guerneville"
+],
+"95472": [
+"Bloomfield",
+"Forestville",
+"Graton",
+"Monte Rio",
+"Occidental",
+"Santa Rosa",
+"Sebastopol"
+],
+"95476": [
+"Black Point-Green Point",
+"Boyes Hot Springs",
+"El Verano",
+"Eldridge",
+"Fetters Hot Springs-Agua Caliente",
+"Glen Ellen",
+"Sonoma",
+"Temelec"
+],
+"95482": [
+"Calpella",
+"Hopland",
+"Talmage",
+"Ukiah"
+],
+"95485": [
+"Nice",
+"North Lakeport",
+"Upper Lake"
+],
+"95486": [
+"Monte Rio"
+],
+"95488": [
+"Leggett"
+],
+"95490": [
+"Brooktrails",
+"Willits"
+],
+"95492": [
+"Fulton",
+"Larkfield-Wikiup",
+"Windsor"
+],
+"95497": [
+"Sea Ranch"
+],
+"95501": [
+"Eureka",
+"Myrtletown"
+],
+"95503": [
+"Bayview",
+"Cutten",
+"Eureka",
+"Fields Landing",
+"Humboldt Hill",
+"Indianola",
+"Myrtletown",
+"Pine Hills"
+],
+"95511": [
+"Alderpoint"
+],
+"95519": [
+"Arcata",
+"Fieldbrook",
+"McKinleyville",
+"Westhaven-Moonstone"
+],
+"95521": [
+"Arcata",
+"Blue Lake",
+"Eureka",
+"Manila",
+"McKinleyville",
+"Samoa"
+],
+"95524": [
+"Arcata",
+"Eureka",
+"Indianola"
+],
+"95525": [
+"Blue Lake"
+],
+"95526": [
+"Mad River"
+],
+"95527": [
+"Burnt Ranch",
+"Trinity Village"
+],
+"95528": [
+"Hydesville"
+],
+"95531": [
+"Bertsch-Oceanview",
+"Crescent City",
+"Fort Dick",
+"Hiouchi",
+"Smith River"
+],
+"95536": [
+"Ferndale",
+"Fortuna"
+],
+"95537": [
+"Eureka",
+"Fields Landing",
+"Humboldt Hill"
+],
+"95538": [
+"Crescent City",
+"Fort Dick"
+],
+"95540": [
+"Fortuna",
+"Hydesville",
+"Loleta",
+"Rio Dell"
+],
+"95542": [
+"Benbow",
+"Garberville",
+"Redway"
+],
+"95543": [
+"Gasquet"
+],
+"95545": [
+"Weott"
+],
+"95546": [
+"Hoopa",
+"Kep'el",
+"Wautec",
+"Weitchpec"
+],
+"95547": [
+"Hydesville"
+],
+"95548": [
+"Klamath"
+],
+"95549": [
+"Arcata"
+],
+"95551": [
+"Fields Landing",
+"Humboldt Hill",
+"Loleta",
+"Pine Hills"
+],
+"95552": [
+"Mad River",
+"Ruth"
+],
+"95553": [
+"Miranda",
+"Myers Flat",
+"Phillipsville",
+"Weott"
+],
+"95554": [
+"Myers Flat"
+],
+"95555": [
+"Big Lagoon",
+"Kep'el",
+"Orick",
+"Wautec"
+],
+"95559": [
+"Phillipsville"
+],
+"95560": [
+"Garberville",
+"Redway"
+],
+"95562": [
+"Rio Dell",
+"Scotia"
+],
+"95563": [
+"Burnt Ranch",
+"Salyer",
+"Trinity Village",
+"Willow Creek"
+],
+"95564": [
+"Eureka",
+"Fairhaven",
+"Samoa"
+],
+"95565": [
+"Redcrest",
+"Rio Dell",
+"Scotia"
+],
+"95567": [
+"Smith River"
+],
+"95569": [
+"Redcrest",
+"Weott"
+],
+"95570": [
+"Big Lagoon",
+"McKinleyville",
+"Trinidad",
+"Westhaven-Moonstone"
+],
+"95571": [
+"Redcrest",
+"Weott"
+],
+"95573": [
+"Hoopa",
+"Salyer",
+"Willow Creek"
+],
+"95585": [
+"Leggett"
+],
+"95589": [
+"Shelter Cove"
+],
+"95595": [
+"Ruth"
+],
+"95601": [
+"Amador City",
+"Drytown"
+],
+"95602": [
+"Auburn",
+"Lake of the Pines",
+"Meadow Vista",
+"North Auburn"
+],
+"95603": [
+"Auburn",
+"Newcastle",
+"North Auburn"
+],
+"95604": [
+"Carnelian Bay"
+],
+"95605": [
+"Sacramento",
+"West Sacramento"
+],
+"95606": [
+"Brooks",
+"Guinda",
+"Tancred"
+],
+"95607": [
+"Brooks",
+"Esparto",
+"Guinda",
+"Rumsey",
+"Tancred"
+],
+"95608": [
+"Arden-Arcade",
+"Carmichael",
+"Citrus Heights",
+"Fair Oaks",
+"La Riviera",
+"North Highlands",
+"Rancho Cordova"
+],
+"95610": [
+"Carmichael",
+"Citrus Heights",
+"Fair Oaks",
+"Orangevale",
+"Roseville"
+],
+"95612": [
+"Clarksburg",
+"Sacramento",
+"West Sacramento"
+],
+"95613": [
+"Coloma"
+],
+"95614": [
+"Auburn Lake Trails",
+"North Auburn"
+],
+"95615": [
+"Courtland",
+"Hood",
+"Walnut Grove"
+],
+"95616": [
+"Davis",
+"University of California-Davis"
+],
+"95618": [
+"Davis",
+"El Macero",
+"University of California-Davis"
+],
+"95619": [
+"Diamond Springs"
+],
+"95620": [
+"Allendale",
+"Dixon",
+"Elmira",
+"Hartley",
+"Vacaville",
+"West Sacramento"
+],
+"95621": [
+"Antelope",
+"Carmichael",
+"Citrus Heights",
+"Foothill Farms",
+"Roseville"
+],
+"95623": [
+"Diamond Springs"
+],
+"95624": [
+"Elk Grove",
+"Florin",
+"Rancho Cordova",
+"Sacramento",
+"Vineyard",
+"Wilton"
+],
+"95625": [
+"Elmira",
+"Vacaville"
+],
+"95626": [
+"Antelope",
+"Elverta",
+"Rio Linda",
+"Roseville",
+"Sacramento"
+],
+"95627": [
+"Esparto",
+"Madison"
+],
+"95628": [
+"Carmichael",
+"Citrus Heights",
+"Fair Oaks",
+"Folsom",
+"Gold River",
+"Orangevale",
+"Rancho Cordova"
+],
+"95629": [
+"Fiddletown",
+"Lockwood",
+"River Pines"
+],
+"95630": [
+"El Dorado Hills",
+"Fair Oaks",
+"Folsom",
+"Granite Bay",
+"Orangevale"
+],
+"95631": [
+"Foresthill",
+"North Auburn"
+],
+"95632": [
+"Camanche Village",
+"Collierville",
+"Dogtown",
+"Galt",
+"Herald",
+"Thornton"
+],
+"95633": [
+"Coloma",
+"Georgetown"
+],
+"95634": [
+"Foresthill",
+"Georgetown"
+],
+"95635": [
+"Auburn Lake Trails",
+"Georgetown"
+],
+"95636": [
+"Grizzly Flats"
+],
+"95637": [
+"Guinda",
+"Rumsey"
+],
+"95638": [
+"Clay",
+"Herald",
+"Wilton"
+],
+"95639": [
+"Elk Grove",
+"Hood"
+],
+"95640": [
+"Buena Vista",
+"Camanche North Shore",
+"Camanche Village",
+"Drytown",
+"Ione",
+"Sutter Creek",
+"Wallace"
+],
+"95641": [
+"Isleton",
+"Rio Vista",
+"Walnut Grove"
+],
+"95642": [
+"Jackson",
+"Martell",
+"Mokelumne Hill",
+"Pine Grove",
+"Sutter Creek"
+],
+"95645": [
+"College City",
+"Knights Landing",
+"Robbins"
+],
+"95646": [
+"Kirkwood"
+],
+"95648": [
+"Lincoln",
+"Rocklin",
+"Sheridan",
+"Wheatland"
+],
+"95650": [
+"Granite Bay",
+"Lincoln",
+"Loomis",
+"Penryn",
+"Rocklin"
+],
+"95651": [
+"Coloma"
+],
+"95652": [
+"McClellan Park",
+"North Highlands",
+"Rio Linda",
+"Sacramento"
+],
+"95653": [
+"Esparto",
+"Madison"
+],
+"95655": [
+"Mather",
+"Rancho Cordova"
+],
+"95658": [
+"Auburn",
+"Newcastle",
+"Penryn"
+],
+"95659": [
+"East Nicolaus",
+"Nicolaus",
+"Plumas Lake",
+"Rio Oso",
+"Trowbridge"
+],
+"95660": [
+"Antelope",
+"Foothill Farms",
+"McClellan Park",
+"North Highlands",
+"Rio Linda",
+"Sacramento"
+],
+"95661": [
+"Citrus Heights",
+"Granite Bay",
+"Orangevale",
+"Rocklin",
+"Roseville"
+],
+"95662": [
+"Citrus Heights",
+"Fair Oaks",
+"Folsom",
+"Granite Bay",
+"Orangevale",
+"Roseville"
+],
+"95663": [
+"Newcastle",
+"Penryn",
+"Rocklin"
+],
+"95664": [
+"El Dorado Hills",
+"Folsom"
+],
+"95665": [
+"Pine Grove",
+"Pioneer",
+"Red Corral"
+],
+"95666": [
+"Amador Pines",
+"Buckhorn",
+"Kirkwood",
+"Lockwood",
+"Pioneer",
+"Red Corral",
+"Volcano",
+"West Point"
+],
+"95667": [
+"Camino",
+"Cold Springs",
+"Coloma",
+"Diamond Springs",
+"Placerville"
+],
+"95668": [
+"Roseville",
+"Trowbridge"
+],
+"95669": [
+"Drytown",
+"Fiddletown",
+"Plymouth",
+"Rancho Murieta",
+"River Pines"
+],
+"95670": [
+"Carmichael",
+"Fair Oaks",
+"Folsom",
+"Gold River",
+"Mather",
+"Rancho Cordova"
+],
+"95671": [
+"Folsom"
+],
+"95672": [
+"Cameron Park",
+"El Dorado Hills",
+"Shingle Springs"
+],
+"95673": [
+"Antelope",
+"Elverta",
+"McClellan Park",
+"North Highlands",
+"Rio Linda",
+"Sacramento"
+],
+"95674": [
+"East Nicolaus",
+"Nicolaus",
+"Plumas Lake",
+"Rio Oso",
+"Sheridan",
+"Trowbridge"
+],
+"95675": [
+"River Pines"
+],
+"95676": [
+"Robbins"
+],
+"95677": [
+"Granite Bay",
+"Loomis",
+"Rocklin",
+"Roseville"
+],
+"95678": [
+"Antelope",
+"Citrus Heights",
+"Rocklin",
+"Roseville"
+],
+"95679": [
+"Rumsey"
+],
+"95680": [
+"Walnut Grove"
+],
+"95681": [
+"Sheridan",
+"Wheatland"
+],
+"95682": [
+"Cameron Park",
+"Diamond Springs",
+"El Dorado Hills",
+"Rancho Murieta",
+"Shingle Springs"
+],
+"95683": [
+"El Dorado Hills",
+"Folsom",
+"Rancho Cordova",
+"Rancho Murieta"
+],
+"95684": [
+"Grizzly Flats",
+"River Pines"
+],
+"95685": [
+"Amador City",
+"Drytown",
+"Martell",
+"Sutter Creek",
+"Volcano"
+],
+"95686": [
+"Thornton",
+"Walnut Grove"
+],
+"95687": [
+"Elmira",
+"Fairfield",
+"Vacaville"
+],
+"95688": [
+"Allendale",
+"Hartley",
+"Vacaville"
+],
+"95689": [
+"Amador Pines",
+"Lockwood",
+"Pine Grove",
+"Pioneer",
+"Red Corral",
+"Volcano"
+],
+"95690": [
+"Walnut Grove"
+],
+"95691": [
+"Sacramento",
+"West Sacramento"
+],
+"95692": [
+"Beale AFB",
+"Wheatland"
+],
+"95693": [
+"Wilton"
+],
+"95694": [
+"Allendale",
+"Winters"
+],
+"95695": [
+"Davis",
+"Knights Landing",
+"Madison",
+"Monument Hills",
+"Woodland",
+"Yolo"
+],
+"95697": [
+"Yolo"
+],
+"95699": [
+"Drytown"
+],
+"95701": [
+"Alta",
+"Dutch Flat"
+],
+"95703": [
+"Meadow Vista"
+],
+"95709": [
+"Camino",
+"Pollock Pines"
+],
+"95713": [
+"Colfax"
+],
+"95714": [
+"Alta",
+"Dutch Flat"
+],
+"95717": [
+"Dutch Flat"
+],
+"95722": [
+"Meadow Vista"
+],
+"95726": [
+"Pollock Pines"
+],
+"95728": [
+"Kingvale",
+"Soda Springs",
+"Truckee"
+],
+"95742": [
+"Folsom",
+"Mather",
+"Rancho Cordova"
+],
+"95746": [
+"Folsom",
+"Granite Bay",
+"Loomis",
+"Orangevale",
+"Rocklin",
+"Roseville"
+],
+"95747": [
+"Antelope",
+"Citrus Heights",
+"Elverta",
+"Roseville"
+],
+"95757": [
+"Elk Grove",
+"Franklin",
+"Hood",
+"Walnut Grove"
+],
+"95758": [
+"Elk Grove",
+"Sacramento"
+],
+"95762": [
+"Cameron Park",
+"El Dorado Hills",
+"Folsom"
+],
+"95765": [
+"Lincoln",
+"Rocklin",
+"Roseville"
+],
+"95776": [
+"Knights Landing",
+"Woodland"
+],
+"95811": [
+"Sacramento",
+"West Sacramento"
+],
+"95814": [
+"Sacramento",
+"West Sacramento"
+],
+"95815": [
+"Arden-Arcade",
+"Sacramento"
+],
+"95816": [
+"Sacramento"
+],
+"95817": [
+"Sacramento"
+],
+"95818": [
+"Sacramento",
+"West Sacramento"
+],
+"95819": [
+"Arden-Arcade",
+"Sacramento"
+],
+"95820": [
+"Fruitridge Pocket",
+"Lemon Hill",
+"Sacramento"
+],
+"95821": [
+"Arden-Arcade",
+"Carmichael",
+"North Highlands",
+"Sacramento"
+],
+"95822": [
+"Lemon Hill",
+"Parkway",
+"Sacramento",
+"West Sacramento"
+],
+"95823": [
+"Elk Grove",
+"Florin",
+"Lemon Hill",
+"Parkway",
+"Sacramento"
+],
+"95824": [
+"Fruitridge Pocket",
+"Lemon Hill",
+"Parkway",
+"Sacramento"
+],
+"95825": [
+"Arden-Arcade",
+"Sacramento"
+],
+"95826": [
+"Arden-Arcade",
+"La Riviera",
+"Rosemont",
+"Sacramento"
+],
+"95827": [
+"Arden-Arcade",
+"Carmichael",
+"La Riviera",
+"Mather",
+"Rancho Cordova",
+"Rosemont"
+],
+"95828": [
+"Elk Grove",
+"Florin",
+"Sacramento",
+"Vineyard"
+],
+"95829": [
+"Elk Grove",
+"Florin",
+"Sacramento",
+"Vineyard"
+],
+"95830": [
+"Elk Grove",
+"Mather",
+"Rancho Cordova",
+"Vineyard"
+],
+"95831": [
+"Freeport",
+"Sacramento",
+"West Sacramento"
+],
+"95832": [
+"Elk Grove",
+"Freeport",
+"Hood",
+"Sacramento"
+],
+"95833": [
+"Sacramento",
+"West Sacramento"
+],
+"95834": [
+"Sacramento"
+],
+"95835": [
+"Rio Linda",
+"Sacramento"
+],
+"95837": [
+"Sacramento"
+],
+"95838": [
+"McClellan Park",
+"Rio Linda",
+"Sacramento"
+],
+"95841": [
+"Arden-Arcade",
+"Carmichael",
+"Citrus Heights",
+"Foothill Farms",
+"North Highlands",
+"Sacramento"
+],
+"95842": [
+"Antelope",
+"Citrus Heights",
+"Foothill Farms",
+"North Highlands"
+],
+"95843": [
+"Antelope",
+"Elverta",
+"Foothill Farms",
+"North Highlands",
+"Rio Linda",
+"Roseville"
+],
+"95864": [
+"Arden-Arcade",
+"Carmichael",
+"La Riviera",
+"Sacramento"
+],
+"95901": [
+"Bangor",
+"Linda",
+"Loma Rica",
+"Marysville",
+"Olivehurst",
+"Yuba City"
+],
+"95903": [
+"Beale AFB"
+],
+"95910": [
+"Alleghany"
+],
+"95912": [
+"Arbuckle",
+"College City"
+],
+"95913": [
+"Artois"
+],
+"95914": [
+"Bangor",
+"Loma Rica",
+"Rackerby",
+"Robinson Mill"
+],
+"95915": [
+"Belden",
+"Tobin"
+],
+"95916": [
+"Berry Creek"
+],
+"95917": [
+"Biggs",
+"Thermalito"
+],
+"95918": [
+"Bangor",
+"Challenge-Brownsville",
+"Loma Rica",
+"Rackerby"
+],
+"95919": [
+"Challenge-Brownsville"
+],
+"95922": [
+"Camptonville",
+"North San Juan"
+],
+"95923": [
+"Almanor",
+"Canyondam",
+"East Shore",
+"Lake Almanor West",
+"Prattville"
+],
+"95925": [
+"Challenge-Brownsville",
+"Clipper Mills",
+"Forbestown"
+],
+"95926": [
+"Chico"
+],
+"95928": [
+"Butte Creek Canyon",
+"Chico",
+"Durham",
+"Magalia",
+"Paradise"
+],
+"95929": [
+"Chico"
+],
+"95930": [
+"Clipper Mills"
+],
+"95932": [
+"Colusa",
+"Princeton"
+],
+"95934": [
+"Crescent Mills",
+"Greenville",
+"Indian Falls",
+"Taylorsville"
+],
+"95935": [
+"Dobbins"
+],
+"95936": [
+"Downieville",
+"Goodyears Bar"
+],
+"95937": [
+"Dunnigan"
+],
+"95938": [
+"Butte Valley",
+"Durham"
+],
+"95939": [
+"Elk Creek",
+"Stonyford"
+],
+"95941": [
+"Challenge-Brownsville",
+"Clipper Mills",
+"Forbestown"
+],
+"95942": [
+"Butte Creek Canyon",
+"Butte Meadows",
+"Forest Ranch"
+],
+"95944": [
+"Downieville",
+"Goodyears Bar"
+],
+"95945": [
+"Alta Sierra",
+"Grass Valley",
+"Rough and Ready"
+],
+"95946": [
+"Lake Wildwood",
+"Penn Valley"
+],
+"95947": [
+"Crescent Mills",
+"Greenville"
+],
+"95948": [
+"Biggs",
+"Gridley",
+"Live Oak"
+],
+"95949": [
+"Alta Sierra",
+"Grass Valley",
+"Lake of the Pines"
+],
+"95950": [
+"College City",
+"Grimes"
+],
+"95951": [
+"Hamilton City"
+],
+"95953": [
+"Live Oak"
+],
+"95954": [
+"Butte Creek Canyon",
+"Butte Meadows",
+"Forest Ranch",
+"Magalia",
+"Paradise",
+"Stirling City"
+],
+"95955": [
+"Maxwell"
+],
+"95956": [
+"Bucks Lake",
+"Meadow Valley"
+],
+"95957": [
+"Meridian"
+],
+"95958": [
+"Durham"
+],
+"95959": [
+"Graniteville",
+"Grass Valley",
+"Nevada City",
+"North San Juan",
+"Pike",
+"Rough and Ready",
+"Washington"
+],
+"95960": [
+"Camptonville",
+"North San Juan",
+"Pike"
+],
+"95961": [
+"Linda",
+"Marysville",
+"Olivehurst",
+"Plumas Lake",
+"Rio Oso"
+],
+"95962": [
+"Dobbins"
+],
+"95963": [
+"Artois",
+"Hamilton City",
+"Orland"
+],
+"95965": [
+"Berry Creek",
+"Butte Valley",
+"Cherokee",
+"Concow",
+"Durham",
+"Honcut",
+"Oroville",
+"Oroville East",
+"Palermo",
+"Paradise",
+"Richvale",
+"Thermalito",
+"Yankee Hill"
+],
+"95966": [
+"Bangor",
+"Berry Creek",
+"Challenge-Brownsville",
+"Forbestown",
+"Honcut",
+"Kelly Ridge",
+"Oroville",
+"Oroville East",
+"Palermo",
+"Rackerby",
+"Robinson Mill",
+"South Oroville"
+],
+"95968": [
+"Oroville",
+"Palermo"
+],
+"95969": [
+"Butte Creek Canyon",
+"Butte Valley",
+"Concow",
+"Durham",
+"Magalia",
+"Paradise"
+],
+"95970": [
+"Princeton"
+],
+"95971": [
+"Cromberg",
+"East Quincy",
+"Greenhorn",
+"Indian Falls",
+"Keddie",
+"Meadow Valley",
+"Paxton",
+"Quincy",
+"Spring Garden",
+"Twain"
+],
+"95972": [
+"Rackerby"
+],
+"95973": [
+"Chico",
+"Cohasset",
+"Forest Ranch",
+"Nord"
+],
+"95974": [
+"Richvale"
+],
+"95975": [
+"Lake Wildwood",
+"Rough and Ready"
+],
+"95977": [
+"Beale AFB",
+"Lake Wildwood",
+"Smartsville"
+],
+"95978": [
+"Stirling City"
+],
+"95979": [
+"Lodoga",
+"Stonyford"
+],
+"95981": [
+"Clipper Mills",
+"La Porte",
+"Little Grass Valley"
+],
+"95982": [
+"Sutter"
+],
+"95983": [
+"Crescent Mills",
+"Taylorsville"
+],
+"95984": [
+"Belden",
+"Bucks Lake",
+"Caribou",
+"Indian Falls",
+"Meadow Valley",
+"Paxton",
+"Twain"
+],
+"95986": [
+"Washington"
+],
+"95987": [
+"Williams"
+],
+"95988": [
+"Artois",
+"Willows"
+],
+"95991": [
+"Marysville",
+"Plumas Lake",
+"Yuba City"
+],
+"95993": [
+"Sutter",
+"Yuba City"
+],
+"96001": [
+"Centerville",
+"Happy Valley",
+"Keswick",
+"Redding",
+"Shasta"
+],
+"96002": [
+"Redding"
+],
+"96003": [
+"Bella Vista",
+"Jones Valley",
+"Keswick",
+"Mountain Gate",
+"Palo Cedro",
+"Redding",
+"Shasta Lake"
+],
+"96006": [
+"Adin"
+],
+"96007": [
+"Anderson",
+"Cottonwood",
+"Happy Valley",
+"Igo",
+"Redding"
+],
+"96008": [
+"Bella Vista",
+"Jones Valley",
+"Round Mountain"
+],
+"96009": [
+"Bieber",
+"Lookout"
+],
+"96010": [
+"Burnt Ranch",
+"Junction City"
+],
+"96011": [
+"Big Bend"
+],
+"96013": [
+"Burney",
+"Johnson Park"
+],
+"96015": [
+"Canby"
+],
+"96016": [
+"Cassel",
+"Hat Creek"
+],
+"96017": [
+"Castella"
+],
+"96019": [
+"Redding",
+"Shasta Lake"
+],
+"96020": [
+"Almanor",
+"Chester",
+"Lake Almanor West",
+"Prattville",
+"Warner Valley"
+],
+"96021": [
+"Corning",
+"Flournoy",
+"Rancho Tehama Reserve",
+"Richfield",
+"Tehama",
+"Vina"
+],
+"96022": [
+"Cottonwood",
+"Lake California"
+],
+"96023": [
+"Dorris",
+"Macdoel"
+],
+"96024": [
+"Douglas City",
+"Hayfork",
+"Lewiston",
+"Weaverville"
+],
+"96025": [
+"Castella",
+"Dunsmuir"
+],
+"96027": [
+"Etna"
+],
+"96028": [
+"Cassel",
+"Fall River Mills",
+"McArthur"
+],
+"96029": [
+"Flournoy",
+"Rancho Tehama Reserve"
+],
+"96032": [
+"Fort Jones",
+"Greenview"
+],
+"96033": [
+"French Gulch"
+],
+"96034": [
+"Gazelle"
+],
+"96035": [
+"Gerber",
+"Las Flores",
+"Los Molinos",
+"Proberta",
+"Richfield",
+"Tehama"
+],
+"96037": [
+"Greenview"
+],
+"96038": [
+"Gazelle",
+"Grenada"
+],
+"96039": [
+"Happy Camp"
+],
+"96040": [
+"Hat Creek",
+"Old Station"
+],
+"96041": [
+"Hayfork",
+"Post Mountain",
+"Ruth"
+],
+"96044": [
+"Hornbrook"
+],
+"96046": [
+"Hyampom"
+],
+"96047": [
+"Igo",
+"Ono",
+"Platina",
+"Shasta"
+],
+"96048": [
+"Junction City"
+],
+"96051": [
+"Lakehead"
+],
+"96052": [
+"Douglas City",
+"Lewiston"
+],
+"96054": [
+"Adin",
+"Lookout"
+],
+"96055": [
+"Los Molinos",
+"Vina"
+],
+"96056": [
+"Little Valley",
+"McArthur"
+],
+"96057": [
+"McCloud"
+],
+"96058": [
+"Macdoel",
+"Mount Hebron",
+"Tennant"
+],
+"96059": [
+"Manton",
+"Shingletown"
+],
+"96061": [
+"Mineral"
+],
+"96062": [
+"Millville",
+"Palo Cedro",
+"Whitmore"
+],
+"96063": [
+"Mineral"
+],
+"96064": [
+"Grenada",
+"Lake Shastina",
+"Montague",
+"Yreka"
+],
+"96065": [
+"Montgomery Creek"
+],
+"96067": [
+"Dunsmuir",
+"Mount Shasta",
+"Weed"
+],
+"96068": [
+"Nubieber"
+],
+"96069": [
+"Millville",
+"Oak Run"
+],
+"96071": [
+"Old Station"
+],
+"96073": [
+"Bella Vista",
+"Millville",
+"Palo Cedro",
+"Redding"
+],
+"96074": [
+"Paskenta"
+],
+"96075": [
+"Manton",
+"Mineral",
+"Paynes Creek"
+],
+"96076": [
+"Platina"
+],
+"96078": [
+"Proberta"
+],
+"96080": [
+"Bend",
+"Dales",
+"Lake California",
+"Paynes Creek",
+"Proberta",
+"Rancho Tehama Reserve",
+"Red Bluff"
+],
+"96084": [
+"Montgomery Creek",
+"Round Mountain"
+],
+"96086": [
+"Happy Camp"
+],
+"96087": [
+"Keswick",
+"Shasta"
+],
+"96088": [
+"Manton",
+"Shingletown"
+],
+"96090": [
+"Los Molinos",
+"Tehama"
+],
+"96091": [
+"Coffee Creek",
+"Trinity Center"
+],
+"96092": [
+"Vina"
+],
+"96093": [
+"Douglas City",
+"Junction City",
+"Lewiston",
+"Weaverville"
+],
+"96094": [
+"Carrick",
+"Edgewood",
+"Lake Shastina",
+"Weed"
+],
+"96096": [
+"Whitmore"
+],
+"96097": [
+"Grenada",
+"Yreka"
+],
+"96101": [
+"Alturas",
+"California Pines",
+"Daphnedale Park"
+],
+"96103": [
+"Blairsden",
+"C-Road",
+"Clio",
+"Cromberg",
+"Graeagle",
+"Johnsville",
+"Mabie",
+"Mohawk Vista",
+"Plumas Eureka"
+],
+"96104": [
+"Cedarville",
+"Eagleville",
+"Lake City"
+],
+"96105": [
+"Beckwourth",
+"Chilcoot-Vinton",
+"Verdi"
+],
+"96106": [
+"C-Road",
+"Clio",
+"Gold Mountain",
+"Iron Horse",
+"Mabie",
+"Mohawk Vista",
+"Valley Ranch",
+"Whitehawk"
+],
+"96107": [
+"Coleville",
+"Topaz",
+"Walker"
+],
+"96109": [
+"Chilcoot-Vinton",
+"Doyle",
+"Herlong",
+"Patton Village"
+],
+"96110": [
+"Eagleville"
+],
+"96111": [
+"Floriston"
+],
+"96112": [
+"Fort Bidwell"
+],
+"96113": [
+"Herlong",
+"Patton Village"
+],
+"96114": [
+"Janesville"
+],
+"96115": [
+"Fort Bidwell",
+"Lake City"
+],
+"96116": [
+"Likely"
+],
+"96117": [
+"Litchfield",
+"Susanville"
+],
+"96118": [
+"Loyalton",
+"Sattley",
+"Sierra Brooks",
+"Sierraville"
+],
+"96119": [
+"Madeline"
+],
+"96120": [
+"Alpine Village",
+"Kirkwood",
+"Markleeville",
+"Mesa Vista"
+],
+"96121": [
+"Milford"
+],
+"96122": [
+"Beckwourth",
+"C-Road",
+"Clio",
+"Delleker",
+"Gold Mountain",
+"Iron Horse",
+"Lake Davis",
+"Mabie",
+"Mohawk Vista",
+"Portola",
+"Valley Ranch"
+],
+"96124": [
+"Calpine",
+"Sattley"
+],
+"96125": [
+"Sierra City",
+"Whitehawk"
+],
+"96126": [
+"Sierraville"
+],
+"96128": [
+"Janesville",
+"Litchfield"
+],
+"96129": [
+"Beckwourth",
+"Iron Horse"
+],
+"96130": [
+"Janesville",
+"Johnstonville",
+"Litchfield",
+"Spaulding",
+"Stones Landing",
+"Susanville"
+],
+"96133": [
+"Coleville",
+"Topaz"
+],
+"96134": [
+"Newell",
+"Tulelake"
+],
+"96135": [
+"Chilcoot-Vinton"
+],
+"96137": [
+"Canyondam",
+"Chester",
+"Clear Creek",
+"East Shore",
+"Hamilton Branch",
+"Lake Almanor Country Club",
+"Lake Almanor Peninsula",
+"Warner Valley",
+"Westwood"
+],
+"96140": [
+"Carnelian Bay",
+"Cedar Flat",
+"Dollar Point",
+"Tahoe Vista"
+],
+"96141": [
+"Sunnyside-Tahoe City",
+"Tahoma"
+],
+"96142": [
+"Tahoma"
+],
+"96143": [
+"Carnelian Bay",
+"Kings Beach",
+"Tahoe Vista"
+],
+"96145": [
+"Carnelian Bay",
+"Cedar Flat",
+"Dollar Point",
+"Sunnyside-Tahoe City"
+],
+"96146": [
+"Sunnyside-Tahoe City",
+"Truckee"
+],
+"96148": [
+"Carnelian Bay",
+"Kings Beach",
+"Tahoe Vista"
+],
+"96150": [
+"Meyers",
+"South Lake Tahoe"
+],
+"96155": [
+"Kirkwood"
+],
+"96161": [
+"Floriston",
+"Kingvale",
+"Soda Springs",
+"Truckee"
+]
 }

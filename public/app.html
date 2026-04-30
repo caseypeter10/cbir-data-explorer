@@ -36,8 +36,16 @@
   .tab{flex:1;padding:10px 8px;background:none;border:none;border-bottom:2px solid transparent;font-size:12px;font-weight:600;color:var(--text-sec);cursor:pointer;text-transform:uppercase;letter-spacing:.04em}
   .tab.active{color:var(--accent);border-bottom-color:var(--accent)}
   .tab:hover:not(.active){color:var(--text)}
-  .zip-input-row{display:flex;gap:6px;margin-bottom:10px}
+  .zip-input-row{display:flex;gap:6px;margin-bottom:10px;position:relative}
   .zip-input{flex:1;padding:7px 10px;border:1px solid var(--border);border-radius:6px;font-size:13px;background:var(--bg);color:var(--text);font-family:monospace}
+  .ac-dropdown{position:absolute;top:100%;left:0;right:0;margin-top:2px;background:var(--bg);border:1px solid var(--border);border-radius:6px;max-height:240px;overflow-y:auto;z-index:50;box-shadow:0 4px 12px rgba(0,0,0,.08)}
+  .ac-dropdown.hidden{display:none}
+  .ac-item{padding:8px 12px;font-size:13px;cursor:pointer;border-bottom:1px solid var(--border)}
+  .ac-item:last-child{border-bottom:none}
+  .ac-item:hover,.ac-item.active{background:rgba(99,102,241,.10);color:var(--text)}
+  .ac-item .ac-tag{font-size:10px;padding:1px 6px;border-radius:3px;background:var(--bg-alt);color:var(--text-sec);margin-left:6px;font-weight:500}
+  .ac-item.no-data{color:var(--text-sec)}
+  .ac-empty{padding:10px 12px;font-size:12px;color:var(--text-sec);text-align:center}
   .zip-input:focus{outline:none;border-color:var(--accent)}
   .zip-add-btn{padding:7px 12px;border:1px solid var(--accent);background:var(--accent);color:#fff;border-radius:6px;font-size:13px;font-weight:600;cursor:pointer}
   .zip-add-btn:hover{opacity:.9}
@@ -167,8 +175,9 @@
           </div>
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px"><span class="section-label" style="margin-bottom:0">Select Counties</span><button class="link-btn link-danger hidden" id="clear-counties">Clear</button></div>
           <div class="zip-input-row">
-            <input type="text" class="zip-input" id="county-search" placeholder="Search counties…" style="font-family:inherit"/>
+            <input type="text" class="zip-input" id="county-search" placeholder="Search counties…" style="font-family:inherit" autocomplete="off"/>
             <button class="zip-add-btn" id="county-add-btn">Find</button>
+            <div id="county-ac" class="ac-dropdown hidden"></div>
           </div>
           <div class="zip-error" id="county-error"></div>
           <div id="county-map" class="zip-map"></div>
@@ -184,13 +193,21 @@
           </div>
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px"><span class="section-label" style="margin-bottom:0">Select Cities</span><button class="link-btn link-danger hidden" id="clear-cities">Clear</button></div>
           <div class="zip-input-row">
-            <input type="text" class="zip-input" id="city-search" placeholder="Search cities…" style="font-family:inherit"/>
+            <input type="text" class="zip-input" id="city-search" placeholder="Search cities…" style="font-family:inherit" autocomplete="off"/>
             <button class="zip-add-btn" id="city-add-btn">Find</button>
+            <div id="city-ac" class="ac-dropdown hidden"></div>
           </div>
           <div class="zip-error" id="city-error"></div>
           <div id="city-map" class="zip-map"></div>
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><span style="font-size:11px;color:var(--text-sec)">Click cities on the map to select</span><button class="zip-reset-btn" id="city-reset-view">Reset view</button></div>
           <div class="chip-row" id="city-chips" style="margin-bottom:12px;max-height:120px;overflow-y:auto"></div>
+          <div id="city-overlap-info" class="hidden" style="background:rgba(245,158,11,.10);border:1px solid #f59e0b;border-radius:8px;padding:10px 12px;margin-bottom:10px;font-size:12px;color:var(--text);line-height:1.5">
+            <div style="font-weight:600;margin-bottom:4px;display:flex;align-items:center;gap:6px;color:#b45309">⚠ Potential double-counting</div>
+            <div id="city-overlap-text" style="color:var(--text-sec)"></div>
+            <button id="show-overlap-zips" class="link-btn link-accent" style="font-size:11px;margin-top:4px">Show overlapping zip codes</button>
+            <pre id="city-overlap-list" class="hidden" style="font-size:10.5px;background:var(--bg);border:1px solid var(--border);border-radius:6px;padding:8px;margin-top:6px;max-height:140px;overflow:auto;white-space:pre-wrap;word-break:break-word"></pre>
+          </div>
+          <button id="copy-city-zips-btn" class="link-btn link-accent hidden" style="font-size:12px;padding:6px 10px;border:1px solid var(--accent);border-radius:6px;width:100%;text-align:center;margin-bottom:12px">Copy all implied zip codes</button>
         </div>
 
         <div id="zip-tab-content" class="hidden">
@@ -201,7 +218,7 @@
           </div>
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px"><span class="section-label" style="margin-bottom:0">Select Zip Codes</span><button class="link-btn link-danger hidden" id="clear-zips">Clear</button></div>
           <div class="zip-input-row">
-            <input type="text" class="zip-input" id="zip-input" placeholder="Enter zip (e.g. 95814)" maxlength="5" inputmode="numeric" pattern="[0-9]*"/>
+            <input type="text" class="zip-input" id="zip-input" placeholder="Enter or paste zip codes" />
             <button class="zip-add-btn" id="zip-add-btn">Add</button>
           </div>
           <div class="zip-error" id="zip-error"></div>
@@ -783,11 +800,40 @@ function addZipManual(){
   const inp=$("zip-input");
   const errEl=$("zip-error");
   errEl.textContent="";
-  let z=(inp.value||"").trim();
+  const raw=(inp.value||"").trim();
+  if(!raw)return;
+  // Accept either a single zip OR a comma/space/newline separated list
+  const tokens=raw.split(/[\s,;]+/).map(t=>t.trim()).filter(Boolean);
+  if(tokens.length>1){
+    // Bulk-add path
+    let added=0,skipped=0,noData=0,invalid=0;
+    tokens.forEach(z=>{
+      if(!/^\d{5}$/.test(z)){invalid++;return;}
+      if(stgZips.has(z)){skipped++;return;}
+      if(!availableZipsSet.has(z)){noData++;return;}
+      stgZips.add(z);
+      const layer=findZipLayer(z);
+      if(layer)updateZipLayerStyle(layer);
+      added++;
+    });
+    inp.value="";
+    renderZipChips();
+    updateBadges();
+    const parts=[];
+    if(added)parts.push(`Added ${added}`);
+    if(skipped)parts.push(`${skipped} already selected`);
+    if(noData)parts.push(`${noData} with no data skipped`);
+    if(invalid)parts.push(`${invalid} invalid`);
+    errEl.textContent=parts.join(" · ");
+    errEl.style.color="var(--text-sec)";
+    setTimeout(()=>{errEl.textContent="";errEl.style.color="";},5000);
+    return;
+  }
+  // Single-zip path (preserves prior behavior including zoom-to)
+  const z=tokens[0];
   if(!/^\d{5}$/.test(z)){errEl.textContent="Enter a 5-digit zip code.";return;}
   if(stgZips.has(z)){errEl.textContent="Already selected.";return;}
   if(!availableZipsSet.has(z)){
-    // Still allow zooming to it on the map (if it exists in CA), but warn that it has no data
     const layer=findZipLayer(z);
     if(!layer){errEl.textContent="Not a California zip code.";return;}
     errEl.textContent=`${z} has no data for this dataset.`;
@@ -961,6 +1007,107 @@ function resetGeoView(kind){
   if (cfg.map) cfg.map.fitBounds(CA_BOUNDS);
 }
 
+// ── Autocomplete for county/city search ─────────────────────
+
+const acState = { county: { idx: -1, items: [] }, city: { idx: -1, items: [] } };
+
+function refreshAutocomplete(kind){
+  const cfg = GEO_TABS[kind];
+  const inp = $(kind + "-search");
+  const dd  = $(kind + "-ac");
+  if (!inp || !dd) return;
+  const q = (inp.value || "").trim().toLowerCase();
+  if (!q) { hideAutocomplete(kind); return; }
+  if (!cfg.features) {
+    // Map data isn't loaded yet — hide autocomplete; the find button will say "still loading"
+    hideAutocomplete(kind);
+    return;
+  }
+  const avail = cfg.available();
+  // Match: case-insensitive substring; show prefix matches first
+  const all = cfg.features
+    .map(f => f.properties.name)
+    .filter(n => typeof n === "string" && n.toLowerCase().includes(q));
+  all.sort((a, b) => {
+    const ap = a.toLowerCase().startsWith(q) ? 0 : 1;
+    const bp = b.toLowerCase().startsWith(q) ? 0 : 1;
+    if (ap !== bp) return ap - bp;
+    return a.localeCompare(b);
+  });
+  const items = all.slice(0, 12).map(name => ({ name, hasData: avail.has(name) }));
+  acState[kind].items = items;
+  acState[kind].idx = items.length ? 0 : -1;
+  if (!items.length) {
+    dd.innerHTML = '<div class="ac-empty">No matches</div>';
+    dd.classList.remove("hidden");
+    return;
+  }
+  dd.innerHTML = items.map((it, i) => {
+    const tag = it.hasData ? "" : '<span class="ac-tag">no data</span>';
+    const cls = "ac-item" + (it.hasData ? "" : " no-data") + (i === 0 ? " active" : "");
+    return `<div class="${cls}" data-idx="${i}">${escapeHtml(it.name)}${tag}</div>`;
+  }).join("");
+  dd.classList.remove("hidden");
+  dd.querySelectorAll(".ac-item").forEach(el => {
+    el.onmouseenter = () => {
+      acState[kind].idx = parseInt(el.dataset.idx);
+      dd.querySelectorAll(".ac-item").forEach(e => e.classList.toggle("active", e === el));
+    };
+    el.onclick = () => {
+      const i = parseInt(el.dataset.idx);
+      pickAutocomplete(kind, i);
+    };
+  });
+}
+
+function hideAutocomplete(kind){
+  const dd = $(kind + "-ac");
+  if (dd) dd.classList.add("hidden");
+  acState[kind].idx = -1;
+  acState[kind].items = [];
+}
+
+function pickAutocomplete(kind, i){
+  const it = acState[kind].items[i];
+  if (!it) return;
+  const inp = $(kind + "-search");
+  inp.value = it.name;
+  hideAutocomplete(kind);
+  // Use the existing find logic which validates "has data" and zooms the map
+  findOnGeoMap(kind);
+}
+
+function autocompleteKey(kind, e){
+  const dd = $(kind + "-ac");
+  const items = acState[kind].items;
+  if (!dd || dd.classList.contains("hidden") || !items.length) {
+    if (e.key === "Enter") { e.preventDefault(); findOnGeoMap(kind); }
+    return;
+  }
+  if (e.key === "ArrowDown") {
+    e.preventDefault();
+    acState[kind].idx = (acState[kind].idx + 1) % items.length;
+  } else if (e.key === "ArrowUp") {
+    e.preventDefault();
+    acState[kind].idx = (acState[kind].idx - 1 + items.length) % items.length;
+  } else if (e.key === "Enter") {
+    e.preventDefault();
+    if (acState[kind].idx >= 0) pickAutocomplete(kind, acState[kind].idx);
+    else findOnGeoMap(kind);
+    return;
+  } else if (e.key === "Escape") {
+    hideAutocomplete(kind);
+    return;
+  } else {
+    return;
+  }
+  // Re-render active highlight
+  dd.querySelectorAll(".ac-item").forEach((el, i) => el.classList.toggle("active", i === acState[kind].idx));
+  // Scroll into view
+  const active = dd.querySelector(".ac-item.active");
+  if (active) active.scrollIntoView({ block: "nearest" });
+}
+
 function renderCountyChips(){
   const chips=$("county-chips");
   const arr=[...stgCounties].sort();
@@ -993,6 +1140,45 @@ function renderCityChips(){
   });
   const clearBtn=$("clear-cities");
   if(clearBtn)stgCities.size>0?clearBtn.classList.remove("hidden"):clearBtn.classList.add("hidden");
+  // Update overlap UI for the staged selection
+  refreshCityOverlapUI();
+}
+
+let lastCityZipsResult=null; // {zips,shared,overlapDetails}
+
+async function refreshCityOverlapUI(){
+  const cities=[...stgCities];
+  const copyBtn=$("copy-city-zips-btn");
+  const infoBox=$("city-overlap-info");
+  const overlapText=$("city-overlap-text");
+  const overlapList=$("city-overlap-list");
+  if(!cities.length){
+    if(copyBtn)copyBtn.classList.add("hidden");
+    if(infoBox)infoBox.classList.add("hidden");
+    lastCityZipsResult=null;
+    return;
+  }
+  if(copyBtn){copyBtn.classList.remove("hidden");copyBtn.textContent="Copy all implied zip codes";}
+  try{
+    const r=await fetch("/api/cities/zips",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({cities})});
+    if(!r.ok){lastCityZipsResult=null;return;}
+    const data=await r.json();
+    lastCityZipsResult=data;
+    if(data.shared&&data.shared.length>0){
+      if(infoBox)infoBox.classList.remove("hidden");
+      if(overlapText){
+        const n=data.shared.length;
+        overlapText.textContent=`${n} zip code${n===1?"":"s"} touch${n===1?"es":""} more than one selected city. Counts in the chart for these cities will overlap. To analyze the same zip codes without double-counting, use "Copy all implied zip codes" and paste them into the Zip Code tab.`;
+      }
+      if(overlapList){
+        const lines=data.shared.map(z=>`${z}  →  ${(data.overlapDetails[z]||[]).join(", ")}`);
+        overlapList.textContent=lines.join("\n");
+        overlapList.classList.add("hidden");
+      }
+    } else {
+      if(infoBox)infoBox.classList.add("hidden");
+    }
+  }catch(e){console.error("Failed to fetch city zips:",e);}
 }
 
 function updateLocationPanelVisibility(){
@@ -1347,10 +1533,49 @@ $("clear-counties").onclick=()=>{stgCounties=new Set;renderCountyChips();if(GEO_
 $("clear-cities").onclick=()=>{stgCities=new Set;renderCityChips();if(GEO_TABS.city.layer)GEO_TABS.city.layer.eachLayer(l=>updateGeoLayerStyle("city",l));updateBadges();};
 $("county-add-btn").onclick=()=>findOnGeoMap("county");
 $("city-add-btn").onclick=()=>findOnGeoMap("city");
-$("county-search").onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();findOnGeoMap("county");}};
-$("city-search").onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();findOnGeoMap("city");}};
+$("county-search").oninput = () => refreshAutocomplete("county");
+$("city-search").oninput = () => refreshAutocomplete("city");
+$("county-search").onkeydown = e => autocompleteKey("county", e);
+$("city-search").onkeydown = e => autocompleteKey("city", e);
+$("county-search").onblur = () => setTimeout(() => hideAutocomplete("county"), 150);
+$("city-search").onblur = () => setTimeout(() => hideAutocomplete("city"), 150);
+$("county-search").onfocus = () => { if (($("county-search").value || "").trim()) refreshAutocomplete("county"); };
+$("city-search").onfocus = () => { if (($("city-search").value || "").trim()) refreshAutocomplete("city"); };
 $("county-reset-view").onclick=()=>resetGeoView("county");
 $("city-reset-view").onclick=()=>resetGeoView("city");
+$("show-overlap-zips").onclick=()=>{
+  const list=$("city-overlap-list");
+  const btn=$("show-overlap-zips");
+  if(!list)return;
+  if(list.classList.contains("hidden")){
+    list.classList.remove("hidden");
+    if(btn)btn.textContent="Hide overlapping zip codes";
+  } else {
+    list.classList.add("hidden");
+    if(btn)btn.textContent="Show overlapping zip codes";
+  }
+};
+$("copy-city-zips-btn").onclick=async()=>{
+  const btn=$("copy-city-zips-btn");
+  if(!lastCityZipsResult||!lastCityZipsResult.zips){
+    await refreshCityOverlapUI();
+  }
+  const zips=lastCityZipsResult&&lastCityZipsResult.zips?lastCityZipsResult.zips:[];
+  if(!zips.length){if(btn)btn.textContent="No zip codes to copy";setTimeout(()=>refreshCityOverlapUI(),1500);return;}
+  const text=zips.join(", ");
+  try{
+    await navigator.clipboard.writeText(text);
+    if(btn)btn.textContent=`✓ Copied ${zips.length} zip code${zips.length===1?"":"s"}`;
+    setTimeout(()=>{if(btn)btn.textContent="Copy all implied zip codes";},2500);
+  }catch(e){
+    // Fallback for older browsers / non-HTTPS
+    const ta=document.createElement("textarea");
+    ta.value=text;document.body.appendChild(ta);ta.select();
+    try{document.execCommand("copy");if(btn)btn.textContent=`✓ Copied ${zips.length} zip code${zips.length===1?"":"s"}`;setTimeout(()=>{if(btn)btn.textContent="Copy all implied zip codes";},2500);}
+    catch(_){if(btn)btn.textContent="Copy failed — see browser permissions";}
+    document.body.removeChild(ta);
+  }
+};
 $("zip-add-btn").onclick=addZipManual;
 $("zip-input").onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();addZipManual();}};
 $("zip-input").oninput=()=>{$("zip-error").textContent="";};

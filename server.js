@@ -384,13 +384,27 @@ function loadGeoLookups() {
     }
     const cityPath = path.join(__dirname, "geo", "zip-to-city.json");
     if (fs.existsSync(cityPath)) {
-      zipToCity = JSON.parse(fs.readFileSync(cityPath, "utf8"));
-      cityToZips = {};
-      Object.entries(zipToCity).forEach(([zip, city]) => {
-        if (!cityToZips[city]) cityToZips[city] = [];
-        cityToZips[city].push(zip);
+      const raw = JSON.parse(fs.readFileSync(cityPath, "utf8"));
+      // Support both formats:
+      //   New format: { "95605": ["Sacramento","West Sacramento"], ... }
+      //   Old format: { "95605": "West Sacramento", ... }
+      // Internally store as the new format (zip -> array).
+      zipToCity = {};
+      Object.entries(raw).forEach(([zip, val]) => {
+        if (Array.isArray(val)) zipToCity[zip] = val;
+        else if (typeof val === "string" && val) zipToCity[zip] = [val];
       });
-      console.log(`Loaded ${Object.keys(zipToCity).length} zip→city mappings (${Object.keys(cityToZips).length} cities)`);
+      cityToZips = {};
+      let totalAssignments = 0;
+      Object.entries(zipToCity).forEach(([zip, cities]) => {
+        cities.forEach(city => {
+          if (!cityToZips[city]) cityToZips[city] = [];
+          cityToZips[city].push(zip);
+          totalAssignments++;
+        });
+      });
+      const multiCityZips = Object.values(zipToCity).filter(a => a.length > 1).length;
+      console.log(`Loaded ${Object.keys(zipToCity).length} zip→city mappings (${Object.keys(cityToZips).length} cities, ${multiCityZips} zips touch multiple cities, ${totalAssignments} total assignments)`);
     } else {
       console.warn("geo/zip-to-city.json not found. City filter will be unavailable.");
     }
@@ -442,7 +456,8 @@ function getTableMeta(tableName) {
     const cities = new Set();
     availableZips.forEach(z => {
       if (zipToCounty[z]) counties.add(zipToCounty[z]);
-      if (zipToCity[z]) cities.add(zipToCity[z]);
+      const cs = zipToCity[z];
+      if (Array.isArray(cs)) cs.forEach(c => cities.add(c));
     });
     availableCounties = [...counties].sort();
     availableCities = [...cities].sort();
@@ -865,6 +880,36 @@ app.get("/api/meta/:table",verifyAuthAPI,apiLimiter,(req,res)=>{
 
 app.get("/api/me",verifyAuthAPI,apiLimiter,(req,res)=>{
   res.json({email:req.user.email,tier:req.user.tier||"standard"});
+});
+
+// Given a list of cities, return:
+//   zips: deduplicated list of zip codes touching ANY of the cities
+//   shared: zips that touch more than one of the SELECTED cities (potential
+//           double-count contributors when running this filter as a city query)
+//   overlapDetails: { zip: [city1, city2, ...] } for those shared zips
+// Used by the City tab's "copy zips" button so users can paste into the Zip tab
+// for de-double-counted analysis.
+app.post("/api/cities/zips",verifyAuthAPI,apiLimiter,(req,res)=>{
+  if(!tierAllows(req.user.tier||"standard","geo_filter")){
+    return res.status(403).json({error:"Pro tier required.",upgradeRequired:true});
+  }
+  const cities=Array.isArray(req.body&&req.body.cities)?req.body.cities:[];
+  if(!cities.length)return res.json({zips:[],shared:[],overlapDetails:{}});
+  const selectedSet=new Set(cities);
+  const zipSet=new Set();
+  cities.forEach(c=>{(cityToZips[c]||[]).forEach(z=>zipSet.add(z));});
+  const allZips=[...zipSet].sort();
+  // For each zip, list which of the SELECTED cities it touches.
+  const overlapDetails={};
+  const shared=[];
+  allZips.forEach(z=>{
+    const touched=(zipToCity[z]||[]).filter(c=>selectedSet.has(c));
+    if(touched.length>1){
+      overlapDetails[z]=touched;
+      shared.push(z);
+    }
+  });
+  res.json({zips:allZips,shared,overlapDetails});
 });
 
 app.post("/api/query",verifyAuthAPI,apiLimiter,(req,res)=>{
