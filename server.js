@@ -1,3 +1,98 @@
+// ============================================================================
+//  California Building Industry Research Data Explorer — server.js
+// ============================================================================
+//
+// WHAT THIS FILE DOES (high-level)
+// --------------------------------
+// This is a Node.js / Express web server that powers the data explorer. It
+// has three primary jobs:
+//
+//   1. Serve the static front-end (index.html, app.html, *.geojson, etc.)
+//      from the /public folder.
+//
+//   2. Expose JSON APIs the front-end calls to fetch data:
+//        GET  /api/files          — list the available data tables
+//        GET  /api/meta/:table    — describe a table (years, climate zones,
+//                                   available filters, available counties /
+//                                   cities, etc.)
+//        POST /api/query          — run an aggregated query against the
+//                                   underlying SQLite database with the
+//                                   filters the user has selected
+//        GET/POST/PUT/DELETE
+//             /api/presets/...    — store and retrieve per-user saved
+//                                   filter configurations
+//        POST /api/cities/zips    — given a list of cities, return the zip
+//                                   codes they imply (used by the City tab's
+//                                   "copy zips" workflow)
+//
+//   3. Handle authentication and billing:
+//        - Email/password registration with email verification
+//        - Stripe Checkout for paid subscriptions
+//        - Stripe Customer Portal for self-service plan changes
+//        - Stripe webhook endpoint to react to subscription changes
+//        - JWT cookies for stateless session management
+//
+// HOW DATA FLOWS (end-to-end)
+// ---------------------------
+// (a) On the user's machine, the front-end (public/app.html) renders the
+//     UI and tracks the user's filter choices in JavaScript variables.
+//
+// (b) When the user clicks "Apply Filter", the browser POSTs to /api/query
+//     with the chosen table name, filter object, split-by column, and time
+//     grouping. (The browser also includes the JWT session cookie.)
+//
+// (c) This server validates the request (auth, tier, table whitelist),
+//     translates the filter object into a SQL query against the SQLite
+//     database (cheers_data.db), runs the query, and returns aggregated
+//     COUNTS — never raw rows. This protects the underlying intellectual
+//     property of the dataset and keeps responses small.
+//
+// (d) The browser receives the counts and renders them as a Chart.js chart.
+//
+// IMPORTANT DESIGN PRINCIPLES
+// ---------------------------
+//   * Server-side aggregation is non-negotiable. Raw rows MUST NEVER reach
+//     the browser. Every query in this file produces grouped counts.
+//
+//   * Column whitelisting prevents SQL injection. The `splitBy` parameter
+//     could be used as a SQL fragment, so it's checked against
+//     SPLIT_BY_WHITELIST before being interpolated into a query. All user
+//     values (zip codes, climate zones, etc.) are passed as parameters to
+//     prepared statements, never concatenated into SQL.
+//
+//   * The SQLite database itself is downloaded from Dropbox at startup if
+//     it's not already on disk. This means the server can boot on a fresh
+//     container without bundling a 100+ MB file in the git repo.
+//
+//   * Filters are applied via mutually exclusive "tabs" on the front end.
+//     A user can filter by Climate Zone OR County OR City OR Zip — but
+//     not multiple at once. The server happily accepts whatever filter
+//     object is sent; the front-end is what enforces exclusivity.
+//
+// EXTERNAL DEPENDENCIES
+// ---------------------
+//   * SQLite database (cheers_data.db) — provides all building compliance
+//     data, downloaded from Dropbox if missing
+//   * Stripe — handles subscription payments & the customer portal
+//   * Resend — sends transactional emails (verification, password reset)
+//   * Two JSON lookup files in /geo:
+//       - zip-to-county.json — { "95814": "Sacramento County" }
+//       - zip-to-city.json   — { "95814": ["Sacramento"] } (multiple
+//         cities possible since cities can intersect zip boundaries)
+//   * Two GeoJSON files in /public:
+//       - ca-counties.geojson, ca-cities.geojson — for the front-end maps
+//
+// ============================================================================
+
+// --- Module imports ---------------------------------------------------------
+//  express        — HTTP server framework
+//  cookieParser   — parses the JWT session cookie out of incoming requests
+//  jsonwebtoken   — issues + verifies the session JWTs we put in cookies
+//  crypto         — used for password hashing and token generation
+//  better-sqlite3 — synchronous SQLite driver; faster and simpler than the
+//                   async sqlite3 driver for this read-heavy workload
+//  express-rate-limit — caps requests per IP to mitigate abuse
+
 const express = require("express");
 const cookieParser = require("cookie-parser");
 const jwt = require("jsonwebtoken");
@@ -7,6 +102,10 @@ const fs = require("fs");
 const Database = require("better-sqlite3");
 const rateLimit = require("express-rate-limit");
 
+// Load environment variables from a local .env file if one exists.
+// On Railway (production / staging) env vars come from the Railway dashboard
+// instead, so the .env file isn't required there — hence the try/catch.
+
 try {
   const env = fs.readFileSync(path.join(__dirname, ".env"), "utf8");
   env.split("\n").forEach((line) => {
@@ -15,29 +114,94 @@ try {
   });
 } catch (e) { console.warn("No .env file found."); }
 
+// ----------------------------------------------------------------------------
+//  Service initialization
+// ----------------------------------------------------------------------------
+
+// Stripe SDK, scoped to this server's secret key. The key determines whether
+// we're running in Stripe "test mode" or "live mode". Test keys start with
+// sk_test_, live keys start with sk_live_. NEVER mix modes.
 const stripe = require("stripe")(process.env.STRIPE_SECRET_KEY);
+
 const app = express();
+// Railway sits behind a load balancer that forwards the original client IP
+// in the X-Forwarded-For header. Trust the first proxy so express-rate-limit
+// can rate-limit on the real client IP rather than the load balancer's.
 app.set("trust proxy", 1);
+
 const PORT = parseInt(process.env.PORT, 10) || 3000;
+
+// ----------------------------------------------------------------------------
+//  Required configuration constants
+// ----------------------------------------------------------------------------
+
+// JWT_SECRET is used to sign session cookies. If it ever leaks, an attacker
+// could forge sessions for any user. We force the operator to set a strong
+// random value at startup; the server refuses to start without it.
 const JWT_SECRET = process.env.JWT_SECRET;
 if (!JWT_SECRET || JWT_SECRET === "change-me-please" || JWT_SECRET.length < 20) {
   console.error("\nJWT_SECRET must be set to a random string of at least 20 characters.");
   console.error('Generate: node -e "console.log(require(\'crypto\').randomBytes(32).toString(\'hex\'))"');
   process.exit(1);
 }
+
+// APP_URL is the externally-visible URL of the server. Used to build links
+// in emails and to construct Stripe Checkout's success/cancel redirect URLs.
 const APP_URL = process.env.APP_URL || `http://localhost:${PORT}`;
+
+// Stripe price IDs identify which subscription plan to charge for. There is
+// only one paid tier currently ("Pro") but the env var name is _PRO so we
+// can later introduce a "free / restricted" tier without renaming things.
 const PRICE_ID = process.env.STRIPE_PRICE_ID;
 const PRICE_ID_PRO = process.env.STRIPE_PRICE_ID_PRO;
+
+// Bumping TOS_VERSION forces the user to re-accept the Terms of Service the
+// next time they log in. Stored on each user record as `tosVersion`.
 const TOS_VERSION = "2026-04-08";
+
+// Registration is currently restricted to specific email domains so we can
+// control who's getting access during the beta. ALLOWED_EMAIL_ADDRESSES is
+// the list of explicit exceptions to the domain rule.
 const ALLOWED_EMAIL_DOMAINS = ["consol.org","cheers.org"];
 const ALLOWED_EMAIL_ADDRESSES = ["casey.peter10@gmail.com"];
+
+// Resend is the third-party email service that delivers verification and
+// password-reset emails. EMAIL_FROM must be a verified sender domain in
+// the Resend dashboard.
 const RESEND_API_KEY = process.env.RESEND_API_KEY;
 const EMAIL_FROM = process.env.EMAIL_FROM || "California Building Industry Research Data Explorer <noreply@consol.org>";
 
+// ----------------------------------------------------------------------------
+//  Database schema constants
+// ----------------------------------------------------------------------------
+
+// All compliance documents have a `signature_date` column (the date the
+// document was signed by the contractor / verifier). This column is used
+// for time filtering and time-grouping.
 const DATE_COL = "signature_date";
+
+// All tables also have a `climate_zone` column (California Energy Commission
+// climate zones, 1-16, plus a few sub-zones).
 const CLIMATE_COL = "climate_zone";
+
+// Used to convert a numeric month (0-11) into a short string for chart axes.
 const MN = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 
+// ----------------------------------------------------------------------------
+//  Table-level metadata
+// ----------------------------------------------------------------------------
+//
+// The data explorer presents a list of "data files" to the user. Each one
+// corresponds to a specific SQLite table (e.g. the user picks "HVAC" and
+// the server queries the `hvac` table). The constants below define what
+// the user sees, in what order, and how each table is described.
+//
+// IMPORTANT: All three of these constants must agree on which tables are
+// considered visible. VISIBLE_TABLES is the source of truth; the others
+// just provide labels and descriptions for those tables.
+// ----------------------------------------------------------------------------
+
+// Maps internal table name → user-facing label shown in the file selector.
 const TABLE_DISPLAY_NAMES = {
   hvac: "HVAC",
   fenestration: "Fenestration",
@@ -60,8 +224,37 @@ const TABLE_DESCRIPTIONS = {
   all_electric: "The following data features counts of homes in which both the HVAC and hot water systems were installed between the beginning of Q4 2024 and the end of Q4 2025. Mixed fuel homes have one major appliance (HVAC or water heating) fueled by gas and one powered by electricity.",
 };
 
+// VISIBLE_TABLES is the source of truth for which tables the user is allowed
+// to see and query. Any table not in this list is invisible to the front-end
+// even if it exists in the database. Order also controls display order in
+// the file selector buttons.
 const VISIBLE_TABLES = ["hvac","fenestration","blower_door","insulation","water_heating_combined","solar_pv","battery","all_electric"];
 
+// ----------------------------------------------------------------------------
+//  Split-By configuration (CRITICAL FOR SECURITY)
+// ----------------------------------------------------------------------------
+//
+// "Split By" is the dropdown in the front-end that lets users pick a
+// secondary attribute to break the chart into separate series. For example,
+// in the HVAC table, splitting by "heating_unit_type" produces separate bars
+// for heat pumps, gas furnaces, and electric resistance.
+//
+// SECURITY: The user's selected splitBy value is interpolated DIRECTLY into
+// the SQL query (because column names cannot be parameterized). This makes
+// it a SQL injection vector unless we strictly validate it. The whitelist
+// below is the validation: a column name only reaches the SQL builder if
+// it appears in this list for the requested table.
+//
+// Adding a new split-by option requires adding the column name here AND
+// (typically) configuring how it should be displayed (COLUMN_DISPLAY_NAMES),
+// optionally a value normalization rule (COLUMN_PATTERN_OVERRIDES or
+// COLUMN_VALUE_OVERRIDES), and possibly a binning rule (BIN_OVERRIDES) if
+// the column is numeric.
+//
+// Items prefixed with an underscore (e.g. _afue_distribution) aren't real
+// columns — they're virtual options that map to a special-case query in
+// EFFICIENCY_DISTRIBUTIONS below.
+// ----------------------------------------------------------------------------
 const SPLIT_BY_WHITELIST = {
   hvac: ["heating_unit_type","cooling_unit_type","_afue_distribution","_hspf2_distribution","_seer2_distribution"],
   fenestration: ["window_count","total_window_area__sq_ft","avg_u_factor","avg_u_factor_detail","avg_shgc","avg_shgc_detail"],
@@ -73,6 +266,9 @@ const SPLIT_BY_WHITELIST = {
   all_electric: ["all_electric"],
 };
 
+// Maps internal column name → user-facing label shown in the Split By
+// dropdown and in the chart legend. When a column doesn't have an entry
+// here, the raw column name is used as a fallback (rarely pretty).
 const COLUMN_DISPLAY_NAMES = {
   heating_unit_type: "Heating Unit Type",
   cooling_unit_type: "Cooling Unit Type",
@@ -106,6 +302,11 @@ const COLUMN_DISPLAY_NAMES = {
   all_electric: "Hot Water & HVAC",
 };
 
+// COLUMN_VALUE_OVERRIDES collapses messy raw values into a clean display set.
+// The raw column has many distinct values (e.g. "FiberglassBlown",
+// "FiberglassBatts", etc.) and we want to bucket them all into a single
+// "Fiberglass" series. Values not matching any whitelist entry get bucketed
+// as "Other".
 const COLUMN_VALUE_OVERRIDES = {
   ceiling_insulation_type: ["SprayFoam","Fiberglass","Cellulose"],
   ceiling_framing: ["2x6 24InchOC","2x6 16InchOC","2x4 16InchOC","2x4 24InchOC","2x10 16InchOC","2x12 16InchOC"],
@@ -113,6 +314,11 @@ const COLUMN_VALUE_OVERRIDES = {
   wall_framing: ["2x6 16InchOC","2x4 16InchOC","2x6 24InchOC"],
 };
 
+// COLUMN_PATTERN_OVERRIDES is similar to VALUE_OVERRIDES but uses regex
+// patterns instead of exact matches. Useful when the raw values follow a
+// naming convention rather than being a fixed set. Values that don't match
+// any pattern get NULL'd out (filtered from results entirely) — this is
+// how we hide HVAC types we haven't categorized yet.
 const COLUMN_PATTERN_OVERRIDES = {
   heating_unit_type: [
     { pattern: /HeatPump|HP/i, label: "Heat Pump" },
@@ -130,14 +336,38 @@ const COLUMN_PATTERN_OVERRIDES = {
   ],
 };
 
+// Columns that should exclude rows where the value is empty/NULL. Without
+// this, every chart would show a big "(empty)" series. Useful for fields
+// that aren't always populated (e.g. slab_insulation_type — slab data is
+// only present in homes that actually have a slab).
 const EXCLUDE_EMPTY_COLS = ["slab_insulation_type","slab_max_r_value","wh_category","heating_unit_type","wh_type_detail"];
 
+// COLUMN_ALIASES maps "_detail" virtual columns back to the real column.
+// The detail columns let users see a finer breakdown of the same data
+// (e.g. avg_u_factor shows broad bins, avg_u_factor_detail shows fine bins
+// within the most common range). Both pull from the same underlying SQL
+// column; the alias resolves the virtual name back to the real one.
 const COLUMN_ALIASES = {
   avg_shgc_detail: "avg_shgc",
   avg_u_factor_detail: "avg_u_factor",
   pv_system_output_kw__installed_detail: "pv_system_output_kw__installed",
 };
 
+// ----------------------------------------------------------------------------
+//  Numeric column binning rules
+// ----------------------------------------------------------------------------
+//
+// For numeric columns (R-values, SHGC, kWh capacities, etc.), we don't want
+// the raw value as a series key — that would produce one series per unique
+// value, making the chart unreadable. Instead, we bin values into ranges.
+//
+// Each entry below defines explicit bin boundaries for one numeric column.
+// If a column doesn't appear here, the binning logic in detectNumericAndBin()
+// auto-generates bins using IQR-based outlier detection.
+//
+// `outlierMax` is the upper bound — anything above it gets bucketed into
+// the final "X+" bin so the chart doesn't have a long sparse tail.
+// ----------------------------------------------------------------------------
 const BIN_OVERRIDES = {
   avg_u_factor: { type:"custom", bins:[
     {label:"< 0.19",min:0,max:0.19},{label:"0.19-0.24",min:0.19,max:0.24},{label:"0.24-0.29",min:0.24,max:0.29},
@@ -200,6 +430,32 @@ const BIN_OVERRIDES = {
   ], outlierMax:999999 },
 };
 
+// ----------------------------------------------------------------------------
+//  Efficiency-distribution virtual columns
+// ----------------------------------------------------------------------------
+//
+// HVAC equipment efficiency is reported in different units depending on
+// equipment type (AFUE for gas furnaces, HSPF/HSPF2 for heat pumps,
+// SEER/SEER2 for air conditioners). Users want to see, for example, "what's
+// the SEER2 distribution of newly installed AC units?"
+//
+// We can't just split by `cooling_efficiency_value` directly because that
+// would mix SEER and SEER2 values (the units are different) and would mix
+// in efficiency values from non-cooling equipment.
+//
+// Instead, the front-end exposes virtual options like "_seer2_distribution"
+// in the Split By dropdown. When the user picks one, the buildQuery()
+// function looks up its definition here and:
+//
+//   1. Filters rows to only those with the right efficiency_type
+//      (e.g., where cooling_efficiency_type = 'SEER' or 'SEER2')
+//   2. Computes the value with valueExpr (which handles unit conversion;
+//      SEER × 0.95 ≈ SEER2 so they can be plotted on a common axis)
+//   3. Bins the result into the customBins ranges
+//
+// The result is a chart with one efficiency-bin series per time period,
+// computed entirely server-side.
+// ----------------------------------------------------------------------------
 const EFFICIENCY_DISTRIBUTIONS = {
   _afue_distribution: {
     filterCol: "heating_efficiency_type",
@@ -256,13 +512,34 @@ const EFFICIENCY_DISTRIBUTIONS = {
   },
 };
 
-// ── Database ────────────────────────────────────────────────
+// ============================================================================
+//  Database lifecycle
+// ============================================================================
+//
+// The SQLite database file is too large to bundle in git (~100MB+) so it
+// gets downloaded from a Dropbox link on container boot. After download,
+// the server opens it read-only — we never write to the database from the
+// server; updates happen by re-extracting the database locally and bumping
+// the DB_VERSION env var to force a re-download.
+//
+// On the first boot (or after a version bump), boot will be slow as the
+// database downloads. Subsequent reboots reuse the on-disk file.
+// ============================================================================
 
 const DB_PATH = path.join(__dirname, "data", "cheers_data.db");
+// We track which version of the database we've already downloaded by
+// writing the DB_VERSION value to a small marker file. Compare to the
+// current DB_VERSION env var to decide if we need to re-download.
 const DB_VERSION_FILE = path.join(__dirname, "data", ".db_version");
 const DB_DOWNLOAD_URL = "https://www.dropbox.com/scl/fi/lzbcqid08g22uu6tvt199/cheers_data.db?rlkey=r1gxb5eumds6x6na03e9zv9wc&dl=1";
+
+// `db` is the better-sqlite3 connection object. Once initialized in
+// initDatabase(), every SQL operation in this file goes through it.
 let db;
 
+// Downloads the SQLite file from Dropbox if (a) we don't have one yet,
+// (b) the existing one is suspiciously small (< 1KB suggests a failed
+// previous download), or (c) DB_VERSION has changed since last download.
 async function downloadDatabase() {
   const wantVersion = process.env.DB_VERSION || "1";
   const haveVersion = fs.existsSync(DB_VERSION_FILE) ? fs.readFileSync(DB_VERSION_FILE, "utf8").trim() : "";
@@ -311,6 +588,26 @@ async function downloadDatabase() {
   }
 }
 
+// Opens the SQLite database and ensures any required SQL views exist.
+//
+// Two passes:
+//
+//   1. Briefly open with read-write so we can create/refresh the
+//      `water_heating_combined` view. This view UNIONs together the two
+//      separate water heating tables (`water_heating_design` from PLB02 forms
+//      and `water_heating_hers` from PLB22 forms) into a single coherent
+//      stream with normalized fuel-type buckets. The front-end queries this
+//      view as if it were a regular table.
+//
+//      On Railway, the database file lives on a read-only mount (downloaded
+//      to disk after volume mount). The read-write attempt fails with
+//      "attempt to write a readonly database", which we silently ignore —
+//      the view should already be present from a prior local run that
+//      created it before the file was uploaded to Dropbox.
+//
+//   2. Re-open read-only for actual queries. Read-only mode is faster
+//      (no write locks) and prevents the server from accidentally
+//      modifying production data.
 function initDatabase() {
   try {
     try {
@@ -362,11 +659,123 @@ function initDatabase() {
   } catch (e) { console.error("Failed to open database:", e.message); }
 }
 
-// Geographic lookups (zip → county, zip → city)
-let zipToCounty = {};
-let zipToCity = {};
-let countyToZips = {};
-let cityToZips = {};
+// ============================================================================
+//  Geographic lookups
+// ============================================================================
+//
+// To support filtering by county or city, we map each zip code to its
+// county and city/cities at boot time. The lookup files live in /geo:
+//
+//   zip-to-county.json — { "95814": "Sacramento County" }
+//                        Centroid-based, 1:1 (each zip is fully inside one
+//                        county).
+//
+//   zip-to-city.json   — { "95814": ["Sacramento"] }
+//                        Intersection-based, 1:N (a zip may straddle multiple
+//                        city boundaries — e.g. a zip touching both Sacramento
+//                        and West Sacramento appears in both arrays).
+//
+// We also build reverse indexes (countyToZips, cityToZips) so that filtering
+// by "Sacramento County" can be efficiently translated to a list of zip
+// codes for a SQL `WHERE zip IN (...)` clause.
+//
+// IMPORTANT: City filtering can DOUBLE-COUNT records when a zip straddles
+// multiple selected cities. The front-end has a "Copy zips" workflow that
+// gives users a way to switch to the Zip tab for de-duplicated counts.
+// See /api/cities/zips for the supporting endpoint.
+// ============================================================================
+
+let zipToCounty = {};   // zip -> county name
+let zipToCity = {};     // zip -> array of city names
+let countyToZips = {};  // county name -> array of zip codes
+let cityToZips = {};    // city name -> array of zip codes (reverse of zipToCity)
+
+// ============================================================================
+//  Activity events database
+// ============================================================================
+//
+// We keep a small SQLite database (events.db) to record significant user
+// actions. Used to answer questions like:
+//   - How many users are active each week?
+//   - Which data files / tabs are most popular?
+//   - Where do users get stuck (queries returning 0 rows, error rates)?
+//   - What happens before someone cancels?
+//
+// The events table has a flat schema. Event-specific data is stuffed into
+// the JSON `payload` column, which keeps the schema simple while letting
+// each event type carry whatever context is useful.
+//
+// Writes are designed to never break the user-facing request — every call
+// to logEvent() is wrapped in try/catch, and a logging failure never
+// propagates to the caller.
+// ============================================================================
+
+const EVENTS_DB_PATH = path.join(__dirname, "data", "events.db");
+let eventsDb = null;
+
+function initEventsDatabase() {
+  try {
+    eventsDb = new Database(EVENTS_DB_PATH);
+    eventsDb.pragma("journal_mode = WAL");
+    eventsDb.exec(`CREATE TABLE IF NOT EXISTS events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ts TEXT NOT NULL,                -- ISO timestamp
+      email TEXT,                      -- user email if known
+      tier TEXT,                       -- pro / standard
+      event TEXT NOT NULL,             -- event name (e.g. 'auth.login', 'query.run')
+      payload TEXT,                    -- JSON-encoded extra context
+      duration_ms INTEGER,             -- for events that have a duration
+      success INTEGER,                 -- 0/1 boolean for events that can fail
+      ip TEXT,                         -- request IP (best-effort)
+      user_agent TEXT                  -- user-agent header
+    )`);
+    // Index on ts for time-range queries (the admin page filters by date)
+    eventsDb.exec(`CREATE INDEX IF NOT EXISTS idx_events_ts ON events(ts)`);
+    eventsDb.exec(`CREATE INDEX IF NOT EXISTS idx_events_email ON events(email)`);
+    eventsDb.exec(`CREATE INDEX IF NOT EXISTS idx_events_event ON events(event)`);
+    console.log("Events database connected:", EVENTS_DB_PATH);
+  } catch (e) {
+    console.error("Failed to init events database:", e.message);
+    eventsDb = null;
+  }
+}
+
+// logEvent(req, eventName, payloadObj, opts)
+// - req: Express request (used to extract user info, IP, user-agent)
+// - eventName: short string like 'auth.login' or 'query.run'
+// - payloadObj: arbitrary JSON-serializable object with event-specific context
+// - opts.durationMs / opts.success: optional, for events with duration or
+//   pass/fail outcome
+//
+// Never throws — logging must not break the user-facing flow.
+function logEvent(req, eventName, payloadObj, opts) {
+  if (!eventsDb) return;
+  try {
+    const o = opts || {};
+    const email = (req && req.user && req.user.email) || null;
+    const tier = (req && req.user && req.user.tier) || null;
+    const ip = req ? (req.ip || (req.connection && req.connection.remoteAddress) || null) : null;
+    const ua = req && req.headers ? (req.headers["user-agent"] || null) : null;
+    const payload = payloadObj ? JSON.stringify(payloadObj) : null;
+    eventsDb.prepare(`INSERT INTO events
+      (ts, email, tier, event, payload, duration_ms, success, ip, user_agent)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(
+        new Date().toISOString(),
+        email,
+        tier,
+        eventName,
+        payload,
+        typeof o.durationMs === "number" ? o.durationMs : null,
+        typeof o.success === "boolean" ? (o.success ? 1 : 0) : null,
+        ip,
+        ua
+      );
+  } catch (e) {
+    // Logging failures must never break the user. Log to stderr, move on.
+    console.error("logEvent failed:", e.message);
+  }
+}
 
 function loadGeoLookups() {
   try {
@@ -419,8 +828,34 @@ function validateColumn(t, c) { if (!c || c === "__none__") return false; const 
 function validateTable(t) { return VISIBLE_TABLES.includes(t); }
 function escapeHtml(s) { return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;"); }
 
-// ── Helpers ─────────────────────────────────────────────────
-
+// ============================================================================
+//  Per-table metadata
+// ============================================================================
+//
+// getTableMeta() inspects a SQLite table at request time and tells the
+// front-end what filters and split-by options are available for it. The
+// front-end calls this exactly once each time the user picks a different
+// data file. The output drives:
+//
+//   * The Split By dropdown options
+//   * The list of selectable years and quarters in the Time Filter
+//   * The list of climate zones / counties / cities in the Location Filter
+//   * The "X rows" count shown above the chart
+//
+// Things to know:
+//
+//   * Years are filtered to Q4 2024 onward — the explicit business cutoff
+//     for this dataset (see SQL conditions involving 2024 + month >= 10).
+//
+//   * `availableCounties` and `availableCities` are computed by joining the
+//     table's distinct zip codes against the geo lookups. So if a county
+//     has no construction in this table, it won't appear on the map.
+//
+//   * This function runs raw SQL using the table name interpolated into
+//     a string. Safe because validateTable() restricts callers to names
+//     in VISIBLE_TABLES — but if you ever expose getTableMeta() with a
+//     different validator, audit this carefully.
+// ----------------------------------------------------------------------------
 function getTableMeta(tableName) {
   const whitelist = SPLIT_BY_WHITELIST[tableName] || [];
   const splitColumns = whitelist.map(c => ({ value: c, label: COLUMN_DISPLAY_NAMES[c] || c }));
@@ -544,15 +979,85 @@ function makeBinSortExpr(col, bs, bm, lf, uf) {
   return `CASE WHEN CAST("${col}" AS REAL)<${lf} THEN -1 WHEN CAST("${col}" AS REAL)>${uf} THEN 99999 ELSE FLOOR((CAST("${col}" AS REAL)-${bm})/${bs}) END`;
 }
 
-// ── Query builder ───────────────────────────────────────────
-
+// ============================================================================
+//  Query builder — the heart of the app
+// ============================================================================
+//
+// buildQuery() converts the user's filter state into a parameterized SQL
+// query. This is the single most important function in the file: every
+// chart the user sees results from exactly one call here.
+//
+// INPUTS:
+//   tableName  — which SQLite table to query (already validated against
+//                VISIBLE_TABLES by the caller)
+//   filters    — an object with these optional fields:
+//                  climateZones — array of zone codes (e.g. ["3","4"])
+//                  zipCodes     — array of 5-digit zips
+//                  counties     — array of full county names
+//                  cities       — array of city names
+//                  years        — array of years
+//                  quarters     — array of quarter numbers (1-4)
+//                  yearQuarters — array of "YYYY-Q#" strings
+//                  months       — array of "YYYY-MM" strings
+//                  dateFrom     — ISO date string (YYYY-MM-DD)
+//                  dateTo       — ISO date string (YYYY-MM-DD)
+//   splitBy    — column name to break the chart into series (or "__none__")
+//   timeGroup  — how to group rows along the time axis. One of:
+//                  none / full     — no time grouping (single value)
+//                  year            — group by year
+//                  quarter         — group by quarter (Q1-Q4 only)
+//                  month           — group by month
+//                  yearquarter     — group by "YYYY Q#"
+//                  yearmonth       — group by "YYYY-MM"
+//
+// OUTPUTS:
+//   { sql, params, useSplit }
+//
+// HOW THE SQL TAKES SHAPE:
+//
+//   The query always returns rows of the shape:
+//     name (the time-axis label) | sort_key | series (split-by label) |
+//     series_sort | cnt (the count for this name+series combination)
+//
+//   When there's no split-by, the `series` columns are omitted and the
+//   shape becomes: name | sort_key | cnt
+//
+//   The `name` is the time bucket: a year, a quarter, a "YYYY Q#" string,
+//   or just "All" if timeGroup is "full" / "none".
+//
+//   The `series` is the split-by bucket: e.g. "Heat Pump", or "8-9" for
+//   a numeric bin, or computed efficiency-distribution buckets.
+//
+//   `cnt` is the COUNT(*) of rows matching this combination after all
+//   filters are applied.
+//
+// SECURITY NOTES:
+//
+//   * Every user value goes through prepared-statement parameters (?'s and
+//     the params array). Values are NEVER concatenated into the SQL.
+//
+//   * Column names ARE concatenated (you can't parameterize column names
+//     in SQL). The whitelist check above (validateColumn against
+//     SPLIT_BY_WHITELIST) is the safeguard.
+//
+//   * `tableName` is also concatenated, but it's been validated against
+//     VISIBLE_TABLES before this function is called.
+// ============================================================================
 function buildQuery(tableName, filters, splitBy, timeGroup) {
+  // Time grouping is one of a fixed set of strings — anything unrecognized
+  // falls back to "full" (no grouping) for safety.
   const VALID_TG = ["none","full","year","quarter","month","yearquarter","yearmonth"];
   if (timeGroup && !VALID_TG.includes(timeGroup)) timeGroup = "full";
 
+  // We accumulate WHERE-clause fragments and parameter values in parallel
+  // arrays. Every conditions[i] gets its parameters pushed at the same
+  // step into params[]. The arrays are joined together at the end.
   const conditions = [], params = [];
   const allCols = db.prepare(`PRAGMA table_info("${tableName}")`).all().map(c => c.name);
 
+  // BASE FILTER: business rule that data is only meaningful for documents
+  // signed in or after Q4 2024. Older rows exist in the database but
+  // shouldn't appear in user-facing charts.
   if (allCols.includes(DATE_COL)) {
     conditions.push(`"${DATE_COL}" IS NOT NULL AND "${DATE_COL}" != '' AND (CAST(substr("${DATE_COL}",1,4) AS INTEGER)>2024 OR (CAST(substr("${DATE_COL}",1,4) AS INTEGER)=2024 AND CAST(substr("${DATE_COL}",6,2) AS INTEGER)>=10))`);
   }
@@ -795,6 +1300,33 @@ async function sendPasswordResetEmail(email, token) {
 
 app.use(cookieParser());
 app.use(express.urlencoded({ extended: true }));
+
+// ============================================================================
+//  Stripe webhook
+// ============================================================================
+//
+// Stripe POSTs subscription-lifecycle events here. We use them to keep
+// our user records in sync with Stripe, especially for tier changes that
+// happen via the Customer Portal.
+//
+// The webhook URL must be registered in the Stripe dashboard under
+// Developers → Webhooks (or "Event Destinations" in the newer UI).
+// Stripe signs each request, and we verify the signature using
+// STRIPE_WEBHOOK_SECRET. Without that secret, anyone could POST to this
+// endpoint and impersonate Stripe.
+//
+// Note express.raw — we need the raw request body (not parsed JSON)
+// because the signature is computed over the raw bytes.
+//
+// Events we handle:
+//   checkout.session.completed       — new subscription created via Checkout
+//   customer.subscription.created/updated/deleted — any subscription change
+//
+// On a subscription change, we bump the user's passwordVersion. This
+// invalidates their existing JWT, forcing them to log in again — and that
+// fresh login will pick up the new tier. Without this, the user's tier
+// would be stale until their JWT expires (up to 24 hours).
+// ============================================================================
 app.post("/webhook", express.raw({type:"application/json"}), async (req,res) => {
   let event;
   try {
@@ -807,7 +1339,12 @@ app.post("/webhook", express.raw({type:"application/json"}), async (req,res) => 
 
   try {
     if(event.type==="checkout.session.completed"){
-      console.log("New sub:",event.data.object.customer_email);
+      const obj=event.data.object;
+      console.log("New sub:",obj.customer_email);
+      logEvent({user:{email:(obj.customer_email||"").toLowerCase()}},"subscription.created",{
+        amount_total:obj.amount_total,
+        currency:obj.currency,
+      },{success:true});
     } else if(event.type==="customer.subscription.created" || event.type==="customer.subscription.updated" || event.type==="customer.subscription.deleted"){
       const sub=event.data.object;
       const customerId=sub.customer;
@@ -821,6 +1358,11 @@ app.post("/webhook", express.raw({type:"application/json"}), async (req,res) => 
           users[email].subscriptionUpdatedAt=new Date().toISOString();
           saveUsers(users);
           console.log(`Webhook ${event.type}: invalidated session for ${email} (sub status=${sub.status})`);
+          logEvent({user:{email}},"subscription.changed",{
+            stripeEventType:event.type,
+            status:sub.status,
+            cancel_at_period_end:sub.cancel_at_period_end,
+          },{success:true});
         } else {
           console.log(`Webhook ${event.type}: no local user for email ${email}`);
         }
@@ -837,10 +1379,45 @@ app.post("/webhook", express.raw({type:"application/json"}), async (req,res) => 
 app.use(express.json());
 app.use("/static", express.static(path.join(__dirname,"public")));
 
+// ============================================================================
+//  Authentication & sessions
+// ============================================================================
+//
+// Sessions are JWTs stored in HTTP-only cookies named "session". Each JWT
+// contains:
+//   email             — used to look up the user record
+//   stripeCustomerId  — used by /manage to open the Customer Portal
+//   pv                — password version (incremented on password change
+//                       or on subscription change via webhook). If the
+//                       JWT's pv doesn't match the user's current pv, the
+//                       session is rejected and they have to log in again.
+//                       This is how we force a re-auth when subscription
+//                       state changes.
+//   tier              — "pro" or "standard", used for tier gating
+//
+// JWTs expire after 24 hours. There's no server-side session store —
+// everything needed to identify the user is in the cookie.
+// ============================================================================
+
+// Issues a fresh JWT. Called at login time and never anywhere else.
 function createToken(e,s,pv,tier){return jwt.sign({email:e,stripeCustomerId:s,pv:pv||0,tier:tier||"standard"},JWT_SECRET,{expiresIn:"24h"});}
+
+// Verifies the JWT's password version matches what's currently stored.
+// If we bumped the user's passwordVersion (e.g., after a Stripe webhook
+// fires), this will return false and force a re-login.
 function checkPasswordVersion(payload){const users=loadUsers();const u=users[payload.email];if(!u)return false;return(u.passwordVersion||0)===(payload.pv||0);}
+
+// Middleware for HTML pages. On auth failure, redirects to /login.
 function verifyAuth(req,res,next){const t=req.cookies.session;if(!t)return res.redirect("/login");try{const p=jwt.verify(t,JWT_SECRET);if(!checkPasswordVersion(p)){res.clearCookie("session");return res.redirect("/login?error=session-invalidated");}req.user=p;next();}catch(e){res.clearCookie("session");res.redirect("/login");}}
+
+// Middleware for API endpoints. On auth failure, returns 401 JSON. The
+// front-end's api() helper notices 401 responses and redirects to /login.
 function verifyAuthAPI(req,res,next){const t=req.cookies.session;if(!t)return res.status(401).json({error:"Not authenticated"});try{const p=jwt.verify(t,JWT_SECRET);if(!checkPasswordVersion(p)){res.clearCookie("session");return res.status(401).json({error:"Session invalidated"});}req.user=p;next();}catch(e){res.clearCookie("session");res.status(401).json({error:"Session expired"});}}
+
+// Looks up a customer in Stripe by email and returns:
+//   active     — true if they have any active or trialing subscription
+//   customerId — Stripe customer ID (used to open the customer portal)
+//   tier       — "pro" if subscribed, null otherwise
 async function checkActiveSubscription(email){
   const customers=await stripe.customers.list({email,limit:1});
   if(!customers.data.length)return{active:false,customerId:null,tier:null};
@@ -863,23 +1440,82 @@ function priceIdForTier(tier){
   return PRICE_ID_PRO||PRICE_ID;
 }
 
+// ----------------------------------------------------------------------------
+//  Admin access control
+// ----------------------------------------------------------------------------
+// ADMIN_EMAILS is a comma-separated list of email addresses allowed to access
+// /admin pages and endpoints. Email comparison is lowercase, trimmed.
+// Setting an admin email is intentionally a deploy-time action (env var)
+// rather than a runtime toggle — there's no UI for granting admin access.
+// ----------------------------------------------------------------------------
+const ADMIN_EMAILS = (process.env.ADMIN_EMAILS || "")
+  .split(",")
+  .map(s => s.trim().toLowerCase())
+  .filter(Boolean);
+
+function isAdmin(req) {
+  const email = req && req.user && req.user.email ? String(req.user.email).toLowerCase() : "";
+  return !!email && ADMIN_EMAILS.includes(email);
+}
+
+// Middleware for admin HTML pages
+function requireAdmin(req, res, next) {
+  if (!isAdmin(req)) return res.status(403).send("Forbidden");
+  next();
+}
+
+// Middleware for admin API endpoints
+function requireAdminAPI(req, res, next) {
+  if (!isAdmin(req)) return res.status(403).json({ error: "Forbidden" });
+  next();
+}
+
 const authLimiter=rateLimit({windowMs:15*60*1000,max:10,message:"Too many attempts.",standardHeaders:true,legacyHeaders:false});
 const apiLimiter=rateLimit({windowMs:60*1000,max:120,message:{error:"Too many requests."},standardHeaders:true,legacyHeaders:false});
 
-// ── API ─────────────────────────────────────────────────────
+// ============================================================================
+//  HTTP API endpoints
+// ============================================================================
+//
+// All endpoints under /api require authentication (verifyAuthAPI middleware)
+// and rate limiting (apiLimiter, currently 120 req/min per IP).
+//
+// Endpoints exposed here:
+//   GET  /api/files           — list available data tables
+//   GET  /api/meta/:table     — metadata for a specific table
+//   GET  /api/me              — current user's email + tier
+//   POST /api/cities/zips     — translate selected cities → list of zip codes
+//   POST /api/query           — run a filtered/aggregated query (THE BIG ONE)
+//   GET  /api/presets         — list user's saved presets
+//   PUT  /api/presets/:t/:n   — save/replace a preset
+//   DELETE /api/presets/:t/:n — delete a preset
+//   POST /api/presets/:t/:n/rename — rename a preset
+// ============================================================================
 
+// /api/files — used by the front-end on initial page load to populate the
+// row of file selector buttons. Returns a map of:
+//   tableName -> [displayName, description]
+// We test each visible table by running a trivial SELECT to confirm it
+// actually exists in the database, in case some tables are missing for
+// any reason. Tables that fail the test are silently dropped.
 app.get("/api/files",verifyAuthAPI,apiLimiter,(req,res)=>{
   const result={};VISIBLE_TABLES.forEach(t=>{try{db.prepare(`SELECT 1 FROM "${t}" LIMIT 1`).get();result[t]=[TABLE_DISPLAY_NAMES[t]||t,TABLE_DESCRIPTIONS[t]||""];}catch(e){}});
   res.json(result);
 });
 
+// /api/meta/:table — returns the metadata blob from getTableMeta(). The
+// front-end calls this once per file selection to populate Time Filter
+// chips, Location Filter options, and the Split By dropdown.
 app.get("/api/meta/:table",verifyAuthAPI,apiLimiter,(req,res)=>{
   if(!validateTable(req.params.table))return res.status(404).json({error:"Not found"});
   try{const m=getTableMeta(req.params.table);m.dateCol=DATE_COL;res.json(m);}catch(e){console.error("Meta error:",e.message);res.status(500).json({error:"Failed"});}
 });
 
+// /api/me — minimal endpoint for the front-end to learn which tier the
+// current user is on. The tier is encoded in the JWT (req.user.tier) which
+// was set at login time based on Stripe subscription status.
 app.get("/api/me",verifyAuthAPI,apiLimiter,(req,res)=>{
-  res.json({email:req.user.email,tier:req.user.tier||"standard"});
+  res.json({email:req.user.email,tier:req.user.tier||"standard",isAdmin:isAdmin(req)});
 });
 
 // Given a list of cities, return:
@@ -912,9 +1548,27 @@ app.post("/api/cities/zips",verifyAuthAPI,apiLimiter,(req,res)=>{
   res.json({zips:allZips,shared,overlapDetails});
 });
 
+// /api/query — THE main data endpoint. Every chart the user sees comes
+// from a call to this endpoint.
+//
+// Request body:
+//   filename   — table name (validated against VISIBLE_TABLES)
+//   filters    — see buildQuery() for the field-by-field schema
+//   splitBy    — column name from SPLIT_BY_WHITELIST, or "__none__"
+//   timeGroup  — "year", "quarter", "yearquarter", "yearmonth", or "full"
+//
+// Response body:
+//   data           — array of { name, [series_name1]: count, [series_name2]: count, ... }
+//   series         — array of series labels (used to build the chart legend)
+//   totalFiltered  — sum of all counts (the "X rows" indicator)
+//   allBinLabels   — full list of bin labels for numeric columns, used by
+//                    the front-end's "show empty bins" toggle
 app.post("/api/query",verifyAuthAPI,apiLimiter,(req,res)=>{
   const start=Date.now();const{filename,filters,splitBy,timeGroup}=req.body;
-  if(!validateTable(filename))return res.status(404).json({error:"Not found"});
+  if(!validateTable(filename)){
+    logEvent(req,"query.invalid",{filename},{success:false});
+    return res.status(404).json({error:"Not found"});
+  }
   // Tier enforcement: zip code filter requires pro tier. Strip silently for safety.
   const userTier=req.user.tier||"standard";
   // Tier enforcement: zip/county/city filtering requires the Pro plan.
@@ -923,6 +1577,7 @@ app.post("/api/query",verifyAuthAPI,apiLimiter,(req,res)=>{
                    (Array.isArray(filters.counties)&&filters.counties.length>0)||
                    (Array.isArray(filters.cities)&&filters.cities.length>0);
     if(usingGeo){
+      logEvent(req,"query.tier_blocked",{filename,reason:"geo_filter"},{success:false});
       return res.status(403).json({error:"Geographic filtering (zip / county / city) requires the Pro plan.",upgradeRequired:true});
     }
   }
@@ -941,10 +1596,199 @@ app.post("/api/query",verifyAuthAPI,apiLimiter,(req,res)=>{
       series=sa;
     }else{data=rows.map(r=>({name:r.name,Count:r.cnt}));series=["Count"];}
     const totalFiltered=data.reduce((s,d)=>s+series.reduce((x,k)=>x+(d[k]||0),0),0);
-    console.log(`  Query: ${filename} | ${totalFiltered} rows | ${data.length} groups | ${Date.now()-start}ms`);
+    const durationMs=Date.now()-start;
+    console.log(`  Query: ${filename} | ${totalFiltered} rows | ${data.length} groups | ${durationMs}ms`);
+    // Log usage of this query. Truncate filter arrays to lengths only — we
+    // don't want to log every zip code in a 500-zip selection. The exact
+    // filter contents aren't useful at this granularity; counts are.
+    logEvent(req,"query.run",{
+      table:filename,
+      splitBy:safeSplit,
+      timeGroup:timeGroup||"full",
+      activeLocationTab:(()=>{
+        if(filters){
+          if(Array.isArray(filters.zipCodes)&&filters.zipCodes.length>0)return "zip";
+          if(Array.isArray(filters.counties)&&filters.counties.length>0)return "county";
+          if(Array.isArray(filters.cities)&&filters.cities.length>0)return "city";
+        }
+        return "climate";
+      })(),
+      filterCounts:{
+        climateZones:filters&&filters.climateZones?filters.climateZones.length:0,
+        zipCodes:filters&&filters.zipCodes?filters.zipCodes.length:0,
+        counties:filters&&filters.counties?filters.counties.length:0,
+        cities:filters&&filters.cities?filters.cities.length:0,
+        years:filters&&filters.years?filters.years.length:0,
+        quarters:filters&&filters.quarters?filters.quarters.length:0,
+      },
+      hasDateRange:!!(filters&&(filters.dateFrom||filters.dateTo)),
+      totalRows:totalFiltered,
+      groups:data.length,
+    },{durationMs,success:true});
+    // Special event for empty-result queries — strong confusion signal
+    if(totalFiltered===0){
+      logEvent(req,"query.empty",{table:filename,splitBy:safeSplit},{durationMs,success:true});
+    }
     const allBinLabels=useSplit?((()=>{const realSplit=COLUMN_ALIASES[safeSplit]||safeSplit;const binDef=BIN_OVERRIDES[safeSplit]||BIN_OVERRIDES[realSplit];return(binDef&&binDef.type==="custom"&&binDef.bins)?binDef.bins.map(b=>b.label):null;})()):null;
     res.json({data:data.slice(0,100),series,totalFiltered,allBinLabels});
-  }catch(e){console.error("Query error:",e.message);res.status(500).json({error:"Query failed"});}
+  }catch(e){
+    console.error("Query error:",e.message);
+    logEvent(req,"error.5xx",{table:filename,error:e.message,endpoint:"/api/query"},{success:false});
+    res.status(500).json({error:"Query failed"});
+  }
+});
+
+// ============================================================================
+//  Admin API endpoints
+// ============================================================================
+//
+// All admin endpoints require:
+//   1. Authentication (verifyAuthAPI)
+//   2. Admin allowlist membership (requireAdminAPI)
+//
+// Endpoints:
+//   GET    /api/admin/stats              — basic dashboard counts
+//   GET    /api/admin/events?range=...   — JSON list of events (preview)
+//   GET    /api/admin/events/download    — CSV download of events
+//   DELETE /api/admin/events             — delete all events
+// ============================================================================
+
+// Convert a `range` query param into an ISO timestamp (the lower bound for
+// event ts). Supported values: "week", "30days", "all".
+function rangeToSinceISO(range) {
+  const now = Date.now();
+  if (range === "week") return new Date(now - 7 * 86400 * 1000).toISOString();
+  if (range === "30days") return new Date(now - 30 * 86400 * 1000).toISOString();
+  return null; // "all" or unrecognized → no lower bound
+}
+
+// Lightweight summary for the admin dashboard.
+app.get("/api/admin/stats", verifyAuthAPI, requireAdminAPI, apiLimiter, (req, res) => {
+  if (!eventsDb) return res.json({ error: "Events database not available." });
+  try {
+    const now = Date.now();
+    const day = new Date(now - 86400 * 1000).toISOString();
+    const week = new Date(now - 7 * 86400 * 1000).toISOString();
+    const month = new Date(now - 30 * 86400 * 1000).toISOString();
+    const total = eventsDb.prepare("SELECT COUNT(*) AS c FROM events").get().c;
+    const totalUsers = eventsDb.prepare("SELECT COUNT(DISTINCT email) AS c FROM events WHERE email IS NOT NULL").get().c;
+    const dau = eventsDb.prepare("SELECT COUNT(DISTINCT email) AS c FROM events WHERE ts >= ? AND email IS NOT NULL").get(day).c;
+    const wau = eventsDb.prepare("SELECT COUNT(DISTINCT email) AS c FROM events WHERE ts >= ? AND email IS NOT NULL").get(week).c;
+    const mau = eventsDb.prepare("SELECT COUNT(DISTINCT email) AS c FROM events WHERE ts >= ? AND email IS NOT NULL").get(month).c;
+    const eventsToday = eventsDb.prepare("SELECT COUNT(*) AS c FROM events WHERE ts >= ?").get(day).c;
+    const eventsWeek = eventsDb.prepare("SELECT COUNT(*) AS c FROM events WHERE ts >= ?").get(week).c;
+    // Top events in last 7 days
+    const topEvents = eventsDb.prepare(`SELECT event, COUNT(*) AS c FROM events
+      WHERE ts >= ? GROUP BY event ORDER BY c DESC LIMIT 10`).all(week);
+    // Top tables / files queried in last 7 days (parsed from payload JSON)
+    const queryRows = eventsDb.prepare(`SELECT payload FROM events
+      WHERE event = 'query.run' AND ts >= ?`).all(week);
+    const tableCounts = {};
+    queryRows.forEach(r => {
+      try {
+        const p = JSON.parse(r.payload || "{}");
+        if (p.table) tableCounts[p.table] = (tableCounts[p.table] || 0) + 1;
+      } catch (e) {}
+    });
+    const topTables = Object.entries(tableCounts).map(([k, v]) => ({ table: k, c: v }))
+      .sort((a, b) => b.c - a.c).slice(0, 8);
+    // Recent errors
+    const recentErrors = eventsDb.prepare(`SELECT ts, email, event, payload FROM events
+      WHERE event LIKE 'error.%' OR success = 0 ORDER BY ts DESC LIMIT 20`).all();
+    res.json({ total, totalUsers, dau, wau, mau, eventsToday, eventsWeek, topEvents, topTables, recentErrors });
+  } catch (e) {
+    console.error("admin/stats error:", e.message);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Returns up to N most recent events for preview in the admin UI.
+app.get("/api/admin/events", verifyAuthAPI, requireAdminAPI, apiLimiter, (req, res) => {
+  if (!eventsDb) return res.json({ events: [] });
+  try {
+    const range = String(req.query.range || "week");
+    const limit = Math.min(parseInt(req.query.limit, 10) || 200, 1000);
+    const since = rangeToSinceISO(range);
+    let rows;
+    if (since) {
+      rows = eventsDb.prepare(`SELECT * FROM events WHERE ts >= ? ORDER BY ts DESC LIMIT ?`).all(since, limit);
+    } else {
+      rows = eventsDb.prepare(`SELECT * FROM events ORDER BY ts DESC LIMIT ?`).all(limit);
+    }
+    res.json({ events: rows, count: rows.length });
+  } catch (e) {
+    console.error("admin/events error:", e.message);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Download events as CSV for the requested range.
+//
+// Designed to stream — for tens of thousands of rows we want to write to
+// the response chunk-by-chunk rather than building a massive string in
+// memory. better-sqlite3's iterate() returns a synchronous iterator we can
+// loop over while writing.
+app.get("/api/admin/events/download", verifyAuth, requireAdmin, (req, res) => {
+  if (!eventsDb) return res.status(500).send("Events database not available.");
+  const range = String(req.query.range || "all");
+  const since = rangeToSinceISO(range);
+  const stamp = new Date().toISOString().slice(0, 10);
+  const fname = `cbir-events-${range}-${stamp}.csv`;
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", `attachment; filename="${fname}"`);
+  // Header row
+  res.write("id,timestamp,email,tier,event,duration_ms,success,ip,user_agent,payload\n");
+  const escapeCsv = v => {
+    if (v === null || v === undefined) return "";
+    const s = String(v);
+    if (s.includes(",") || s.includes("\"") || s.includes("\n") || s.includes("\r")) {
+      return '"' + s.replace(/"/g, '""') + '"';
+    }
+    return s;
+  };
+  let stmt;
+  if (since) {
+    stmt = eventsDb.prepare(`SELECT * FROM events WHERE ts >= ? ORDER BY ts ASC`);
+  } else {
+    stmt = eventsDb.prepare(`SELECT * FROM events ORDER BY ts ASC`);
+  }
+  const it = since ? stmt.iterate(since) : stmt.iterate();
+  let count = 0;
+  for (const r of it) {
+    res.write([
+      r.id,
+      escapeCsv(r.ts),
+      escapeCsv(r.email),
+      escapeCsv(r.tier),
+      escapeCsv(r.event),
+      r.duration_ms == null ? "" : r.duration_ms,
+      r.success == null ? "" : r.success,
+      escapeCsv(r.ip),
+      escapeCsv(r.user_agent),
+      escapeCsv(r.payload),
+    ].join(",") + "\n");
+    count++;
+  }
+  // Log this download itself as an event
+  logEvent(req, "admin.events.download", { range, count });
+  res.end();
+});
+
+// Delete every row from the events table.
+// (Frontend confirms via modal before issuing the request.)
+app.delete("/api/admin/events", verifyAuthAPI, requireAdminAPI, (req, res) => {
+  if (!eventsDb) return res.status(500).json({ error: "Events database not available." });
+  try {
+    const before = eventsDb.prepare("SELECT COUNT(*) AS c FROM events").get().c;
+    eventsDb.prepare("DELETE FROM events").run();
+    eventsDb.exec("VACUUM");
+    // Log the delete itself (will be the first event in the new log)
+    logEvent(req, "admin.events.deleteAll", { deletedCount: before });
+    res.json({ ok: true, deletedCount: before });
+  } catch (e) {
+    console.error("admin/events DELETE error:", e.message);
+    res.status(500).json({ error: e.message });
+  }
 });
 
 app.get("/health",(req,res)=>{res.status(200).send("OK");});
@@ -1045,15 +1889,21 @@ app.post("/api/presets/:table/:name/rename",verifyAuthAPI,apiLimiter,(req,res)=>
 app.get("/login",(req,res)=>{res.send(loginPage(req.query.error,req.query.success,req.query.email));});
 app.post("/login",authLimiter,async(req,res)=>{
   const email=(req.body.email||"").trim().toLowerCase(),password=req.body.password||"";
-  if(!email||!email.includes("@"))return res.redirect("/login?error=invalid-email");
-  if(!password)return res.redirect("/login?error=missing-password&email="+encodeURIComponent(email));
-  try{const users=loadUsers(),user=users[email];if(!user)return res.redirect("/login?error=no-account&email="+encodeURIComponent(email));
-  if(!verifyPassword(password,user.password))return res.redirect("/login?error=wrong-password&email="+encodeURIComponent(email));
-  if(user.emailVerified===false)return res.redirect("/login?error=not-verified&email="+encodeURIComponent(email));
+  if(!email||!email.includes("@")){logEvent(req,"auth.failed",{reason:"invalid-email",email},{success:false});return res.redirect("/login?error=invalid-email");}
+  if(!password){logEvent(req,"auth.failed",{reason:"missing-password",email},{success:false});return res.redirect("/login?error=missing-password&email="+encodeURIComponent(email));}
+  try{const users=loadUsers(),user=users[email];if(!user){logEvent(req,"auth.failed",{reason:"no-account",email},{success:false});return res.redirect("/login?error=no-account&email="+encodeURIComponent(email));}
+  if(!verifyPassword(password,user.password)){logEvent(req,"auth.failed",{reason:"wrong-password",email},{success:false});return res.redirect("/login?error=wrong-password&email="+encodeURIComponent(email));}
+  if(user.emailVerified===false){logEvent(req,"auth.failed",{reason:"not-verified",email},{success:false});return res.redirect("/login?error=not-verified&email="+encodeURIComponent(email));}
   const{active,customerId,tier}=await checkActiveSubscription(email);
-  if(active){res.cookie("session",createToken(email,customerId,user.passwordVersion||0,tier),{httpOnly:true,secure:process.env.NODE_ENV==="production",maxAge:86400000,sameSite:"lax"});return res.redirect("/");}
+  if(active){
+    res.cookie("session",createToken(email,customerId,user.passwordVersion||0,tier),{httpOnly:true,secure:process.env.NODE_ENV==="production",maxAge:86400000,sameSite:"lax"});
+    // Synthesize a req.user-like for logging since the login response is what creates the session
+    logEvent({...req,user:{email,tier:tier||"standard"}},"auth.login",{tier:tier||"standard"},{success:true});
+    return res.redirect("/");
+  }
+  logEvent(req,"auth.failed",{reason:"no-subscription",email},{success:false});
   return res.redirect("/login?error=no-subscription&email="+encodeURIComponent(email));
-  }catch(e){console.error("Login error:",e.message);return res.redirect("/login?error=server-error");}
+  }catch(e){console.error("Login error:",e.message);logEvent(req,"auth.failed",{reason:"server-error",email,error:e.message},{success:false});return res.redirect("/login?error=server-error");}
 });
 app.get("/register",(req,res)=>{res.send(registerPage(req.query.error,req.query.email));});
 app.get("/tos",(req,res)=>{res.send(tosPage());});
@@ -1178,6 +2028,7 @@ app.post("/register",authLimiter,async(req,res)=>{
   saveUsers(users);
   try{await sendVerificationEmail(email,token);}
   catch(e){console.error("Email send failed:",e.message);return res.redirect("/register?error=email-send-failed&email="+encodeURIComponent(email));}
+  logEvent(req,"auth.register",{email,tier:chosenTier},{success:true});
   res.redirect("/verify-sent?email="+encodeURIComponent(email));
 });
 app.post("/create-checkout",authLimiter,async(req,res)=>{
@@ -1187,12 +2038,24 @@ app.post("/create-checkout",authLimiter,async(req,res)=>{
   try{const session=await stripe.checkout.sessions.create({mode:"subscription",payment_method_types:["card"],customer_email:email,line_items:[{price:priceId,quantity:1}],success_url:`${APP_URL}/login?success=subscribed&email=${encodeURIComponent(email)}`,cancel_url:`${APP_URL}/login?error=checkout-cancelled&email=${encodeURIComponent(email)}`});res.redirect(303,session.url);}
   catch(e){res.redirect("/login?error=checkout-failed");}
 });
-app.get("/logout",(req,res)=>{res.clearCookie("session");res.redirect("/login");});
+app.get("/logout",(req,res)=>{
+  // Best-effort: try to read the session cookie to log who logged out
+  try {
+    const t = req.cookies && req.cookies.session;
+    if (t) {
+      const p = jwt.verify(t, JWT_SECRET);
+      logEvent({...req, user: p}, "auth.logout", {});
+    }
+  } catch(e){}
+  res.clearCookie("session");
+  res.redirect("/login");
+});
 app.get("/manage",verifyAuth,async(req,res)=>{try{const ps=await stripe.billingPortal.sessions.create({customer:req.user.stripeCustomerId,return_url:`${APP_URL}/`});res.redirect(303,ps.url);}catch(e){res.redirect("/");}});
-app.get("/explorer",verifyAuth,(req,res)=>{res.sendFile(path.join(__dirname,"public","app.html"));});
-app.get("/help",verifyAuth,(req,res)=>{res.send(helpPage());});
-app.get("/terms",verifyAuth,(req,res)=>{res.send(termsPage());});
-app.get("/",verifyAuth,(req,res)=>{res.send(landingPage());});
+app.get("/explorer",verifyAuth,(req,res)=>{logEvent(req,"page.visit",{page:"explorer"});res.sendFile(path.join(__dirname,"public","app.html"));});
+app.get("/help",verifyAuth,(req,res)=>{logEvent(req,"page.visit",{page:"help"});res.send(helpPage(req));});
+app.get("/terms",verifyAuth,(req,res)=>{logEvent(req,"page.visit",{page:"terms"});res.send(termsPage(req));});
+app.get("/admin",verifyAuth,requireAdmin,(req,res)=>{logEvent(req,"page.visit",{page:"admin"});res.send(adminPage(req));});
+app.get("/",verifyAuth,(req,res)=>{logEvent(req,"page.visit",{page:"home"});res.send(landingPage());});
 
 // ── Pages ───────────────────────────────────────────────────
 
@@ -1277,12 +2140,22 @@ function landingPage(){
   return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>California Building Industry Research Data Explorer</title><style>${PS} .landing{max-width:600px;text-align:center} .landing h1{font-size:32px;margin-bottom:12px} .landing .sub{font-size:16px;margin-bottom:40px} .btn-explore{display:inline-block;padding:16px 40px;background:var(--accent);color:#fff;border-radius:10px;font-size:17px;font-weight:600;text-decoration:none;transition:opacity .15s} .btn-explore:hover{opacity:.9} .landing-links{margin-top:32px;display:flex;gap:16px;justify-content:center} .landing-links a{font-size:13px;color:var(--text-sec);text-decoration:none} .landing-links a:hover{color:var(--accent)}</style></head><body><div class="card landing"><div class="logo" style="width:72px;height:72px;border-radius:18px;font-size:26px;margin-bottom:28px">CB</div><h1>California Building Industry Research Data Explorer</h1><p class="sub">California Building Industry Research<br>Residential New Construction Energy Code Data</p><a href="/explorer" class="btn-explore">Begin Exploring Data</a><div class="landing-links"><a href="/manage">Manage Subscription</a><a href="/logout" style="color:var(--danger)">Log Out</a></div></div></body></html>`;
 }
 
-const NAV_STYLES = `.nav{max-width:1200px;margin:0 auto;padding:16px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px} .nav-left{display:flex;align-items:center;gap:12px} .nav-logo{width:36px;height:36px;border-radius:10px;background:linear-gradient(135deg,#6366f1,#8b5cf6);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:14px} .nav-title{font-size:16px;font-weight:700} .nav-btn{padding:8px 16px;border-radius:8px;border:1px solid var(--border);background:var(--bg-alt);color:var(--text);font-size:13px;font-weight:500;text-decoration:none;display:inline-flex;align-items:center;gap:4px} .nav-btn:hover{border-color:var(--accent)} .nav-btn-danger{color:var(--danger)}`;
+const NAV_STYLES = `.nav{max-width:1200px;margin:0 auto;padding:16px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px} .nav-left{display:flex;align-items:center;gap:12px} .nav-logo{width:36px;height:36px;border-radius:10px;background:linear-gradient(135deg,#6366f1,#8b5cf6);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:14px} .nav-title{font-size:16px;font-weight:700} .nav-btn{padding:8px 16px;border-radius:8px;border:1px solid var(--border);background:var(--bg-alt);color:var(--text);font-size:13px;font-weight:500;text-decoration:none;display:inline-flex;align-items:center;gap:4px} .nav-btn:hover{border-color:var(--accent)} .nav-btn-danger{color:var(--danger)} .nav-btn-admin{color:var(--accent);border-color:var(--accent)}`;
 
-const NAV_HTML = `<div class="nav"><div class="nav-left"><div class="nav-logo">CB</div><div class="nav-title">California Building Industry Research Data Explorer</div></div><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><a href="/" class="nav-btn">Home</a><a href="/explorer" class="nav-btn">Explorer</a><a href="/terms" class="nav-btn">Key Terms</a><a href="/help" class="nav-btn">Help / FAQ</a><a href="/manage" class="nav-btn">Manage Subscription</a><a href="/logout" class="nav-btn nav-btn-danger">Log Out</a></div></div>`;
+// Generates the top nav HTML. The Admin link is only included if the
+// current user is in ADMIN_EMAILS — non-admin users never see the link.
+function navHtml(req) {
+  const adminLink = isAdmin(req)
+    ? `<a href="/admin" class="nav-btn nav-btn-admin">Admin</a>`
+    : "";
+  return `<div class="nav"><div class="nav-left"><div class="nav-logo">CB</div><div class="nav-title">California Building Industry Research Data Explorer</div></div><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><a href="/" class="nav-btn">Home</a><a href="/explorer" class="nav-btn">Explorer</a><a href="/terms" class="nav-btn">Key Terms</a><a href="/help" class="nav-btn">Help / FAQ</a>${adminLink}<a href="/manage" class="nav-btn">Manage Subscription</a><a href="/logout" class="nav-btn nav-btn-danger">Log Out</a></div></div>`;
+}
 
-function helpPage(){
-  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Help / FAQ - California Building Industry Research Data Explorer</title><style>${PS} ${NAV_STYLES} body{display:block;padding:0} .help-wrap{max-width:760px;margin:0 auto;padding:20px 20px 40px} .help-wrap h1{font-size:24px;margin-bottom:20px;text-align:center} .help-wrap h2{font-size:16px;margin-top:28px;margin-bottom:8px;color:var(--accent)} .help-wrap h3{font-size:14px;margin-top:16px;margin-bottom:6px;color:var(--text)} .help-wrap p{font-size:14px;color:var(--text-sec);line-height:1.7;margin-bottom:12px} .help-wrap ul{margin:8px 0 14px 22px;padding:0} .help-wrap li{font-size:14px;color:var(--text-sec);line-height:1.7;margin-bottom:6px} .help-wrap strong{color:var(--text)}</style></head><body>${NAV_HTML}<div class="help-wrap">
+// Backward-compat alias for any code paths that referenced the old constant.
+const NAV_HTML = navHtml({});
+
+function helpPage(req){
+  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Help / FAQ - California Building Industry Research Data Explorer</title><style>${PS} ${NAV_STYLES} body{display:block;padding:0} .help-wrap{max-width:760px;margin:0 auto;padding:20px 20px 40px} .help-wrap h1{font-size:24px;margin-bottom:20px;text-align:center} .help-wrap h2{font-size:16px;margin-top:28px;margin-bottom:8px;color:var(--accent)} .help-wrap h3{font-size:14px;margin-top:16px;margin-bottom:6px;color:var(--text)} .help-wrap p{font-size:14px;color:var(--text-sec);line-height:1.7;margin-bottom:12px} .help-wrap ul{margin:8px 0 14px 22px;padding:0} .help-wrap li{font-size:14px;color:var(--text-sec);line-height:1.7;margin-bottom:6px} .help-wrap strong{color:var(--text)}</style></head><body>${navHtml(req)}<div class="help-wrap">
 <h1>Help / FAQ</h1>
 
 <h2>What is the California Building Industry Research Data Explorer?</h2>
@@ -1355,16 +2228,226 @@ function helpPage(){
 </div></body></html>`;
 }
 
-function termsPage(){
-  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Key Terms - California Building Industry Research Data Explorer</title><style>${PS} ${NAV_STYLES} body{display:block;padding:0} .terms-wrap{max-width:700px;margin:0 auto;padding:20px 20px 40px} .terms-wrap h1{font-size:24px;margin-bottom:8px;text-align:center} .terms-wrap .intro{font-size:13px;color:var(--text-sec);text-align:center;margin-bottom:24px} .terms-wrap dl{margin:0} .terms-wrap dt{font-size:15px;font-weight:600;margin-top:16px;padding-top:16px;border-top:1px solid var(--border)} .terms-wrap dt:first-of-type{border-top:none;padding-top:0;margin-top:0} .terms-wrap dd{font-size:14px;color:var(--text-sec);line-height:1.7;margin:4px 0 0 0}</style></head><body>${NAV_HTML}<div class="terms-wrap"><h1>Key Terms</h1><p class="intro">Definitions of acronyms and technical terms used in the Data Explorer.</p><dl><dt>AFUE — Annual Fuel Utilization Efficiency</dt><dd>A measure of how efficiently a gas furnace converts fuel to heat over the course of a year. Expressed as a percentage; higher values indicate greater efficiency. For example, a 95 AFUE furnace converts 95% of its fuel into usable heat.</dd><dt>Blower Door Test</dt><dd>A diagnostic test used to measure the airtightness of a building envelope. A calibrated fan is mounted in an exterior doorway and depressurizes the home to 50 Pascals, while instruments measure the resulting airflow in cubic feet per minute (CFM50). A lower CFM50 reading indicates a tighter home with less air leakage.</dd><dt>CFA — Conditioned Floor Area</dt><dd>The total floor area in square feet of a home that is heated or cooled by the HVAC system. Does not include unconditioned spaces such as garages or unheated storage areas.</dd><dt>CFM50 — Cubic Feet per Minute at 50 Pascals</dt><dd>A measurement of air leakage in a home, obtained through a blower door test. The test pressurizes the home to 50 Pascals and measures how much air escapes. Lower values indicate a tighter, more energy-efficient building envelope.</dd><dt>CF2R — Compliance Form 2R</dt><dd>California Title 24 compliance documentation forms used for residential buildings. Each form type covers a specific building system (e.g., HVAC, water heating, envelope).</dd><dt>CHEERS — California Home Energy Efficiency Rating Services</dt><dd>A California Energy Commission approved registry that houses building energy compliance documents for new residential construction.</dd><dt>DHW — Domestic Hot Water</dt><dd>The hot water system used in a home for bathing, cooking, cleaning, and other household purposes. In the context of this tool, DHW refers to the water heating system type and fuel source.</dd><dt>HSPF2 — Heating Seasonal Performance Factor 2</dt><dd>A measure of the heating efficiency of a heat pump over an entire heating season. Higher values indicate greater efficiency. HSPF2 is the updated metric under the 2023 federal testing standard; older HSPF values are converted to HSPF2 by multiplying by 0.85.</dd><dt>HVAC — Heating, Ventilation, and Air Conditioning</dt><dd>The mechanical systems responsible for heating, cooling, and ventilating a home. In this tool, HVAC data includes system type (heat pump, gas furnace, electric resistance), heating efficiency (AFUE, HSPF2), and cooling efficiency (SEER2).</dd><dt>kW — Kilowatt</dt><dd>A unit of electrical power equal to 1,000 watts. Used in this tool to describe the rated output capacity of solar photovoltaic (PV) arrays.</dd><dt>kWh — Kilowatt-hour</dt><dd>A unit of energy equal to one kilowatt of power sustained for one hour. Used in this tool to describe the storage capacity of battery systems.</dd><dt>PV — Photovoltaic</dt><dd>A technology that converts sunlight directly into electricity using semiconductor materials. Solar PV arrays are the solar panel systems installed on residential rooftops.</dd><dt>R-Value</dt><dd>A measure of thermal resistance used to rate insulation effectiveness. Higher R-values indicate better insulating performance. Used for ceiling, wall, and slab insulation in this tool.</dd><dt>SEER2 — Seasonal Energy Efficiency Ratio 2</dt><dd>A measure of the cooling efficiency of an air conditioner or heat pump over an entire cooling season. Higher values indicate greater efficiency. SEER2 is the updated metric under the 2023 federal testing standard; older SEER values are converted to SEER2 by multiplying by 0.95.</dd><dt>SHGC — Solar Heat Gain Coefficient</dt><dd>A measure of how much solar radiation passes through a window or sliding glass door. Expressed as a value between 0 and 1; lower values mean less solar heat enters the home. In hot climates, lower SHGC values are preferred to reduce cooling loads.</dd><dt>U-Factor</dt><dd>A measure of how well a window or sliding glass door insulates. Expressed in BTU/(hr·ft²·°F); lower values indicate better insulating performance. U-Factor measures total heat transfer including conduction, convection, and radiation through the glazing assembly.</dd><dt>UEF — Uniform Energy Factor</dt><dd>A measure of water heater energy efficiency that accounts for standby losses, cycling losses, and recovery efficiency. Higher values indicate greater efficiency. UEF replaced the older Energy Factor (EF) metric.</dd></dl></div></body></html>`;
+function termsPage(req){
+  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Key Terms - California Building Industry Research Data Explorer</title><style>${PS} ${NAV_STYLES} body{display:block;padding:0} .terms-wrap{max-width:700px;margin:0 auto;padding:20px 20px 40px} .terms-wrap h1{font-size:24px;margin-bottom:8px;text-align:center} .terms-wrap .intro{font-size:13px;color:var(--text-sec);text-align:center;margin-bottom:24px} .terms-wrap dl{margin:0} .terms-wrap dt{font-size:15px;font-weight:600;margin-top:16px;padding-top:16px;border-top:1px solid var(--border)} .terms-wrap dt:first-of-type{border-top:none;padding-top:0;margin-top:0} .terms-wrap dd{font-size:14px;color:var(--text-sec);line-height:1.7;margin:4px 0 0 0}</style></head><body>${navHtml(req)}<div class="terms-wrap"><h1>Key Terms</h1><p class="intro">Definitions of acronyms and technical terms used in the Data Explorer.</p><dl><dt>AFUE — Annual Fuel Utilization Efficiency</dt><dd>A measure of how efficiently a gas furnace converts fuel to heat over the course of a year. Expressed as a percentage; higher values indicate greater efficiency. For example, a 95 AFUE furnace converts 95% of its fuel into usable heat.</dd><dt>Blower Door Test</dt><dd>A diagnostic test used to measure the airtightness of a building envelope. A calibrated fan is mounted in an exterior doorway and depressurizes the home to 50 Pascals, while instruments measure the resulting airflow in cubic feet per minute (CFM50). A lower CFM50 reading indicates a tighter home with less air leakage.</dd><dt>CFA — Conditioned Floor Area</dt><dd>The total floor area in square feet of a home that is heated or cooled by the HVAC system. Does not include unconditioned spaces such as garages or unheated storage areas.</dd><dt>CFM50 — Cubic Feet per Minute at 50 Pascals</dt><dd>A measurement of air leakage in a home, obtained through a blower door test. The test pressurizes the home to 50 Pascals and measures how much air escapes. Lower values indicate a tighter, more energy-efficient building envelope.</dd><dt>CF2R — Compliance Form 2R</dt><dd>California Title 24 compliance documentation forms used for residential buildings. Each form type covers a specific building system (e.g., HVAC, water heating, envelope).</dd><dt>CHEERS — California Home Energy Efficiency Rating Services</dt><dd>A California Energy Commission approved registry that houses building energy compliance documents for new residential construction.</dd><dt>DHW — Domestic Hot Water</dt><dd>The hot water system used in a home for bathing, cooking, cleaning, and other household purposes. In the context of this tool, DHW refers to the water heating system type and fuel source.</dd><dt>HSPF2 — Heating Seasonal Performance Factor 2</dt><dd>A measure of the heating efficiency of a heat pump over an entire heating season. Higher values indicate greater efficiency. HSPF2 is the updated metric under the 2023 federal testing standard; older HSPF values are converted to HSPF2 by multiplying by 0.85.</dd><dt>HVAC — Heating, Ventilation, and Air Conditioning</dt><dd>The mechanical systems responsible for heating, cooling, and ventilating a home. In this tool, HVAC data includes system type (heat pump, gas furnace, electric resistance), heating efficiency (AFUE, HSPF2), and cooling efficiency (SEER2).</dd><dt>kW — Kilowatt</dt><dd>A unit of electrical power equal to 1,000 watts. Used in this tool to describe the rated output capacity of solar photovoltaic (PV) arrays.</dd><dt>kWh — Kilowatt-hour</dt><dd>A unit of energy equal to one kilowatt of power sustained for one hour. Used in this tool to describe the storage capacity of battery systems.</dd><dt>PV — Photovoltaic</dt><dd>A technology that converts sunlight directly into electricity using semiconductor materials. Solar PV arrays are the solar panel systems installed on residential rooftops.</dd><dt>R-Value</dt><dd>A measure of thermal resistance used to rate insulation effectiveness. Higher R-values indicate better insulating performance. Used for ceiling, wall, and slab insulation in this tool.</dd><dt>SEER2 — Seasonal Energy Efficiency Ratio 2</dt><dd>A measure of the cooling efficiency of an air conditioner or heat pump over an entire cooling season. Higher values indicate greater efficiency. SEER2 is the updated metric under the 2023 federal testing standard; older SEER values are converted to SEER2 by multiplying by 0.95.</dd><dt>SHGC — Solar Heat Gain Coefficient</dt><dd>A measure of how much solar radiation passes through a window or sliding glass door. Expressed as a value between 0 and 1; lower values mean less solar heat enters the home. In hot climates, lower SHGC values are preferred to reduce cooling loads.</dd><dt>U-Factor</dt><dd>A measure of how well a window or sliding glass door insulates. Expressed in BTU/(hr·ft²·°F); lower values indicate better insulating performance. U-Factor measures total heat transfer including conduction, convection, and radiation through the glazing assembly.</dd><dt>UEF — Uniform Energy Factor</dt><dd>A measure of water heater energy efficiency that accounts for standby losses, cycling losses, and recovery efficiency. Higher values indicate greater efficiency. UEF replaced the older Energy Factor (EF) metric.</dd></dl></div></body></html>`;
 }
 
-// ── Start ───────────────────────────────────────────────────
+// ============================================================================
+//  Admin page
+// ============================================================================
+//
+// Server-rendered admin dashboard with three sections:
+//   1. At-a-glance stats (active users, totals, recent errors)
+//   2. Logs management — three Download buttons (week / 30days / all) and
+//      a red Delete All button with a confirmation modal
+//   3. Recent events preview table (last 50)
+//
+// All data is fetched after page load via /api/admin/stats and rendered
+// client-side. The download buttons are anchor tags pointing at
+// /api/admin/events/download with a `range` query param — the browser
+// downloads the CSV directly as a file.
+// ============================================================================
+function adminPage(req){
+  const adminCSS = `
+    .admin-wrap{max-width:1100px;margin:0 auto;padding:20px}
+    .admin-wrap h1{font-size:26px;margin-bottom:6px}
+    .admin-wrap .sub{color:var(--text-sec);font-size:13px;margin-bottom:24px}
+    .stats-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:28px}
+    .stat-card{background:var(--bg-alt);border:1px solid var(--border);border-radius:10px;padding:14px}
+    .stat-card .label{font-size:11px;color:var(--text-sec);text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px}
+    .stat-card .value{font-size:24px;font-weight:700;color:var(--text)}
+    .panel{background:var(--bg-alt);border:1px solid var(--border);border-radius:10px;padding:18px;margin-bottom:20px}
+    .panel h2{font-size:16px;margin-bottom:12px;color:var(--accent)}
+    .panel-row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+    .btn{display:inline-flex;align-items:center;gap:6px;padding:9px 16px;border-radius:8px;font-size:13px;font-weight:600;text-decoration:none;border:1px solid var(--border);background:var(--bg);color:var(--text);cursor:pointer}
+    .btn:hover{border-color:var(--accent)}
+    .btn-primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+    .btn-primary:hover{opacity:.92}
+    .btn-danger{background:#dc2626;color:#fff;border-color:#dc2626}
+    .btn-danger:hover{background:#b91c1c;border-color:#b91c1c}
+    table.events{width:100%;border-collapse:collapse;font-size:12px}
+    table.events th,table.events td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--border);vertical-align:top}
+    table.events th{color:var(--text-sec);font-weight:600;text-transform:uppercase;font-size:10px;letter-spacing:.5px}
+    table.events td.payload{font-family:monospace;font-size:11px;color:var(--text-sec);max-width:380px;word-break:break-word}
+    .top-list{list-style:none;padding:0;margin:0}
+    .top-list li{display:flex;justify-content:space-between;padding:6px 0;font-size:13px;border-bottom:1px solid var(--border)}
+    .top-list li:last-child{border-bottom:none}
+    .top-list .label{color:var(--text)}
+    .top-list .count{color:var(--text-sec);font-variant-numeric:tabular-nums}
+    .modal-backdrop{position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;z-index:1000}
+    .modal-backdrop.hidden{display:none}
+    .modal{background:var(--bg);border:1px solid var(--border);border-radius:12px;padding:24px;max-width:440px;width:90%;box-shadow:0 12px 40px rgba(0,0,0,.3)}
+    .modal h3{font-size:18px;margin-bottom:10px;color:var(--danger)}
+    .modal p{font-size:14px;color:var(--text-sec);line-height:1.6;margin-bottom:16px}
+    .modal .actions{display:flex;gap:10px;justify-content:flex-end}
+    .empty{padding:14px;text-align:center;color:var(--text-sec);font-size:13px}
+    .columns{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+    @media(max-width:720px){.columns{grid-template-columns:1fr}}
+  `;
+  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Admin - California Building Industry Research Data Explorer</title><style>${PS} ${NAV_STYLES} body{display:block;padding:0} ${adminCSS}</style></head><body>${navHtml(req)}
+<div class="admin-wrap">
+  <h1>Admin Dashboard</h1>
+  <p class="sub">Activity logs, usage stats, and system health.</p>
+
+  <div class="stats-grid" id="stats-grid">
+    <div class="stat-card"><div class="label">Loading...</div><div class="value">—</div></div>
+  </div>
+
+  <div class="panel">
+    <h2>Activity logs</h2>
+    <p style="font-size:13px;color:var(--text-sec);margin-bottom:14px">Download CSV files of activity events. Past Week and Past 30 Days cover events with timestamps in those windows; All exports the entire log table.</p>
+    <div class="panel-row">
+      <a href="/api/admin/events/download?range=week" class="btn btn-primary">Download · Past Week</a>
+      <a href="/api/admin/events/download?range=30days" class="btn btn-primary">Download · Past 30 Days</a>
+      <a href="/api/admin/events/download?range=all" class="btn btn-primary">Download · All</a>
+      <div style="flex:1"></div>
+      <button id="delete-btn" class="btn btn-danger">Delete All Logs</button>
+    </div>
+  </div>
+
+  <div class="columns">
+    <div class="panel">
+      <h2>Top events (past 7 days)</h2>
+      <ul class="top-list" id="top-events"><li><span class="label">Loading...</span></li></ul>
+    </div>
+    <div class="panel">
+      <h2>Top data files queried (past 7 days)</h2>
+      <ul class="top-list" id="top-tables"><li><span class="label">Loading...</span></li></ul>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>Recent events</h2>
+    <p style="font-size:12px;color:var(--text-sec);margin-bottom:10px">Most recent 50 events from the past 7 days.</p>
+    <div id="events-table-wrap"><div class="empty">Loading...</div></div>
+  </div>
+</div>
+
+<div id="confirm-modal" class="modal-backdrop hidden">
+  <div class="modal">
+    <h3>Delete all activity logs?</h3>
+    <p>This will permanently remove every event from the database. This action cannot be undone. Are you sure?</p>
+    <div class="actions">
+      <button id="confirm-cancel" class="btn">Cancel</button>
+      <button id="confirm-delete" class="btn btn-danger">Yes, Delete All</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+function escHtml(s){if(s===null||s===undefined)return"";return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");}
+
+async function loadStats(){
+  try {
+    const r = await fetch("/api/admin/stats");
+    if (!r.ok) throw new Error(r.statusText);
+    const s = await r.json();
+    const cards = [
+      ["Total events", s.total],
+      ["Total users seen", s.totalUsers],
+      ["Active today", s.dau],
+      ["Active this week", s.wau],
+      ["Active this month", s.mau],
+      ["Events today", s.eventsToday],
+    ];
+    $("stats-grid").innerHTML = cards.map(([l,v]) =>
+      '<div class="stat-card"><div class="label">' + escHtml(l) + '</div><div class="value">' + (v==null?"—":Number(v).toLocaleString()) + '</div></div>'
+    ).join("");
+    if (s.topEvents && s.topEvents.length) {
+      $("top-events").innerHTML = s.topEvents.map(e =>
+        '<li><span class="label">' + escHtml(e.event) + '</span><span class="count">' + Number(e.c).toLocaleString() + '</span></li>'
+      ).join("");
+    } else {
+      $("top-events").innerHTML = '<li><span class="label" style="color:var(--text-sec)">No events yet</span></li>';
+    }
+    if (s.topTables && s.topTables.length) {
+      $("top-tables").innerHTML = s.topTables.map(e =>
+        '<li><span class="label">' + escHtml(e.table) + '</span><span class="count">' + Number(e.c).toLocaleString() + '</span></li>'
+      ).join("");
+    } else {
+      $("top-tables").innerHTML = '<li><span class="label" style="color:var(--text-sec)">No queries yet</span></li>';
+    }
+  } catch (e) {
+    $("stats-grid").innerHTML = '<div class="stat-card"><div class="label">Error</div><div class="value" style="font-size:13px;color:var(--danger)">' + escHtml(e.message) + '</div></div>';
+  }
+}
+
+async function loadEvents(){
+  try {
+    const r = await fetch("/api/admin/events?range=week&limit=50");
+    if (!r.ok) throw new Error(r.statusText);
+    const data = await r.json();
+    const events = data.events || [];
+    const wrap = $("events-table-wrap");
+    if (!events.length) { wrap.innerHTML = '<div class="empty">No events in the past 7 days.</div>'; return; }
+    const rows = events.map(e => {
+      const ts = e.ts ? e.ts.replace("T", " ").replace("Z", "").slice(0, 19) : "";
+      let payload = e.payload || "";
+      if (payload.length > 200) payload = payload.slice(0, 200) + "…";
+      return '<tr>' +
+        '<td>' + escHtml(ts) + '</td>' +
+        '<td>' + escHtml(e.email || "") + '</td>' +
+        '<td>' + escHtml(e.event || "") + '</td>' +
+        '<td>' + (e.duration_ms == null ? "" : e.duration_ms + "ms") + '</td>' +
+        '<td class="payload">' + escHtml(payload) + '</td>' +
+        '</tr>';
+    }).join("");
+    wrap.innerHTML = '<table class="events"><thead><tr>' +
+      '<th>Time</th><th>User</th><th>Event</th><th>Dur</th><th>Payload</th>' +
+      '</tr></thead><tbody>' + rows + '</tbody></table>';
+  } catch (e) {
+    $("events-table-wrap").innerHTML = '<div class="empty" style="color:var(--danger)">Error: ' + escHtml(e.message) + '</div>';
+  }
+}
+
+$("delete-btn").onclick = () => $("confirm-modal").classList.remove("hidden");
+$("confirm-cancel").onclick = () => $("confirm-modal").classList.add("hidden");
+$("confirm-modal").onclick = (e) => { if (e.target === $("confirm-modal")) $("confirm-modal").classList.add("hidden"); };
+$("confirm-delete").onclick = async () => {
+  const btn = $("confirm-delete");
+  btn.disabled = true; btn.textContent = "Deleting...";
+  try {
+    const r = await fetch("/api/admin/events", { method: "DELETE" });
+    const data = await r.json();
+    if (!r.ok || data.error) throw new Error(data.error || r.statusText);
+    $("confirm-modal").classList.add("hidden");
+    btn.disabled = false; btn.textContent = "Yes, Delete All";
+    alert("Deleted " + (data.deletedCount || 0) + " events.");
+    loadStats(); loadEvents();
+  } catch (e) {
+    btn.disabled = false; btn.textContent = "Yes, Delete All";
+    alert("Delete failed: " + e.message);
+  }
+};
+
+loadStats();
+loadEvents();
+</script>
+</body></html>`;
+}
+
+// ============================================================================
+//  Server startup
+// ============================================================================
+//
+// Boot sequence:
+//   1. Download the SQLite database from Dropbox if missing or out of date
+//   2. Open the SQLite database and create / refresh the
+//      water_heating_combined view
+//   3. Load the zip→county and zip→city geographic lookups from /geo
+//   4. Start listening on PORT (3000 locally; supplied by Railway in prod)
+//
+// The async wrapper exists because downloadDatabase() returns a promise.
+// Express's app.listen() is synchronous but everything around it can be
+// async without trouble.
+// ============================================================================
 
 (async () => {
   await downloadDatabase();
   initDatabase();
   loadGeoLookups();
+  initEventsDatabase();
   app.listen(PORT,"0.0.0.0",()=>{
     console.log(`\nCalifornia Building Industry Research Data Explorer running at ${APP_URL}`);
     console.log(`Database: ${DB_PATH}`);

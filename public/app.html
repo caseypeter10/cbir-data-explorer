@@ -87,6 +87,7 @@
       <a href="/explorer" class="btn btn-outline">Explorer</a>
       <a href="/terms" class="btn btn-outline">Key Terms</a>
       <a href="/help" class="btn btn-outline">Help / FAQ</a>
+      <a href="/admin" id="admin-link" class="btn btn-outline hidden" style="color:var(--accent);border-color:var(--accent)">Admin</a>
       <a href="/manage" class="btn btn-outline">Manage Subscription</a>
       <a href="/logout" class="btn btn-outline" style="color:var(--danger)">Log Out</a>
     </div>
@@ -234,19 +235,119 @@
 </div>
 
 <script>
+// ============================================================================
+//  California Building Industry Research Data Explorer — app.html (client JS)
+// ============================================================================
+//
+// WHAT THIS FILE DOES (high-level)
+// --------------------------------
+// This is the front-end JavaScript that runs in the user's browser. The
+// entire UI is built and managed here — there's no React, no framework,
+// just plain DOM manipulation. The HTML markup at the top of this file
+// defines the static structure; the JS below makes it interactive.
+//
+// Big-picture responsibilities:
+//
+//   1. On page load, fetch the user's tier and the list of available
+//      data files from the server. Build the file selector buttons.
+//
+//   2. When the user picks a file, fetch metadata for it (years, climate
+//      zones, available counties / cities, etc.) and populate the filter
+//      panels.
+//
+//   3. Render three Leaflet maps — Climate (SVG), County, City, Zip —
+//      lazily, only when the user opens that tab. Selecting items on a
+//      map updates a "staged" filter state.
+//
+//   4. When the user clicks "Apply Filter", copy the staged state into
+//      the "applied" state, POST it to /api/query, and render the
+//      response as a Chart.js chart.
+//
+//   5. Save and load filter "presets" via the /api/presets endpoints so
+//      configurations persist across sessions.
+//
+// HOW DATA FLOWS (in this file)
+// -----------------------------
+//
+//   user clicks → onclick handler → updates staged-state Sets/arrays →
+//   re-renders the relevant filter panel
+//
+//   user clicks Apply Filter → applied-state ← staged-state →
+//   runQuery() → fetch /api/query → renderChart() → Chart.js draws bars
+//
+// STATE MODEL: staged vs applied
+// ------------------------------
+//
+// We maintain two parallel sets of state for every filter:
+//
+//   stgX (staged)    — what the user has selected but not yet applied.
+//                      The filter panel renders from these. They change
+//                      on every click in the panel.
+//
+//   appliedX         — what's actually being used to query the chart.
+//                      These only change when the user clicks Apply Filter.
+//
+// This separation lets the user fiddle with selections without bombarding
+// the server with requests on every checkbox click. It also makes the
+// "unsaved changes" badge possible — a panel is in pending state when its
+// stgX differs from its appliedX.
+//
+// WHY GLOBAL VARIABLES
+// --------------------
+// We use top-level lets rather than encapsulating state in a class or
+// closure because (a) this isn't a complex enough app to need that
+// machinery and (b) it makes the code easier to debug — you can paste
+// any state name into the browser console and inspect it directly.
+// ============================================================================
+
+// Color palette used for chart series. The first series gets COLORS[0]
+// (purple), second gets COLORS[1] (red), and so on. Chosen to be readable
+// against both light and dark backgrounds and to print well.
 const COLORS=["#6366f1","#f43f5e","#10b981","#f59e0b","#3b82f6","#8b5cf6","#ec4899","#14b8a6","#f97316","#06b6d4"];
+
+// Short month labels for chart axes. Index matches month-1 (so Jan = MN[0]).
 const MN=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+
+// Shorthand for document.getElementById. Used everywhere.
 const $=id=>document.getElementById(id);
 
+// ChartDataLabels is an optional plugin. If it loaded, register it so we
+// can show value labels on top of bars.
 if(typeof ChartDataLabels!=="undefined")Chart.register(ChartDataLabels);
 
+// ----------------------------------------------------------------------------
+//  Top-level state
+// ----------------------------------------------------------------------------
+
+// `currentFile` — internal table name (e.g. "hvac"). Set when the user
+// picks a file selector button.
+//
+// `fileSheets` — { tableName: [displayName, description] } from /api/files.
+//
+// `meta` — the response body from /api/meta/:table for the currently-
+// selected file. Drives the filter panels and the file's available zips,
+// counties, cities.
+//
+// `chartI` — the active Chart.js instance, or null if no chart is rendered.
+// Cleared and recreated whenever a query response comes in.
 let currentFile="",fileSheets={},meta=null,chartI=null;
+
+// Applied (in-effect) filter state. These are the values actually sent
+// in the POST body of /api/query. They only change when the user clicks
+// an "Apply Filter" button.
 let appliedYears=[],appliedQuarters=[],appliedMonths=[],appliedClimate=[],appliedYearQuarters=[],appliedZips=[];
 let appliedCounties=[],appliedCities=[];
 let appliedDateFrom="",appliedDateTo="";
+
+// Staged (pending) filter state. The user's clicks update these
+// immediately. The "unsaved" badge shows when stg differs from applied.
 let stgYears=new Set,stgQuarters=new Set,stgMonths=new Set,stgClimate=new Set,stgYearQuarters=new Set,stgZips=new Set;
 let stgCounties=new Set,stgCities=new Set;
 let stgDateFrom="",stgDateTo="";
+
+// timeMode tracks which Time Filter mode is active. The Time Filter has
+// two tabs — "Quarters" (chip selection) and "Date Range" (from/to date
+// inputs) — and they're mutually exclusive. Applying one resets the other.
 let timeMode="quarters"; // "quarters" or "range"
 let activeLocationTab="climate"; // "climate" or "zip"
 let zipMap=null,zipGeoLayer=null,allZipFeatures=null,availableZipsSet=new Set();
@@ -256,10 +357,29 @@ let cs={type:"bar",time:"full",split:"__none__"};
 
 function setsEqual(a,arr){if(a.size!==arr.length)return false;for(const v of arr)if(!a.has(v))return false;return true;}
 
-// ── Presets (server-side, per user, across all tables) ─────
+// ============================================================================
+//  Presets — saving and loading filter configurations
+// ============================================================================
+//
+// A "preset" is a snapshot of the user's current filter selections, chart
+// type, time grouping, split-by, and which Location tab is active. It's
+// saved to the server and tied to the user's account, so it persists
+// across browsers and devices.
+//
+// The dropdown shows ALL of the user's presets across all data files. If
+// the user picks a preset for a different data file, we automatically
+// switch to that file before applying. Preset names are auto-prefixed
+// with "[FileDisplay]" so users can tell which file each one belongs to.
+//
+// The preset cache is just a local mirror of the server state to avoid
+// re-fetching on every dropdown change. We refresh it whenever the user
+// saves, deletes, or renames a preset.
+// ============================================================================
 
 let presetsCache={}; // {tableName: {presetName: presetObj}}
 
+// Fetches every preset the user has saved, across all tables. Called on
+// initial file load and after any preset mutation.
 async function fetchAllPresets(){
   const data=await api("/api/presets");
   if(!data)return{};
@@ -312,6 +432,13 @@ async function serverRenamePreset(file,oldName,newName){
   return data;
 }
 
+// captureCurrentPreset() snapshots the entire current applied state into
+// a preset object. The shape must match what the server's PUT
+// /api/presets/:t/:n endpoint expects (see server.js for validation).
+//
+// Important: only APPLIED state goes into a preset. Staged/pending
+// changes are intentionally ignored — a preset is a saved configuration,
+// not a draft.
 function captureCurrentPreset(){
   return{
     appliedClimate:[...appliedClimate],
@@ -333,6 +460,15 @@ function captureCurrentPreset(){
   };
 }
 
+// applyPreset() is the inverse of captureCurrentPreset(). It takes a
+// saved preset object and restores it as the current state.
+//
+// Both APPLIED and STAGED states are set to match the preset (because
+// you don't want a freshly-loaded preset to immediately show as having
+// "unsaved" pending changes).
+//
+// After restoring state, all panels are re-rendered and runQuery() is
+// triggered so the chart updates immediately.
 function applyPreset(p){
   // Restore applied + staged state from preset
   appliedClimate=[...(p.appliedClimate||[])];
@@ -497,20 +633,52 @@ function closeManagePresets(){
   $("manage-presets-modal").classList.add("hidden");
 }
 
+// ============================================================================
+//  HTTP helper
+// ============================================================================
+//
+// api() is a thin wrapper around fetch() that handles two things:
+//   1. If the server returns 401 (session expired or invalidated), kick
+//      the user out to /login. This means every API call gets automatic
+//      re-auth handling without each caller worrying about it.
+//   2. Always parse the response body as JSON.
+//
+// The session cookie is included automatically by fetch() since it's
+// same-origin. We don't need to add an Authorization header — the cookie
+// is enough.
 async function api(url,opts){
   const r=await fetch(url,opts);
   if(r.status===401){window.location="/login";return null;}
   return r.json();
 }
 
-// ── File list ───────────────────────────────────────────────
+// ============================================================================
+//  Page initialization
+// ============================================================================
 
+// Fetches the user's tier from the server and updates the UI accordingly.
+// Called once on page load. Without this call, the front-end would assume
+// the user is "standard" and lock features that should be available.
 async function loadUserInfo(){
   const me=await api("/api/me");
   if(me&&me.tier)userTier=me.tier;
+  // Unhide the Admin link in the header if the server tells us the user
+  // is in the admin allowlist. The link is hidden by default so non-admin
+  // users never see it, and the /admin route is also server-side gated
+  // (so this is a UI affordance, not a security boundary).
+  if(me&&me.isAdmin){
+    const link=$("admin-link");
+    if(link)link.classList.remove("hidden");
+  }
   applyTierUI();
 }
 
+// applyTierUI() updates the visibility of paid features based on userTier.
+// For non-Pro users:
+//   - The County, City, and Zip tabs show an upsell banner
+//   - The Apply Filter button is disabled when one of those tabs is active
+//   - The interactive map elements show a "Pro only" placeholder instead
+// For Pro users, all of the above are inverted.
 function applyTierUI(){
   const isPro=userTier==="pro";
   // Show upsell on each geo tab when not Pro
@@ -544,6 +712,10 @@ function applyTierUI(){
   else if(applyBtn){applyBtn.disabled=false;applyBtn.style.opacity="";applyBtn.style.cursor="";applyBtn.title="";}
 }
 
+// loadFiles() runs once on page load (after loadUserInfo). It fetches the
+// list of available data tables from /api/files and renders one button
+// per table. Each button gets a data-tip attribute holding the table's
+// description, used by the hover-tooltip.
 async function loadFiles(){
   const files=await api("/api/files");
   if(!files)return;
@@ -599,6 +771,15 @@ async function selectFile(tableName){
   await loadMeta();
 }
 
+// loadMeta() runs whenever the user picks a different data file. It:
+//   1. Fetches table metadata (years, climate zones, available counties /
+//      cities, etc.) from /api/meta/:table
+//   2. Auto-selects all years, quarters, and climate zones (so the chart
+//      starts in the maximally-inclusive state)
+//   3. Populates the Split By dropdown with options for this table
+//   4. Renders all filter panels with their initial state
+//   5. Either runs the query immediately, or applies a pending preset
+//      (if the user just loaded one for a different file)
 async function loadMeta(){
   $("row-info").textContent="Loading...";
   meta=await api("/api/meta/"+encodeURIComponent(currentFile));
@@ -734,6 +915,33 @@ function updateZipLayerStyle(layer){
   layer.setStyle(zipStyle(z));
 }
 
+// ============================================================================
+//  Leaflet maps for Zip / County / City filtering
+// ============================================================================
+//
+// Three maps are rendered, each in its own tab. Each shares the same UX:
+//
+//   - Polygons rendered for every entity in California (~1800 zips,
+//     58 counties, ~480 cities)
+//   - Three visual states: selected (purple), available with data (gray),
+//     no data for this dataset (faint gray)
+//   - Click to toggle selection
+//   - Hover for tooltip showing the name
+//   - Search/find input that zooms to a named match
+//   - Reset View button to zoom back to full California
+//
+// All three maps are lazy-loaded — only initialized when the user opens
+// that tab. This avoids a 4.4 MB GeoJSON download on initial page load
+// for users who never use the zip filter.
+//
+// The county/city maps share generic logic via the GEO_TABS config object;
+// the zip map predates that abstraction and lives in its own functions.
+// ============================================================================
+
+// initZipMap() is called the first time a Pro user opens the Zip tab.
+// It downloads the California zip code GeoJSON (~4.4 MB), initializes a
+// Leaflet map, and renders one polygon per zip. Each polygon's style is
+// driven by `availableZipsSet` (zips with data) and `stgZips` (selected).
 async function initZipMap(){
   if(zipMap)return;
   zipMap=L.map("zip-map",{center:[37.3,-119.5],zoom:6,zoomControl:true,attributionControl:false});
@@ -863,6 +1071,23 @@ function renderZipPanel(){
 // on first switch to that tab. Shared logic is parameterized by
 // "kind" (either "county" or "city").
 
+// GEO_TABS is the per-tab config for the County and City maps. Each entry
+// describes:
+//   file        — the GeoJSON URL to fetch
+//   map/layer   — populated by initGeoMap(); the Leaflet map and GeoJSON
+//                 layer instances. Persist across tab switches.
+//   features    — the loaded GeoJSON features array. Used for autocomplete.
+//   available() — function that returns a Set of names that have data
+//                 for the current table (drives the "no data" visual state)
+//   staged()    — function that returns the staged-selection Set for this
+//                 kind. Functions are used so they always read the current
+//                 module-level Set, not a stale snapshot.
+//   *El         — DOM element IDs, used so generic functions can locate
+//                 the right buttons/inputs based on `kind`
+//
+// Adding a new map (e.g. a "Census Tract" filter) would mean adding an
+// entry here, ensuring meta.availableX is populated by the server, and
+// adding state variables / event wiring elsewhere.
 const GEO_TABS = {
   county: {
     file: "/static/ca-counties.geojson",
@@ -1200,6 +1425,14 @@ function updateLocationPanelVisibility(){
   }
 }
 
+// switchLocationTab() is invoked when the user clicks one of the four
+// Location Filter tabs (Climate / County / City / Zip). It updates the
+// active tab visually, hides the inactive panes, and lazily initializes
+// the corresponding Leaflet map if the user is on the Pro tier.
+//
+// `activeLocationTab` is also tracked for preset-saving — when a preset
+// is captured, it remembers which tab was active so loading the preset
+// switches back to that tab.
 function switchLocationTab(tab){
   activeLocationTab=tab;
   ["climate","county","city","zip"].forEach(t=>{
@@ -1268,15 +1501,43 @@ function updateBadges(){
   const ccl=$("clear-climate");if(ccl)appliedClimate.length>0?ccl.classList.remove("hidden"):ccl.classList.add("hidden");
 }
 
-// ── Query & Chart ───────────────────────────────────────────
+// ============================================================================
+//  Query → Chart pipeline
+// ============================================================================
+//
+// runQuery() is the single entry point that transforms applied filter
+// state into a chart on screen. It's called whenever:
+//   - The user clicks "Apply Filter" on Time or Location
+//   - The user changes the Chart Type, Time Grouping, or Split By
+//     dropdowns above the chart
+//   - The user picks a different data file (after meta loads)
+//   - A preset is loaded
+//
+// The flow is:
+//   1. Read current chart-control values from the dropdowns
+//   2. Build a request body containing all applied filters + chart settings
+//   3. POST to /api/query
+//   4. Handle errors (especially the 403 upgradeRequired case for tier gating)
+//   5. Pass the response to renderChart() which actually draws the chart
+//
+// IMPORTANT: This function NEVER reads from the staged (stg*) state. It
+// only reads from the applied (applied*) state. That's the contract — the
+// staged state is for the user fiddling with selections in panels; the
+// applied state is what's being visualized.
+// ============================================================================
 
 async function runQuery(){
   if(!currentFile||!meta)return;
+  // Snapshot the current chart control settings into the global cs object
+  // so other code (like preset capture) can read them without re-querying
+  // the DOM.
   cs.type=$("ch-type").value;
   cs.time=$("ch-time").value;
   cs.split=$("ch-split").value;
   $("chart-loading").classList.remove("hidden");
 
+  // Build the request body. The server's buildQuery() expects exactly
+  // these field names; see server.js for the full schema.
   const body={
     filename:currentFile,
     filters:{climateZones:appliedClimate,zipCodes:appliedZips,counties:appliedCounties,cities:appliedCities,years:appliedYears,quarters:appliedQuarters,yearQuarters:appliedYearQuarters,months:appliedMonths,dateFrom:appliedDateFrom,dateTo:appliedDateTo},
@@ -1325,6 +1586,27 @@ async function runQuery(){
   renderChart(result);
 }
 
+// renderChart() converts the server's JSON response into a Chart.js chart.
+//
+// The response shape from /api/query is:
+//   {
+//     data: [
+//       { name: "2024 Q4", "Heat Pump": 142, "Gas": 87, "Other Electric": 5 },
+//       { name: "2025 Q1", "Heat Pump": 198, "Gas": 65, "Other Electric": 12 },
+//       ...
+//     ],
+//     series: ["Heat Pump", "Gas", "Other Electric"],
+//     totalFiltered: 509,
+//     allBinLabels: [...] (only for numeric split-bys)
+//   }
+//
+// Each `data` entry is one bar group on the X axis (or one slice in a pie).
+// Each `series` entry becomes one colored series (one bar per group, or
+// one ring of slices in a doughnut).
+//
+// The Chart.js instance is stored in `chartI`. We destroy it before
+// creating a new one — Chart.js holds canvas state that must be cleaned
+// up to avoid memory leaks.
 function renderChart(result){
   const{data,series}=result;
   if(!data.length){
@@ -1332,6 +1614,8 @@ function renderChart(result){
     return;
   }
 
+  // Truncate long X-axis labels (e.g., long zip lists) to keep the chart
+  // readable. The full label is still in the underlying data for tooltips.
   const labels=data.map(d=>d.name&&d.name.length>30?d.name.slice(0,30)+"…":d.name||"(empty)");
   const type=cs.type==="pie"?"pie":cs.type;
   const multi=series.length>1;
@@ -1471,6 +1755,18 @@ $("apply-time-btn").onclick=()=>{
   updateBadges();
   runQuery();
 };
+// ============================================================================
+//  Apply Filter buttons — the staged → applied gateway
+// ============================================================================
+//
+// These two button handlers are how staged filter state becomes applied
+// state. Until the user clicks Apply, their selections only affect the
+// panel UI; the chart shows whatever was last applied.
+//
+// The Time and Location filters each have their own Apply button so they
+// can be applied independently. Either one triggers a fresh runQuery().
+// ============================================================================
+
 // Apply Location: the four tabs are mutually exclusive — applying one resets the others.
 $("apply-location-btn").onclick=()=>{
   // Block apply if non-Pro user is on a paid tab
@@ -1478,6 +1774,8 @@ $("apply-location-btn").onclick=()=>{
 
   // Snapshot the staged selection for the ACTIVE tab BEFORE we reset siblings.
   // The four filters are mutually exclusive: applying one clears the others.
+  // (If you DON'T snapshot first, the reset below would zero out your
+  // selection before it ever got copied — a bug we hit and fixed.)
   switch(activeLocationTab){
     case "climate":
       appliedClimate=[...stgClimate];
@@ -1608,6 +1906,20 @@ $("preset-select").onchange=async e=>{
   showPresetStatus(`Loaded "${name}"`,"success");
 };
 
+// ============================================================================
+//  Page initialization
+// ============================================================================
+//
+// Browser fires DOMContentLoaded once the HTML is fully parsed and all
+// the elements referenced by $() above are guaranteed to exist.
+//
+// Order matters here:
+//   1. loadUserInfo() must run first — without it, applyTierUI() would
+//      hide all the Pro-only features even for paying customers.
+//   2. loadFiles() then fetches the table list and selects the first one
+//      by default. That triggers loadMeta() → renderTimePanel() etc. →
+//      eventually runQuery() → renderChart(). The whole chain runs
+//      automatically once we kick it off here.
 window.addEventListener("DOMContentLoaded",async()=>{await loadUserInfo();await loadFiles();});
 </script>
 </body>
