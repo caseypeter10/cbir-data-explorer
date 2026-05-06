@@ -777,6 +777,257 @@ function logEvent(req, eventName, payloadObj, opts) {
   }
 }
 
+// ============================================================================
+//  Chart-export job infrastructure (admin)
+// ============================================================================
+//
+// The /admin page can request a bulk export: render a bar chart for every
+// (data file × split-by attribute × time grouping) combination as a PNG,
+// pack them into a ZIP, and serve the ZIP for download.
+//
+// This produces ~60 charts and takes 30+ seconds, so it runs as a
+// background job rather than a synchronous request:
+//
+//   1. Admin clicks "Generate Charts" → POST /api/admin/charts/start
+//      → server creates a job, returns { jobId }
+//   2. Admin page polls GET /api/admin/charts/job/:id/status every 2s
+//   3. When complete, status response includes downloadUrl
+//   4. Admin clicks download → GET /api/admin/charts/job/:id/download
+//   5. Job result is cleaned up automatically after 1 hour
+//
+// Jobs are stored in memory (a simple Map) — sufficient for this use case
+// (admin-only, low-frequency, single-instance deployment). On restart
+// any in-progress jobs are lost; admin retries.
+//
+// Dependencies (loaded lazily so a missing install only breaks this
+// feature, not the whole server):
+//   - chartjs-node-canvas: renders Chart.js charts to PNG buffers in Node
+//   - archiver: streams ZIP files
+// ============================================================================
+
+const chartJobs = new Map(); // jobId -> { state, progress, total, error, zipPath, createdAt }
+const CHART_JOB_TTL_MS = 60 * 60 * 1000; // 1 hour
+const CHART_JOBS_DIR = path.join(__dirname, "data", "chart-jobs");
+
+function ensureChartJobsDir() {
+  try { if (!fs.existsSync(CHART_JOBS_DIR)) fs.mkdirSync(CHART_JOBS_DIR, { recursive: true }); }
+  catch (e) { console.error("Failed to ensure chart-jobs dir:", e.message); }
+}
+
+// Periodic cleanup of expired chart jobs (runs every 10 minutes).
+function pruneExpiredChartJobs() {
+  const now = Date.now();
+  for (const [id, job] of chartJobs.entries()) {
+    if (now - job.createdAt > CHART_JOB_TTL_MS) {
+      try { if (job.zipPath && fs.existsSync(job.zipPath)) fs.unlinkSync(job.zipPath); } catch (e) {}
+      chartJobs.delete(id);
+    }
+  }
+}
+setInterval(pruneExpiredChartJobs, 10 * 60 * 1000).unref?.();
+
+// Match the front-end's color palette so generated charts look familiar.
+const CHART_COLORS = ["#6366f1","#f43f5e","#10b981","#f59e0b","#3b82f6","#8b5cf6","#ec4899","#14b8a6","#f97316","#06b6d4"];
+
+// Pretty-print a column name for chart titles. Falls back to the raw name.
+function chartTitleForColumn(col) {
+  return COLUMN_DISPLAY_NAMES[col] || col;
+}
+
+// Pretty-print a table name for filenames / titles.
+function chartTitleForTable(t) {
+  return TABLE_DISPLAY_NAMES[t] || t;
+}
+
+// Sanitize a string for use in a filename (drop slashes, control chars, etc.)
+function sanitizeFilename(s) {
+  return String(s).replace(/[\/\\:*?"<>|\x00-\x1f]/g, "_").trim().slice(0, 100);
+}
+
+// Build the Chart.js configuration for a single chart based on a query
+// result of the same shape that /api/query returns.
+function buildChartConfig(title, subtitle, result) {
+  const labels = result.data.map(d => d.name || "(empty)");
+  const datasets = result.series.map((s, i) => ({
+    label: s,
+    data: result.data.map(d => d[s] || 0),
+    backgroundColor: CHART_COLORS[i % CHART_COLORS.length],
+    borderColor: CHART_COLORS[i % CHART_COLORS.length],
+    borderWidth: 1,
+  }));
+  return {
+    type: "bar",
+    data: { labels, datasets },
+    options: {
+      responsive: false,
+      animation: false,
+      plugins: {
+        legend: {
+          display: result.series.length > 1,
+          position: "top",
+          align: "start",
+          labels: { font: { size: 11 } },
+        },
+        title: {
+          display: true,
+          text: title,
+          font: { size: 16, weight: "bold" },
+          align: "start",
+          padding: { top: 10, bottom: 4 },
+        },
+        subtitle: {
+          display: !!subtitle,
+          text: subtitle,
+          font: { size: 11, weight: "normal" },
+          color: "#6b7280",
+          align: "start",
+          padding: { bottom: 16 },
+        },
+      },
+      scales: {
+        x: {
+          stacked: result.series.length > 1,
+          ticks: { font: { size: 10 } },
+          grid: { display: false },
+        },
+        y: {
+          stacked: result.series.length > 1,
+          beginAtZero: true,
+          ticks: { font: { size: 10 } },
+          grid: { color: "#e5e7eb" },
+        },
+      },
+      backgroundColor: "#FAFBFD",
+    },
+  };
+}
+
+// Run the chart generation for a single job. This is the worker — it
+// iterates every (table × attribute × time grouping) combination, renders
+// each chart to a PNG, streams them into a ZIP file on disk, and updates
+// the job's progress along the way. Errors on individual charts don't
+// fail the whole job; they're logged and the job continues.
+async function runChartGenerationJob(jobId, req) {
+  const job = chartJobs.get(jobId);
+  if (!job) return;
+  let ChartJSNodeCanvas, archiver;
+  try {
+    ChartJSNodeCanvas = require("chartjs-node-canvas").ChartJSNodeCanvas;
+    archiver = require("archiver");
+  } catch (e) {
+    job.state = "error";
+    job.error = "Chart generation libraries not installed. Run: npm install chartjs-node-canvas archiver";
+    return;
+  }
+
+  // Build the work list — every combination we need to render.
+  const TIME_GROUPS = [
+    { key: "yearquarter", label: "YearQuarter" },
+    { key: "yearmonth",   label: "YearMonth" },
+  ];
+  const work = [];
+  for (const table of VISIBLE_TABLES) {
+    try { db.prepare(`SELECT 1 FROM "${table}" LIMIT 1`).get(); }
+    catch (e) { continue; } // skip tables that don't exist
+    const attrs = SPLIT_BY_WHITELIST[table] || [];
+    if (!attrs.length) {
+      // Even if no split-by, generate a "Total Counts" chart per time grouping
+      for (const tg of TIME_GROUPS) {
+        work.push({ table, splitBy: null, timeGroup: tg.key, timeLabel: tg.label });
+      }
+    } else {
+      for (const attr of attrs) {
+        for (const tg of TIME_GROUPS) {
+          work.push({ table, splitBy: attr, timeGroup: tg.key, timeLabel: tg.label });
+        }
+      }
+    }
+  }
+  job.total = work.length;
+
+  // Initialize the chart renderer + the ZIP output stream.
+  const chartCanvas = new ChartJSNodeCanvas({
+    width: 1200, height: 700,
+    backgroundColour: "#FAFBFD",
+  });
+  const zipPath = path.join(CHART_JOBS_DIR, `${jobId}.zip`);
+  const zipOut = fs.createWriteStream(zipPath);
+  const archive = archiver("zip", { zlib: { level: 6 } });
+  archive.pipe(zipOut);
+
+  // Iterate and render each chart.
+  for (const w of work) {
+    if (job.state === "cancelled") break;
+    try {
+      const safeSplit = w.splitBy && validateColumn(w.table, w.splitBy) ? w.splitBy : null;
+      const { sql, params, useSplit } = buildQuery(w.table, {}, safeSplit, w.timeGroup);
+      const rows = db.prepare(sql).all(...params);
+      let data, series;
+      if (useSplit) {
+        const buckets = {}, seriesSet = new Set();
+        rows.forEach(r => {
+          if (!buckets[r.name]) buckets[r.name] = { name: r.name, sort_key: r.sort_key };
+          const sk = r.series || "(empty)";
+          seriesSet.add(sk);
+          buckets[r.name][sk] = r.cnt;
+        });
+        let sa = [...seriesSet];
+        sa.sort((a,b)=>{
+          if(a==="Other")return 1;if(b==="Other")return-1;
+          if(a.endsWith("+")||a.startsWith(">"))return 1;
+          if(b.endsWith("+")||b.startsWith(">"))return-1;
+          if(a.startsWith("<"))return-1;if(b.startsWith("<"))return 1;
+          const na=parseFloat(a),nb=parseFloat(b);
+          if(!isNaN(na)&&!isNaN(nb))return na-nb;
+          return a.localeCompare(b);
+        });
+        sa = sa.slice(0, 15);
+        data = Object.values(buckets)
+          .sort((a,b)=>String(a.sort_key).localeCompare(String(b.sort_key)))
+          .map(b => { const e = { name: b.name }; sa.forEach(s => { e[s] = b[s] || 0; }); return e; });
+        series = sa;
+      } else {
+        data = rows.map(r => ({ name: r.name, Count: r.cnt }));
+        series = ["Count"];
+      }
+
+      // Build a friendly chart title and subtitle
+      const tableTitle = chartTitleForTable(w.table);
+      const attrTitle = w.splitBy ? chartTitleForColumn(w.splitBy) : "Total Counts";
+      const tgLabel = w.timeGroup === "yearquarter" ? "by Quarter" : "by Month";
+      const title = `${tableTitle} — ${attrTitle}`;
+      const subtitle = `${tgLabel} | All California climate zones | Source: California Building Industry Research`;
+
+      const config = buildChartConfig(title, subtitle, { data, series });
+      const png = await chartCanvas.renderToBuffer(config, "image/png");
+
+      // File path inside the ZIP: {tableDisplayName}/{attrDisplayName} - {timeGroup}.png
+      const folder = sanitizeFilename(tableTitle);
+      const fname = sanitizeFilename(`${attrTitle} - ${w.timeLabel}`) + ".png";
+      archive.append(png, { name: `${folder}/${fname}` });
+
+      job.progress++;
+    } catch (e) {
+      console.error(`Chart job ${jobId} failed at ${w.table}/${w.splitBy}/${w.timeGroup}:`, e.message);
+      job.errors = (job.errors || []);
+      job.errors.push({ table: w.table, splitBy: w.splitBy, timeGroup: w.timeGroup, error: e.message });
+      job.progress++; // count it as done so progress still advances
+    }
+  }
+
+  // Finalize the ZIP — wait for it to fully flush to disk before marking the job complete.
+  await new Promise((resolve, reject) => {
+    zipOut.on("close", resolve);
+    zipOut.on("error", reject);
+    archive.on("error", reject);
+    archive.finalize();
+  });
+
+  job.state = "complete";
+  job.zipPath = zipPath;
+  logEvent(req, "admin.charts.complete", { jobId, total: job.total, errors: (job.errors || []).length });
+}
+
 function loadGeoLookups() {
   try {
     const countyPath = path.join(__dirname, "geo", "zip-to-county.json");
@@ -1791,6 +2042,89 @@ app.delete("/api/admin/events", verifyAuthAPI, requireAdminAPI, (req, res) => {
   }
 });
 
+// ----------------------------------------------------------------------------
+//  Chart export endpoints
+// ----------------------------------------------------------------------------
+//
+// POST /api/admin/charts/start
+//   Kicks off a new chart-generation job. Returns { jobId } immediately;
+//   the actual rendering happens in the background.
+//
+// GET /api/admin/charts/job/:id/status
+//   Returns the current state of a job: { state, progress, total, errors }.
+//   The admin page polls this every couple seconds.
+//
+// GET /api/admin/charts/job/:id/download
+//   Streams the ZIP file. Only works after the job's state is "complete".
+//
+// DELETE /api/admin/charts/job/:id
+//   Cancels and cleans up a job. Optional — jobs auto-clean after 1 hour.
+// ----------------------------------------------------------------------------
+
+app.post("/api/admin/charts/start", verifyAuthAPI, requireAdminAPI, (req, res) => {
+  ensureChartJobsDir();
+  // Refuse if there's already an in-progress job (one at a time).
+  for (const job of chartJobs.values()) {
+    if (job.state === "running") {
+      return res.status(409).json({ error: "A chart export is already in progress.", jobId: job.id });
+    }
+  }
+  const jobId = crypto.randomBytes(8).toString("hex");
+  const job = {
+    id: jobId,
+    state: "running",
+    progress: 0,
+    total: 0,
+    errors: [],
+    zipPath: null,
+    createdAt: Date.now(),
+  };
+  chartJobs.set(jobId, job);
+  logEvent(req, "admin.charts.start", { jobId });
+  // Kick off the worker in the background; don't await it.
+  runChartGenerationJob(jobId, req).catch(e => {
+    console.error("Chart job error:", e);
+    job.state = "error";
+    job.error = e.message;
+  });
+  res.json({ jobId });
+});
+
+app.get("/api/admin/charts/job/:id/status", verifyAuthAPI, requireAdminAPI, (req, res) => {
+  const job = chartJobs.get(req.params.id);
+  if (!job) return res.status(404).json({ error: "Job not found." });
+  res.json({
+    state: job.state,
+    progress: job.progress,
+    total: job.total,
+    errors: job.errors || [],
+    error: job.error || null,
+    downloadUrl: job.state === "complete" ? `/api/admin/charts/job/${job.id}/download` : null,
+  });
+});
+
+app.get("/api/admin/charts/job/:id/download", verifyAuth, requireAdmin, (req, res) => {
+  const job = chartJobs.get(req.params.id);
+  if (!job) return res.status(404).send("Job not found.");
+  if (job.state !== "complete") return res.status(409).send("Job is not yet complete.");
+  if (!job.zipPath || !fs.existsSync(job.zipPath)) return res.status(404).send("ZIP file no longer available.");
+  const stamp = new Date().toISOString().slice(0, 10);
+  const fname = `cbir-charts-${stamp}.zip`;
+  res.setHeader("Content-Type", "application/zip");
+  res.setHeader("Content-Disposition", `attachment; filename="${fname}"`);
+  fs.createReadStream(job.zipPath).pipe(res);
+  logEvent(req, "admin.charts.download", { jobId: job.id });
+});
+
+app.delete("/api/admin/charts/job/:id", verifyAuthAPI, requireAdminAPI, (req, res) => {
+  const job = chartJobs.get(req.params.id);
+  if (!job) return res.status(404).json({ error: "Job not found." });
+  if (job.state === "running") job.state = "cancelled";
+  try { if (job.zipPath && fs.existsSync(job.zipPath)) fs.unlinkSync(job.zipPath); } catch (e) {}
+  chartJobs.delete(req.params.id);
+  res.json({ ok: true });
+});
+
 app.get("/health",(req,res)=>{res.status(200).send("OK");});
 
 // ── Presets API (server-side, per user) ─────────────────────
@@ -2305,6 +2639,23 @@ function adminPage(req){
     </div>
   </div>
 
+  <div class="panel">
+    <h2>Bulk chart export</h2>
+    <p style="font-size:13px;color:var(--text-sec);margin-bottom:14px">Generate a bar chart for every (data file × attribute) combination, in two time groupings (Year-Quarter and Year-Month). Statewide totals only (all California climate zones). Renders as ~60 PNG files packaged in a ZIP, organized into folders by data file. Generation runs in the background and typically takes 30-90 seconds.</p>
+    <div class="panel-row">
+      <button id="charts-start-btn" class="btn btn-primary">Generate Charts</button>
+      <a id="charts-download-btn" class="btn btn-primary hidden" style="display:none">Download ZIP</a>
+      <button id="charts-cancel-btn" class="btn btn-danger hidden" style="display:none">Cancel</button>
+      <div style="flex:1"></div>
+      <span id="charts-status" style="font-size:13px;color:var(--text-sec)"></span>
+    </div>
+    <div id="charts-progress-wrap" class="hidden" style="margin-top:12px">
+      <div style="height:8px;background:var(--border);border-radius:4px;overflow:hidden">
+        <div id="charts-progress-bar" style="height:100%;width:0%;background:var(--accent);transition:width .25s ease"></div>
+      </div>
+    </div>
+  </div>
+
   <div class="columns">
     <div class="panel">
       <h2>Top events (past 7 days)</h2>
@@ -2419,6 +2770,96 @@ $("confirm-delete").onclick = async () => {
     btn.disabled = false; btn.textContent = "Yes, Delete All";
     alert("Delete failed: " + e.message);
   }
+};
+
+// ── Bulk chart export ──
+//
+// Click Generate → POST /start, get jobId, begin polling every 2s.
+// Polling reads progress until state === "complete" or "error".
+// On complete, swap UI to show the Download button.
+
+let chartsCurrentJobId = null;
+let chartsPollTimer = null;
+
+function chartsSetState(state, message) {
+  const startBtn = $("charts-start-btn");
+  const dlBtn = $("charts-download-btn");
+  const cancelBtn = $("charts-cancel-btn");
+  const status = $("charts-status");
+  const progressWrap = $("charts-progress-wrap");
+  startBtn.classList.toggle("hidden", state === "running" || state === "complete");
+  startBtn.style.display = (state === "running" || state === "complete") ? "none" : "";
+  dlBtn.classList.toggle("hidden", state !== "complete");
+  dlBtn.style.display = state === "complete" ? "" : "none";
+  cancelBtn.classList.toggle("hidden", state !== "running");
+  cancelBtn.style.display = state === "running" ? "" : "none";
+  progressWrap.classList.toggle("hidden", state !== "running");
+  if (status) status.textContent = message || "";
+}
+
+async function chartsPoll() {
+  if (!chartsCurrentJobId) return;
+  try {
+    const r = await fetch("/api/admin/charts/job/" + chartsCurrentJobId + "/status");
+    if (!r.ok) {
+      // Job vanished. Reset.
+      chartsCurrentJobId = null;
+      chartsSetState("idle", "");
+      return;
+    }
+    const s = await r.json();
+    const pct = s.total > 0 ? Math.round((s.progress / s.total) * 100) : 0;
+    if (s.state === "running") {
+      $("charts-progress-bar").style.width = pct + "%";
+      chartsSetState("running",
+        s.total > 0
+          ? ("Generating chart " + s.progress + " of " + s.total + " (" + pct + "%)…")
+          : "Preparing…");
+      chartsPollTimer = setTimeout(chartsPoll, 2000);
+    } else if (s.state === "complete") {
+      const dl = $("charts-download-btn");
+      dl.href = s.downloadUrl;
+      dl.textContent = "Download ZIP";
+      const errMsg = (s.errors && s.errors.length) ? (" (" + s.errors.length + " chart" + (s.errors.length===1?"":"s") + " skipped due to errors)") : "";
+      chartsSetState("complete", "Generated " + s.progress + " of " + s.total + " charts" + errMsg + ".");
+      chartsCurrentJobId = null;
+    } else if (s.state === "error") {
+      chartsSetState("idle", "Failed: " + (s.error || "unknown error"));
+      chartsCurrentJobId = null;
+    } else if (s.state === "cancelled") {
+      chartsSetState("idle", "Cancelled.");
+      chartsCurrentJobId = null;
+    }
+  } catch (e) {
+    console.error("Chart poll error:", e);
+    chartsPollTimer = setTimeout(chartsPoll, 4000);
+  }
+}
+
+$("charts-start-btn").onclick = async () => {
+  chartsSetState("running", "Starting…");
+  $("charts-progress-bar").style.width = "0%";
+  try {
+    const r = await fetch("/api/admin/charts/start", { method: "POST" });
+    const data = await r.json();
+    if (!r.ok || data.error) throw new Error(data.error || r.statusText);
+    chartsCurrentJobId = data.jobId;
+    if (chartsPollTimer) clearTimeout(chartsPollTimer);
+    chartsPoll();
+  } catch (e) {
+    chartsSetState("idle", "Failed to start: " + e.message);
+  }
+};
+
+$("charts-cancel-btn").onclick = async () => {
+  if (!chartsCurrentJobId) return;
+  if (!confirm("Cancel chart generation? In-progress charts will be discarded.")) return;
+  try {
+    await fetch("/api/admin/charts/job/" + chartsCurrentJobId, { method: "DELETE" });
+  } catch (e) {}
+  if (chartsPollTimer) clearTimeout(chartsPollTimer);
+  chartsCurrentJobId = null;
+  chartsSetState("idle", "Cancelled.");
 };
 
 loadStats();
