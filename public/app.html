@@ -528,6 +528,17 @@ function applyPreset(p){
   renderCityChips();
   if(GEO_TABS.city.layer)GEO_TABS.city.layer.eachLayer(l=>updateGeoLayerStyle("city",l));
   updateBadges();
+  // Defensive: re-assert the dropdown's visible label. applyPreset() runs
+  // after currentPresetKey has been set by the caller; nothing in this
+  // function should change it, but other render calls might have
+  // inadvertently reset the dropdown's <select>. This guarantees the label
+  // displays the loaded preset by the time applyPreset returns.
+  if(currentPresetKey){
+    const presetSel=$("preset-select");
+    if(presetSel&&presetSel.value!==currentPresetKey){
+      presetSel.value=currentPresetKey;
+    }
+  }
   runQuery();
 }
 
@@ -555,10 +566,11 @@ async function refreshPresetSelect(){
   $("presets-bar").classList.remove("hidden");
 }
 
-// Called when the user takes any action that diverges from the loaded
-// preset (changing a filter, applying changes, switching files manually,
-// etc.). Clears the dropdown's visible label so it doesn't keep claiming
-// the user is on a preset they've since modified.
+// Clears the dropdown's visible label. Called when the user manually
+// switches data files (the loaded preset for the OLD file no longer
+// applies). NOT called when the user merely tweaks filters or chart
+// settings — we want the dropdown to keep showing the preset name in
+// that case so the user remembers what Revert will roll back to.
 function clearLoadedPresetIndicator(){
   if(!currentPresetKey)return;
   currentPresetKey="";
@@ -908,13 +920,24 @@ async function loadMeta(){
   renderClimatePanel();
   renderZipPanel();
   updateLocationPanelVisibility();
-  refreshPresetSelect();
+  // Await the preset-select refresh so the dropdown's options exist before
+  // applyPreset (which doesn't touch the dropdown) finishes — that way
+  // the dropdown's visible value reflects the loaded preset throughout.
+  await refreshPresetSelect();
   updateBadges();
   // If a preset triggered this file load, apply it now that meta is ready
   if(pendingPresetAfterFileChange&&pendingPresetAfterFileChange.file===currentFile){
     const{name,preset}=pendingPresetAfterFileChange;
     pendingPresetAfterFileChange=null;
     applyPreset(preset);
+    // Force-set the dropdown value to the loaded preset. This is belt-and-
+    // suspenders alongside refreshPresetSelect's own restoration logic —
+    // it guarantees the dropdown's visible label matches the loaded preset
+    // even if any intervening code path reset it.
+    if(currentPresetKey){
+      const sel=$("preset-select");
+      if(sel)sel.value=currentPresetKey;
+    }
     showPresetStatus(`Loaded "${name}"`,"success");
     return;
   }
@@ -1844,7 +1867,6 @@ $("apply-time-btn").onclick=()=>{
   }
   renderTimePanel();
   updateBadges();
-  clearLoadedPresetIndicator();
   runQuery();
 };
 // ============================================================================
@@ -1906,7 +1928,6 @@ $("apply-location-btn").onclick=()=>{
   if(GEO_TABS.county.layer)GEO_TABS.county.layer.eachLayer(l=>updateGeoLayerStyle("county",l));
   if(GEO_TABS.city.layer)GEO_TABS.city.layer.eachLayer(l=>updateGeoLayerStyle("city",l));
   updateBadges();
-  clearLoadedPresetIndicator();
   runQuery();
 };
 $("tab-climate").onclick=()=>switchLocationTab("climate");
@@ -1988,7 +2009,7 @@ $("zip-add-btn").onclick=addZipManual;
 $("zip-input").onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();addZipManual();}};
 $("zip-input").oninput=()=>{$("zip-error").textContent="";};
 $("zip-reset-view").onclick=()=>{if(zipMap)zipMap.setView([37.3,-119.5],6);};
-["ch-type","ch-time","ch-split","show-empty-bins"].forEach(id=>{const el=$(id);if(el)el.onchange=()=>{clearLoadedPresetIndicator();runQuery();};});
+["ch-type","ch-time","ch-split","show-empty-bins"].forEach(id=>{const el=$(id);if(el)el.onchange=runQuery;});
 
 // ── Preset event handlers ──
 $("save-preset-btn").onclick=saveCurrentPreset;
@@ -2013,6 +2034,9 @@ $("revert-preset-btn").onclick=()=>{
     return;
   }
   applyPreset(preset);
+  // Re-set the dropdown value defensively (in case applyPreset's chain of
+  // updates somehow deselected it).
+  if(sel)sel.value=key;
   showPresetStatus(`Reverted to "${name}"`,"success");
 };
 $("preset-select").onchange=async e=>{
@@ -2042,6 +2066,10 @@ $("preset-select").onchange=async e=>{
     return;
   }
   applyPreset(p);
+  // Force-set the dropdown value (defensive — the browser already set it
+  // when the user clicked, but reasserting it here guarantees the visible
+  // label matches the loaded preset even if any other code path interfered).
+  e.target.value=v;
   showPresetStatus(`Loaded "${name}"`,"success");
 };
 
