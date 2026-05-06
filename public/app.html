@@ -98,6 +98,7 @@
   <div id="presets-bar" class="hidden" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:16px;padding:10px 14px;background:var(--bg-alt);border:1px solid var(--border);border-radius:10px">
     <span class="section-label" style="margin-bottom:0">PRESETS</span>
     <select class="sel" id="preset-select" style="min-width:200px;flex:0 1 240px"><option value="">-- Load saved preset --</option></select>
+    <button class="btn btn-outline" id="revert-preset-btn" disabled title="Revert any changes back to the loaded preset" style="padding:7px 14px;font-size:13px;opacity:.5;cursor:not-allowed">Revert</button>
     <button class="btn btn-outline" id="save-preset-btn" style="padding:7px 14px;font-size:13px">Save current</button>
     <button class="btn btn-outline" id="manage-presets-btn" style="padding:7px 14px;font-size:13px">Manage</button>
     <span id="preset-status" style="font-size:12px;color:var(--text-sec);margin-left:auto"></span>
@@ -174,7 +175,7 @@
             <div style="color:var(--text-sec);margin-bottom:10px">Upgrade your subscription to filter the data by California counties.</div>
             <a href="/manage" class="btn btn-primary" style="display:inline-block;padding:7px 14px;font-size:13px;text-decoration:none">Upgrade to Pro</a>
           </div>
-          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px"><span class="section-label" style="margin-bottom:0">Select Counties</span><button class="link-btn link-danger hidden" id="clear-counties">Clear</button></div>
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;gap:8px;flex-wrap:wrap"><span class="section-label" style="margin-bottom:0">Select Counties</span><div style="display:flex;gap:10px;align-items:center"><button class="link-btn link-accent" id="select-all-counties">Select all</button><button class="link-btn link-danger hidden" id="clear-counties">Clear</button></div></div>
           <div class="zip-input-row">
             <input type="text" class="zip-input" id="county-search" placeholder="Search counties…" style="font-family:inherit" autocomplete="off"/>
             <button class="zip-add-btn" id="county-add-btn">Find</button>
@@ -353,6 +354,21 @@ let activeLocationTab="climate"; // "climate" or "zip"
 let zipMap=null,zipGeoLayer=null,allZipFeatures=null,availableZipsSet=new Set();
 let userTier="standard"; // populated from /api/me
 let pendingPresetAfterFileChange=null;
+
+// Tracks which preset (if any) is currently loaded. Set when the user
+// picks a preset from the dropdown; cleared when they make any change
+// that diverges from it. Used to keep the dropdown's visible label in
+// sync with the actually-loaded preset, even after refreshPresetSelect()
+// rebuilds the option list.
+let currentPresetKey=""; // format: "fileName::presetName" or ""
+
+// Tracks the most recently loaded preset, kept around even after the user
+// has modified state. Used by the Revert button to restore the original
+// preset values. Cleared only when:
+//   - the user picks a different preset
+//   - the user clears the dropdown to the placeholder
+//   - the user manually switches data files
+let lastLoadedPreset=null; // {file, name, key, preset}
 let cs={type:"bar",time:"full",split:"__none__"};
 
 function setsEqual(a,arr){if(a.size!==arr.length)return false;for(const v of arr)if(!a.has(v))return false;return true;}
@@ -526,7 +542,52 @@ async function refreshPresetSelect(){
   all.sort((a,b)=>a.name.localeCompare(b.name));
   sel.innerHTML=`<option value="">-- Load saved preset --</option>`+
     all.map(p=>`<option value="${escapeAttr(p.file+"::"+p.name)}">${escapeHtml(p.name)}</option>`).join("");
+  // After rebuilding the option list, restore the visible selection so the
+  // dropdown's label reflects the actually-loaded preset. Without this, any
+  // refresh (e.g. after a cross-file preset load) resets the dropdown to
+  // the empty placeholder even though a preset is in effect.
+  if(currentPresetKey&&sel.querySelector(`option[value="${escapeAttr(currentPresetKey)}"]`)){
+    sel.value=currentPresetKey;
+  } else {
+    sel.value="";
+    if(currentPresetKey)currentPresetKey=""; // referenced preset no longer exists
+  }
   $("presets-bar").classList.remove("hidden");
+}
+
+// Called when the user takes any action that diverges from the loaded
+// preset (changing a filter, applying changes, switching files manually,
+// etc.). Clears the dropdown's visible label so it doesn't keep claiming
+// the user is on a preset they've since modified.
+function clearLoadedPresetIndicator(){
+  if(!currentPresetKey)return;
+  currentPresetKey="";
+  const sel=$("preset-select");
+  if(sel)sel.value="";
+  // The dropdown indicator is gone, but lastLoadedPreset is intentionally
+  // NOT cleared here — the user might still want to click Revert to roll
+  // their changes back to the original preset they loaded.
+  updateRevertButton();
+}
+
+// Enable/disable the Revert button based on whether there's a preset to
+// revert TO. The button stays enabled as long as the user has a preset
+// loaded — even if their state currently matches it (clicking Revert
+// when there's nothing to revert is a no-op and that's fine).
+function updateRevertButton(){
+  const btn=$("revert-preset-btn");
+  if(!btn)return;
+  const enabled=!!lastLoadedPreset;
+  btn.disabled=!enabled;
+  btn.style.opacity=enabled?"":".5";
+  btn.style.cursor=enabled?"":"not-allowed";
+}
+
+// Forget the loaded preset entirely. Called when the user picks a
+// different preset, clears the selection, or manually switches files.
+function forgetLoadedPreset(){
+  lastLoadedPreset=null;
+  updateRevertButton();
 }
 
 function escapeHtml(s){return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");}
@@ -555,9 +616,16 @@ async function saveCurrentPreset(){
   }
   try{
     showPresetStatus("Saving…","info");
-    await serverSavePreset(currentFile,fullName,captureCurrentPreset());
+    const snapshot=captureCurrentPreset();
+    await serverSavePreset(currentFile,fullName,snapshot);
+    // Mark the just-saved preset as currently-loaded so the dropdown's
+    // visible label reflects it across future refreshes. Also remember
+    // it for the Revert button (the snapshot we just sent IS the truth).
+    currentPresetKey=currentFile+"::"+fullName;
+    lastLoadedPreset={file:currentFile,name:fullName,key:currentPresetKey,preset:snapshot};
+    updateRevertButton();
     await refreshPresetSelect();
-    $("preset-select").value=currentFile+"::"+fullName;
+    $("preset-select").value=currentPresetKey;
     showPresetStatus(`Saved "${fullName}"`,"success");
   }catch(e){
     showPresetStatus(e.message||"Save failed.","error");
@@ -568,6 +636,11 @@ async function deletePreset(file,name){
   if(!confirm(`Delete preset "${name}"?`))return;
   const ok=await serverDeletePreset(file,name);
   if(!ok){showPresetStatus("Delete failed.","error");return;}
+  // If this was the currently loaded preset, forget it (Revert wouldn't
+  // make sense — the original is gone).
+  if(lastLoadedPreset&&lastLoadedPreset.file===file&&lastLoadedPreset.name===name){
+    forgetLoadedPreset();
+  }
   await refreshPresetSelect();
   renderManagePresets();
   showPresetStatus(`Deleted "${name}"`,"success");
@@ -580,6 +653,14 @@ async function renamePreset(file,oldName){
   if(!NAME_RE.test(trimmed)){alert("Invalid name. Use letters, numbers, spaces, and basic punctuation (max 80 chars).");return;}
   try{
     await serverRenamePreset(file,oldName,trimmed);
+    // Update tracking refs if the renamed preset is the currently loaded one
+    if(lastLoadedPreset&&lastLoadedPreset.file===file&&lastLoadedPreset.name===oldName){
+      lastLoadedPreset.name=trimmed;
+      lastLoadedPreset.key=file+"::"+trimmed;
+    }
+    if(currentPresetKey===file+"::"+oldName){
+      currentPresetKey=file+"::"+trimmed;
+    }
     await refreshPresetSelect();
     renderManagePresets();
   }catch(e){
@@ -730,7 +811,17 @@ async function loadFiles(){
     return `<button class="file-btn ${f===currentFile?'active':''}" data-file="${f}"${tip}>${dn}</button>`;
   }).join("");
   list.querySelectorAll(".file-btn").forEach(btn=>{
-    btn.onclick=()=>{if(btn.dataset.file!==currentFile)selectFile(btn.dataset.file);};
+    btn.onclick=()=>{
+      if(btn.dataset.file!==currentFile){
+        // Manually changing the file (not via a preset load) means the user
+        // is leaving any currently-loaded preset behind. Clear both the
+        // dropdown indicator and forget the preset entirely (Revert
+        // wouldn't make sense across files).
+        clearLoadedPresetIndicator();
+        forgetLoadedPreset();
+        selectFile(btn.dataset.file);
+      }
+    };
     if(btn.dataset.tip){
       btn.onmouseenter=()=>showTooltip(btn,btn.dataset.tip);
       btn.onmouseleave=hideTooltip;
@@ -1753,6 +1844,7 @@ $("apply-time-btn").onclick=()=>{
   }
   renderTimePanel();
   updateBadges();
+  clearLoadedPresetIndicator();
   runQuery();
 };
 // ============================================================================
@@ -1813,7 +1905,9 @@ $("apply-location-btn").onclick=()=>{
   renderCityChips();
   if(GEO_TABS.county.layer)GEO_TABS.county.layer.eachLayer(l=>updateGeoLayerStyle("county",l));
   if(GEO_TABS.city.layer)GEO_TABS.city.layer.eachLayer(l=>updateGeoLayerStyle("city",l));
-  updateBadges();runQuery();
+  updateBadges();
+  clearLoadedPresetIndicator();
+  runQuery();
 };
 $("tab-climate").onclick=()=>switchLocationTab("climate");
 $("tab-county").onclick=()=>switchLocationTab("county");
@@ -1828,6 +1922,22 @@ $("select-all-climate").onclick=()=>{if(meta){stgClimate=new Set(meta.climateZon
 $("clear-climate").onclick=()=>{stgClimate=new Set;appliedClimate=[];renderClimatePanel();updateBadges();runQuery();};
 $("clear-zips").onclick=()=>{stgZips=new Set;renderZipChips();if(zipGeoLayer)zipGeoLayer.eachLayer(l=>updateZipLayerStyle(l));updateBadges();};
 $("clear-counties").onclick=()=>{stgCounties=new Set;renderCountyChips();if(GEO_TABS.county.layer)GEO_TABS.county.layer.eachLayer(l=>updateGeoLayerStyle("county",l));updateBadges();};
+// Select all 58 California counties — pulls names from the loaded GeoJSON
+// so it includes counties that have no data for the current dataset.
+// If the user clicks this before the map has loaded, we kick off lazy
+// init and wait for it.
+$("select-all-counties").onclick=async()=>{
+  const cfg=GEO_TABS.county;
+  if(!cfg.features){
+    if(userTier!=="pro"){return;}
+    await initGeoMap("county");
+  }
+  if(!cfg.features){return;} // map failed to load; nothing to do
+  cfg.features.forEach(f=>{const n=f.properties&&f.properties.name;if(n)stgCounties.add(n);});
+  renderCountyChips();
+  if(cfg.layer)cfg.layer.eachLayer(l=>updateGeoLayerStyle("county",l));
+  updateBadges();
+};
 $("clear-cities").onclick=()=>{stgCities=new Set;renderCityChips();if(GEO_TABS.city.layer)GEO_TABS.city.layer.eachLayer(l=>updateGeoLayerStyle("city",l));updateBadges();};
 $("county-add-btn").onclick=()=>findOnGeoMap("county");
 $("city-add-btn").onclick=()=>findOnGeoMap("city");
@@ -1878,16 +1988,38 @@ $("zip-add-btn").onclick=addZipManual;
 $("zip-input").onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();addZipManual();}};
 $("zip-input").oninput=()=>{$("zip-error").textContent="";};
 $("zip-reset-view").onclick=()=>{if(zipMap)zipMap.setView([37.3,-119.5],6);};
-["ch-type","ch-time","ch-split","show-empty-bins"].forEach(id=>{const el=$(id);if(el)el.onchange=runQuery;});
+["ch-type","ch-time","ch-split","show-empty-bins"].forEach(id=>{const el=$(id);if(el)el.onchange=()=>{clearLoadedPresetIndicator();runQuery();};});
 
 // ── Preset event handlers ──
 $("save-preset-btn").onclick=saveCurrentPreset;
 $("manage-presets-btn").onclick=openManagePresets;
 $("close-manage-modal").onclick=closeManagePresets;
 $("manage-presets-modal").onclick=e=>{if(e.target===$("manage-presets-modal"))closeManagePresets();};
+
+// Revert button: re-applies the most recently loaded preset, discarding
+// any changes the user has made. If the loaded preset was for a different
+// data file, switch back to that file too.
+$("revert-preset-btn").onclick=()=>{
+  if(!lastLoadedPreset)return;
+  const{file,name,key,preset}=lastLoadedPreset;
+  // Restore the dropdown's visible label
+  currentPresetKey=key;
+  const sel=$("preset-select");
+  if(sel)sel.value=key;
+  if(file!==currentFile){
+    showPresetStatus(`Reverting to "${name}"…`,"info");
+    pendingPresetAfterFileChange={file,name,preset};
+    selectFile(file);
+    return;
+  }
+  applyPreset(preset);
+  showPresetStatus(`Reverted to "${name}"`,"success");
+};
 $("preset-select").onchange=async e=>{
   const v=e.target.value;
-  if(!v)return;
+  // Empty selection = "no preset" — clear both the dropdown indicator
+  // and forget the previously loaded preset (Revert button gets disabled).
+  if(!v){currentPresetKey="";forgetLoadedPreset();return;}
   const sep=v.indexOf("::");
   if(sep<0){showPresetStatus("Preset not found.","error");return;}
   const file=v.substring(0,sep);
@@ -1895,6 +2027,13 @@ $("preset-select").onchange=async e=>{
   const presets=getCachedPresetsForFile(file);
   const p=presets[name];
   if(!p){showPresetStatus("Preset not found.","error");return;}
+  // Mark this preset as currently-loaded so refreshPresetSelect() can
+  // keep the dropdown's label in sync after later rebuilds.
+  currentPresetKey=v;
+  // Also remember it for the Revert button — clone so user changes to
+  // staged state don't mutate our snapshot.
+  lastLoadedPreset={file,name,key:v,preset:JSON.parse(JSON.stringify(p))};
+  updateRevertButton();
   // If the preset is for a different data file, switch to it first
   if(file!==currentFile){
     showPresetStatus(`Loading "${name}"…`,"info");
