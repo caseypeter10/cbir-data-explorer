@@ -93,10 +93,10 @@
     </div>
   </div>
 
-  <div class="file-selector"><div class="panel-body"><div class="section-label">Data Files</div><div class="file-list" id="file-list"><span style="color:var(--text-sec);font-size:13px">Loading files...</span></div></div></div>
+  <div class="file-selector"><div class="panel-body"><div class="section-label">Residential Attribute Category</div><div class="file-list" id="file-list"><span style="color:var(--text-sec);font-size:13px">Loading files...</span></div></div></div>
 
   <div id="presets-bar" class="hidden" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:16px;padding:10px 14px;background:var(--bg-alt);border:1px solid var(--border);border-radius:10px">
-    <span class="section-label" style="margin-bottom:0">PRESETS</span>
+    <span class="section-label" id="presets-label" style="margin-bottom:0;cursor:help;display:inline-flex;align-items:center;gap:6px">PRESETS<span style="display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;border-radius:50%;background:var(--text-sec);color:var(--bg);font-size:10px;font-weight:700">?</span></span>
     <select class="sel" id="preset-select" style="min-width:200px;flex:0 1 240px"><option value="">-- Load saved preset --</option></select>
     <button class="btn btn-outline" id="revert-preset-btn" disabled title="Revert any changes back to the loaded preset" style="padding:7px 14px;font-size:13px;opacity:.5;cursor:not-allowed">Revert</button>
     <button class="btn btn-outline" id="save-preset-btn" style="padding:7px 14px;font-size:13px">Save current</button>
@@ -2029,6 +2029,13 @@ $("save-preset-btn").onclick=saveCurrentPreset;
 $("manage-presets-btn").onclick=openManagePresets;
 $("close-manage-modal").onclick=closeManagePresets;
 $("manage-presets-modal").onclick=e=>{if(e.target===$("manage-presets-modal"))closeManagePresets();};
+
+// Hover-tooltip on the PRESETS label explaining what presets are and how
+// to use them. The tooltip system uses textContent, so this is a single
+// long string — the 300px-wide tooltip lets it wrap naturally.
+const PRESETS_HELP_TEXT="Presets save your current filters and chart settings under a name you choose, so you can return to a frequently-used view in one click. Click Save current to capture the current state. Use the dropdown to load any saved preset (across all data categories). Click Revert to undo recent changes and return to the loaded preset's settings. Click Manage to rename or delete saved presets.";
+$("presets-label").onmouseenter=()=>showTooltip($("presets-label"),PRESETS_HELP_TEXT);
+$("presets-label").onmouseleave=hideTooltip;
 
 // Revert button: re-applies the most recently loaded preset, discarding
 // any changes the user has made. If the loaded preset was for a different

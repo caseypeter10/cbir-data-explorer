@@ -2634,7 +2634,7 @@ function helpPage(req){
 <p>The data spans from Q4 2024 onward, based on the signature date of compliance documents filed with a California Energy Commission approved registry.</p>
 
 <h2>How do I use the filters?</h2>
-<p>Select a data file (e.g., HVAC, Water Heating) to load its chart. The page has three filter areas:</p>
+<p>Select a residential attribute category (e.g., HVAC, Water Heating) to load its chart. The page has three filter areas:</p>
 <ul>
 <li><strong>Time Filter</strong> (left column) &mdash; narrow the chart by year, quarter, or month.</li>
 <li><strong>Location Filter</strong> (right column) &mdash; narrow by climate zone or by specific zip codes (see below).</li>
@@ -2776,7 +2776,7 @@ function adminPage(req){
 
   <div class="panel">
     <h2>Bulk chart export</h2>
-    <p style="font-size:13px;color:var(--text-sec);margin-bottom:14px">Generate a bar chart for every (data file × attribute) combination, in two time groupings (Year-Quarter and Year-Month). Statewide totals only (all California climate zones). Renders as ~60 SVG files packaged in a ZIP, organized into folders by data file. SVG files open in any browser and can be converted to PNG with most image tools. Generation runs in the background and typically takes 30 seconds.</p>
+    <p style="font-size:13px;color:var(--text-sec);margin-bottom:14px">Generate a bar chart for every (residential attribute category × attribute) combination, in two time groupings (Year-Quarter and Year-Month). Statewide totals only (all California climate zones). Renders as ~60 SVG files packaged in a ZIP, organized into folders by category. SVG files open in any browser and can be converted to PNG with most image tools. Generation runs in the background and typically takes 30 seconds.</p>
     <div class="panel-row">
       <button id="charts-start-btn" class="btn btn-primary">Generate Charts</button>
       <a id="charts-download-btn" class="btn btn-primary hidden" style="display:none">Download ZIP</a>
@@ -2797,7 +2797,7 @@ function adminPage(req){
       <ul class="top-list" id="top-events"><li><span class="label">Loading...</span></li></ul>
     </div>
     <div class="panel">
-      <h2>Top data files queried (past 7 days)</h2>
+      <h2>Top categories queried (past 7 days)</h2>
       <ul class="top-list" id="top-tables"><li><span class="label">Loading...</span></li></ul>
     </div>
   </div>
