@@ -157,13 +157,13 @@
       <button class="panel-header" id="location-toggle"><span>Location Filter <span id="location-badge" class="badge badge-accent hidden"></span><span id="location-pending" class="badge badge-warn hidden">unsaved</span></span><span id="location-arrow">▾</span></button>
       <div class="panel-body" id="location-body">
         <div class="tabs">
-          <button class="tab active" id="tab-climate" data-tab="climate">Climate</button>
+          <button class="tab" id="tab-climate" data-tab="climate">Climate</button>
           <button class="tab" id="tab-county" data-tab="county">County</button>
           <button class="tab" id="tab-city" data-tab="city">City</button>
-          <button class="tab" id="tab-zip" data-tab="zip">Zip Code</button>
+          <button class="tab active" id="tab-zip" data-tab="zip">Zip Code</button>
         </div>
 
-        <div id="climate-tab-content">
+        <div id="climate-tab-content" class="hidden">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px"><span class="section-label" style="margin-bottom:0">Select Climate Zones</span><div style="display:flex;gap:6px"><button class="link-btn link-accent" id="select-all-climate">Select all</button><button class="link-btn link-danger hidden" id="clear-climate">Clear</button></div></div>
           <div><svg id="cz-map" viewBox="0 0 280 380" style="cursor:pointer;display:block;width:100%;max-width:280px;margin:0 auto 12px"></svg></div>
           <div class="chip-row" id="climate-chips" style="margin-bottom:12px"></div>
@@ -212,7 +212,7 @@
           <button id="copy-city-zips-btn" class="link-btn link-accent hidden" style="font-size:12px;padding:6px 10px;border:1px solid var(--accent);border-radius:6px;width:100%;text-align:center;margin-bottom:12px">Copy all implied zip codes</button>
         </div>
 
-        <div id="zip-tab-content" class="hidden">
+        <div id="zip-tab-content">
           <div id="zip-upsell" class="hidden" style="background:linear-gradient(135deg,rgba(99,102,241,.12),rgba(139,92,246,.12));border:1px solid var(--accent);border-radius:8px;padding:12px 14px;margin-bottom:12px;font-size:13px;color:var(--text);line-height:1.5">
             <div style="font-weight:600;margin-bottom:4px;display:flex;align-items:center;gap:6px"><span class="pro-pill" style="margin:0">PRO</span>Zip code filtering is a Pro feature</div>
             <div style="color:var(--text-sec);margin-bottom:10px">Upgrade your subscription to filter the data by individual zip codes and zoom in on specific neighborhoods.</div>
@@ -350,7 +350,8 @@ let stgDateFrom="",stgDateTo="";
 // two tabs — "Quarters" (chip selection) and "Date Range" (from/to date
 // inputs) — and they're mutually exclusive. Applying one resets the other.
 let timeMode="quarters"; // "quarters" or "range"
-let activeLocationTab="climate"; // "climate" or "zip"
+let activeLocationTab="zip"; // default; mutually exclusive with the other tabs
+let firstMetaLoadDone=false;  // tracks whether the initial loadMeta() has finished, so we know when to apply the default location tab
 let zipMap=null,zipGeoLayer=null,allZipFeatures=null,availableZipsSet=new Set();
 let userTier="standard"; // populated from /api/me
 let pendingPresetAfterFileChange=null;
@@ -764,6 +765,9 @@ async function loadUserInfo(){
     if(link)link.classList.remove("hidden");
   }
   applyTierUI();
+  // Note: switchLocationTab(activeLocationTab) is deferred until the first
+  // loadMeta() finishes, so updateLocationPanelVisibility() can determine
+  // which tabs the data actually supports before we try to activate one.
 }
 
 // applyTierUI() updates the visibility of paid features based on userTier.
@@ -920,6 +924,15 @@ async function loadMeta(){
   renderClimatePanel();
   renderZipPanel();
   updateLocationPanelVisibility();
+  // On the very first meta load, activate the default Location Filter tab
+  // (Zip). We wait until here because updateLocationPanelVisibility() needs
+  // to have determined which tabs the data supports first — otherwise
+  // switchLocationTab might activate a tab that's invisible. After this
+  // first time, we leave the user's tab choice alone.
+  if(!firstMetaLoadDone){
+    firstMetaLoadDone=true;
+    switchLocationTab(activeLocationTab);
+  }
   // Await the preset-select refresh so the dropdown's options exist before
   // applyPreset (which doesn't touch the dropdown) finishes — that way
   // the dropdown's visible value reflects the loaded preset throughout.
