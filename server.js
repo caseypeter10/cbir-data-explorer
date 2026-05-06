@@ -829,6 +829,149 @@ setInterval(pruneExpiredChartJobs, 10 * 60 * 1000).unref?.();
 // Match the front-end's color palette so generated charts look familiar.
 const CHART_COLORS = ["#6366f1","#f43f5e","#10b981","#f59e0b","#3b82f6","#8b5cf6","#ec4899","#14b8a6","#f97316","#06b6d4"];
 
+// Sanitize a string for use in a filename (drop slashes, control chars, etc.)
+function sanitizeFilename(s) {
+  return String(s).replace(/[\/\\:*?"<>|\x00-\x1f]/g, "_").trim().slice(0, 100);
+}
+
+// Escape a string for safe embedding in SVG / XML. SVG is XML, so we need
+// to escape the same five characters as XML: < > & " '
+function svgEscape(s) {
+  return String(s == null ? "" : s)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+// Render a stacked-bar chart as SVG markup.
+//
+// Inputs match the shape of what /api/query returns:
+//   data:   [{ name, [seriesA]: count, [seriesB]: count, ... }]
+//   series: ["seriesA", "seriesB", ...]
+//
+// The output is a complete <svg>...</svg> document that any browser or
+// image viewer can render. This is a pure-string renderer — no native
+// dependencies, no Canvas, no Chart.js.
+function renderChartSvg(title, subtitle, result) {
+  const W = 1200, H = 700;
+  const margin = { top: 90, right: 30, bottom: 110, left: 70 };
+  const plotW = W - margin.left - margin.right;
+  const plotH = H - margin.top - margin.bottom;
+  const data = result.data || [];
+  const series = result.series || [];
+
+  if (!data.length) {
+    return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" style="background:#FAFBFD;font-family:-apple-system,Arial,sans-serif">
+  <text x="40" y="40" font-size="20" font-weight="700" fill="#1a1a2e">${svgEscape(title)}</text>
+  <text x="40" y="62" font-size="11" fill="#6b7280">${svgEscape(subtitle)}</text>
+  <text x="${W/2}" y="${H/2}" font-size="14" fill="#9ca3af" text-anchor="middle">No data available</text>
+</svg>`;
+  }
+
+  // Compute the max stacked total per category to size the Y axis
+  let maxTotal = 0;
+  data.forEach(d => {
+    let t = 0;
+    series.forEach(s => { t += Number(d[s] || 0); });
+    if (t > maxTotal) maxTotal = t;
+  });
+  if (maxTotal === 0) maxTotal = 1;
+
+  // "Nice" Y axis: round up max to a clean number
+  const niceMax = (() => {
+    const exp = Math.floor(Math.log10(maxTotal));
+    const mag = Math.pow(10, exp);
+    const r = maxTotal / mag;
+    let nice;
+    if (r <= 1) nice = 1;
+    else if (r <= 2) nice = 2;
+    else if (r <= 2.5) nice = 2.5;
+    else if (r <= 5) nice = 5;
+    else nice = 10;
+    return nice * mag;
+  })();
+
+  // Y axis ticks (5 evenly-spaced)
+  const yTicks = 5;
+  const yTickValues = [];
+  for (let i = 0; i <= yTicks; i++) yTickValues.push((niceMax * i) / yTicks);
+
+  // X bar layout
+  const barW = plotW / data.length * 0.7;
+  const barGap = plotW / data.length * 0.3;
+  const groupW = plotW / data.length;
+
+  const yToPx = v => margin.top + plotH - (v / niceMax) * plotH;
+  const fmt = n => {
+    n = Math.round(n);
+    if (n >= 1000000) return (n / 1000000).toFixed(1).replace(/\.0$/, "") + "M";
+    if (n >= 1000) return (n / 1000).toFixed(1).replace(/\.0$/, "") + "k";
+    return String(n);
+  };
+
+  let svg = `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" style="background:#FAFBFD;font-family:-apple-system,Arial,sans-serif">`;
+
+  // Title and subtitle (left-aligned, presentation-grade)
+  svg += `<text x="40" y="36" font-size="20" font-weight="700" fill="#1a1a2e">${svgEscape(title)}</text>`;
+  svg += `<text x="40" y="58" font-size="11" fill="#6b7280">${svgEscape(subtitle)}</text>`;
+
+  // Y axis gridlines + labels
+  yTickValues.forEach(v => {
+    const y = yToPx(v);
+    svg += `<line x1="${margin.left}" x2="${margin.left + plotW}" y1="${y}" y2="${y}" stroke="#e5e7eb" stroke-width="1"/>`;
+    svg += `<text x="${margin.left - 8}" y="${y + 4}" font-size="10" fill="#6b7280" text-anchor="end">${fmt(v)}</text>`;
+  });
+
+  // Bars (stacked when there's more than one series)
+  data.forEach((d, i) => {
+    const x = margin.left + i * groupW + barGap / 2;
+    let yCursor = margin.top + plotH;
+    series.forEach((s, sIdx) => {
+      const v = Number(d[s] || 0);
+      if (v <= 0) return;
+      const h = (v / niceMax) * plotH;
+      const yTop = yCursor - h;
+      const color = CHART_COLORS[sIdx % CHART_COLORS.length];
+      svg += `<rect x="${x}" y="${yTop}" width="${barW}" height="${h}" fill="${color}"/>`;
+      yCursor = yTop;
+    });
+
+    // X axis label (rotated 45deg if there are many bars)
+    const labelX = margin.left + i * groupW + groupW / 2;
+    const labelY = margin.top + plotH + 18;
+    let labelText = String(d.name == null ? "" : d.name);
+    if (labelText.length > 20) labelText = labelText.slice(0, 18) + "…";
+    if (data.length > 8) {
+      svg += `<text x="${labelX}" y="${labelY}" font-size="10" fill="#374151" text-anchor="end" transform="rotate(-45 ${labelX} ${labelY})">${svgEscape(labelText)}</text>`;
+    } else {
+      svg += `<text x="${labelX}" y="${labelY}" font-size="11" fill="#374151" text-anchor="middle">${svgEscape(labelText)}</text>`;
+    }
+  });
+
+  // Legend (only if multiple series)
+  if (series.length > 1) {
+    let lx = margin.left;
+    const ly = H - 35;
+    series.forEach((s, sIdx) => {
+      const color = CHART_COLORS[sIdx % CHART_COLORS.length];
+      svg += `<rect x="${lx}" y="${ly}" width="12" height="12" fill="${color}"/>`;
+      svg += `<text x="${lx + 18}" y="${ly + 10}" font-size="11" fill="#1a1a2e">${svgEscape(s)}</text>`;
+      lx += 30 + Math.max(70, String(s).length * 7);
+    });
+  }
+
+  // Axis lines
+  svg += `<line x1="${margin.left}" x2="${margin.left + plotW}" y1="${margin.top + plotH}" y2="${margin.top + plotH}" stroke="#9ca3af" stroke-width="1"/>`;
+  svg += `<line x1="${margin.left}" x2="${margin.left}" y1="${margin.top}" y2="${margin.top + plotH}" stroke="#9ca3af" stroke-width="1"/>`;
+
+  svg += `</svg>`;
+  return svg;
+}
+
 // Pretty-print a column name for chart titles. Falls back to the raw name.
 function chartTitleForColumn(col) {
   return COLUMN_DISPLAY_NAMES[col] || col;
@@ -839,84 +982,20 @@ function chartTitleForTable(t) {
   return TABLE_DISPLAY_NAMES[t] || t;
 }
 
-// Sanitize a string for use in a filename (drop slashes, control chars, etc.)
-function sanitizeFilename(s) {
-  return String(s).replace(/[\/\\:*?"<>|\x00-\x1f]/g, "_").trim().slice(0, 100);
-}
-
-// Build the Chart.js configuration for a single chart based on a query
-// result of the same shape that /api/query returns.
-function buildChartConfig(title, subtitle, result) {
-  const labels = result.data.map(d => d.name || "(empty)");
-  const datasets = result.series.map((s, i) => ({
-    label: s,
-    data: result.data.map(d => d[s] || 0),
-    backgroundColor: CHART_COLORS[i % CHART_COLORS.length],
-    borderColor: CHART_COLORS[i % CHART_COLORS.length],
-    borderWidth: 1,
-  }));
-  return {
-    type: "bar",
-    data: { labels, datasets },
-    options: {
-      responsive: false,
-      animation: false,
-      plugins: {
-        legend: {
-          display: result.series.length > 1,
-          position: "top",
-          align: "start",
-          labels: { font: { size: 11 } },
-        },
-        title: {
-          display: true,
-          text: title,
-          font: { size: 16, weight: "bold" },
-          align: "start",
-          padding: { top: 10, bottom: 4 },
-        },
-        subtitle: {
-          display: !!subtitle,
-          text: subtitle,
-          font: { size: 11, weight: "normal" },
-          color: "#6b7280",
-          align: "start",
-          padding: { bottom: 16 },
-        },
-      },
-      scales: {
-        x: {
-          stacked: result.series.length > 1,
-          ticks: { font: { size: 10 } },
-          grid: { display: false },
-        },
-        y: {
-          stacked: result.series.length > 1,
-          beginAtZero: true,
-          ticks: { font: { size: 10 } },
-          grid: { color: "#e5e7eb" },
-        },
-      },
-      backgroundColor: "#FAFBFD",
-    },
-  };
-}
-
 // Run the chart generation for a single job. This is the worker — it
 // iterates every (table × attribute × time grouping) combination, renders
-// each chart to a PNG, streams them into a ZIP file on disk, and updates
-// the job's progress along the way. Errors on individual charts don't
-// fail the whole job; they're logged and the job continues.
+// each chart to an SVG file, streams them into a ZIP file on disk, and
+// updates the job's progress along the way. Errors on individual charts
+// don't fail the whole job; they're logged and the job continues.
 async function runChartGenerationJob(jobId, req) {
   const job = chartJobs.get(jobId);
   if (!job) return;
-  let ChartJSNodeCanvas, archiver;
+  let archiver;
   try {
-    ChartJSNodeCanvas = require("chartjs-node-canvas").ChartJSNodeCanvas;
     archiver = require("archiver");
   } catch (e) {
     job.state = "error";
-    job.error = "Chart generation libraries not installed. Run: npm install chartjs-node-canvas archiver";
+    job.error = "ZIP library not installed. Run: npm install archiver";
     return;
   }
 
@@ -945,11 +1024,8 @@ async function runChartGenerationJob(jobId, req) {
   }
   job.total = work.length;
 
-  // Initialize the chart renderer + the ZIP output stream.
-  const chartCanvas = new ChartJSNodeCanvas({
-    width: 1200, height: 700,
-    backgroundColour: "#FAFBFD",
-  });
+  // Initialize the ZIP output stream. Charts are rendered to SVG strings
+  // (no native dependencies — see renderChartSvg above).
   const zipPath = path.join(CHART_JOBS_DIR, `${jobId}.zip`);
   const zipOut = fs.createWriteStream(zipPath);
   const archive = archiver("zip", { zlib: { level: 6 } });
@@ -998,13 +1074,12 @@ async function runChartGenerationJob(jobId, req) {
       const title = `${tableTitle} — ${attrTitle}`;
       const subtitle = `${tgLabel} | All California climate zones | Source: California Building Industry Research`;
 
-      const config = buildChartConfig(title, subtitle, { data, series });
-      const png = await chartCanvas.renderToBuffer(config, "image/png");
+      const svg = renderChartSvg(title, subtitle, { data, series });
 
-      // File path inside the ZIP: {tableDisplayName}/{attrDisplayName} - {timeGroup}.png
+      // File path inside the ZIP: {tableDisplayName}/{attrDisplayName} - {timeGroup}.svg
       const folder = sanitizeFilename(tableTitle);
-      const fname = sanitizeFilename(`${attrTitle} - ${w.timeLabel}`) + ".png";
-      archive.append(png, { name: `${folder}/${fname}` });
+      const fname = sanitizeFilename(`${attrTitle} - ${w.timeLabel}`) + ".svg";
+      archive.append(svg, { name: `${folder}/${fname}` });
 
       job.progress++;
     } catch (e) {
@@ -2641,7 +2716,7 @@ function adminPage(req){
 
   <div class="panel">
     <h2>Bulk chart export</h2>
-    <p style="font-size:13px;color:var(--text-sec);margin-bottom:14px">Generate a bar chart for every (data file × attribute) combination, in two time groupings (Year-Quarter and Year-Month). Statewide totals only (all California climate zones). Renders as ~60 PNG files packaged in a ZIP, organized into folders by data file. Generation runs in the background and typically takes 30-90 seconds.</p>
+    <p style="font-size:13px;color:var(--text-sec);margin-bottom:14px">Generate a bar chart for every (data file × attribute) combination, in two time groupings (Year-Quarter and Year-Month). Statewide totals only (all California climate zones). Renders as ~60 SVG files packaged in a ZIP, organized into folders by data file. SVG files open in any browser and can be converted to PNG with most image tools. Generation runs in the background and typically takes 30 seconds.</p>
     <div class="panel-row">
       <button id="charts-start-btn" class="btn btn-primary">Generate Charts</button>
       <a id="charts-download-btn" class="btn btn-primary hidden" style="display:none">Download ZIP</a>
