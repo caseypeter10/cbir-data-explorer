@@ -854,13 +854,14 @@ function svgEscape(s) {
 // The output is a complete <svg>...</svg> document that any browser or
 // image viewer can render. This is a pure-string renderer — no native
 // dependencies, no Canvas, no Chart.js.
-function renderChartSvg(title, subtitle, result) {
+function renderChartSvg(title, subtitle, result, mode) {
   const W = 1200, H = 700;
   const margin = { top: 90, right: 30, bottom: 110, left: 70 };
   const plotW = W - margin.left - margin.right;
   const plotH = H - margin.top - margin.bottom;
   const data = result.data || [];
   const series = result.series || [];
+  const grouped = mode === "grouped";
 
   if (!data.length) {
     return `<?xml version="1.0" encoding="UTF-8"?>
@@ -871,20 +872,31 @@ function renderChartSvg(title, subtitle, result) {
 </svg>`;
   }
 
-  // Compute the max stacked total per category to size the Y axis
-  let maxTotal = 0;
+  // Compute the Y axis range. For stacked mode we want the max stacked
+  // total per category. For grouped mode we want the max single value
+  // across all bars (since series are side-by-side, not stacked).
+  let maxValue = 0;
   data.forEach(d => {
-    let t = 0;
-    series.forEach(s => { t += Number(d[s] || 0); });
-    if (t > maxTotal) maxTotal = t;
+    if (grouped) {
+      series.forEach(s => {
+        const v = Number(d[s] || 0);
+        if (v > maxValue) maxValue = v;
+      });
+    } else {
+      let t = 0;
+      series.forEach(s => { t += Number(d[s] || 0); });
+      if (t > maxValue) maxValue = t;
+    }
   });
-  if (maxTotal === 0) maxTotal = 1;
+  if (maxValue === 0) maxValue = 1;
 
-  // "Nice" Y axis: round up max to a clean number
+  // "Nice" Y axis: round up max to a clean number with 10% headroom so
+  // the data label above the tallest bar doesn't crash into the top.
   const niceMax = (() => {
-    const exp = Math.floor(Math.log10(maxTotal));
+    const target = maxValue * 1.1;
+    const exp = Math.floor(Math.log10(target));
     const mag = Math.pow(10, exp);
-    const r = maxTotal / mag;
+    const r = target / mag;
     let nice;
     if (r <= 1) nice = 1;
     else if (r <= 2) nice = 2;
@@ -899,10 +911,17 @@ function renderChartSvg(title, subtitle, result) {
   const yTickValues = [];
   for (let i = 0; i <= yTicks; i++) yTickValues.push((niceMax * i) / yTicks);
 
-  // X bar layout
-  const barW = plotW / data.length * 0.7;
-  const barGap = plotW / data.length * 0.3;
+  // Bar layout differs between stacked and grouped modes.
+  // Stacked: one bar per group, occupying ~70% of the group width.
+  // Grouped: N small bars per group, with small gaps between them.
   const groupW = plotW / data.length;
+  const stackedBarW = groupW * 0.7;
+  const stackedBarGap = groupW * 0.3;
+  const groupedInnerGap = 2; // pixels between bars in the same group
+  const groupedOuterGap = groupW * 0.2;
+  const groupedBarW = series.length > 0
+    ? Math.max(2, (groupW - groupedOuterGap - groupedInnerGap * (series.length - 1)) / series.length)
+    : groupW;
 
   const yToPx = v => margin.top + plotH - (v / niceMax) * plotH;
   const fmt = n => {
@@ -926,29 +945,67 @@ function renderChartSvg(title, subtitle, result) {
     svg += `<text x="${margin.left - 8}" y="${y + 4}" font-size="10" fill="#6b7280" text-anchor="end">${fmt(v)}</text>`;
   });
 
-  // Bars (stacked when there's more than one series)
+  // Render bars and data labels
   data.forEach((d, i) => {
-    const x = margin.left + i * groupW + barGap / 2;
-    let yCursor = margin.top + plotH;
-    series.forEach((s, sIdx) => {
-      const v = Number(d[s] || 0);
-      if (v <= 0) return;
-      const h = (v / niceMax) * plotH;
-      const yTop = yCursor - h;
-      const color = CHART_COLORS[sIdx % CHART_COLORS.length];
-      svg += `<rect x="${x}" y="${yTop}" width="${barW}" height="${h}" fill="${color}"/>`;
-      yCursor = yTop;
-    });
+    const groupX = margin.left + i * groupW;
+
+    if (grouped) {
+      // ── Grouped mode: side-by-side bars per series ──
+      const innerStart = groupX + groupedOuterGap / 2;
+      series.forEach((s, sIdx) => {
+        const v = Number(d[s] || 0);
+        if (v <= 0) return;
+        const x = innerStart + sIdx * (groupedBarW + groupedInnerGap);
+        const h = (v / niceMax) * plotH;
+        const yTop = margin.top + plotH - h;
+        const color = CHART_COLORS[sIdx % CHART_COLORS.length];
+        svg += `<rect x="${x}" y="${yTop}" width="${groupedBarW}" height="${h}" fill="${color}"/>`;
+        // Data label above the bar (only if the bar is wide enough to fit)
+        if (groupedBarW >= 14) {
+          const labelX = x + groupedBarW / 2;
+          const labelY = yTop - 4;
+          svg += `<text x="${labelX}" y="${labelY}" font-size="9" fill="#374151" text-anchor="middle" font-weight="600">${fmt(v)}</text>`;
+        }
+      });
+    } else {
+      // ── Stacked mode: a single column with stacked segments ──
+      const x = groupX + stackedBarGap / 2;
+      let yCursor = margin.top + plotH;
+      let total = 0;
+      series.forEach((s, sIdx) => {
+        const v = Number(d[s] || 0);
+        if (v <= 0) return;
+        total += v;
+        const h = (v / niceMax) * plotH;
+        const yTop = yCursor - h;
+        const color = CHART_COLORS[sIdx % CHART_COLORS.length];
+        svg += `<rect x="${x}" y="${yTop}" width="${stackedBarW}" height="${h}" fill="${color}"/>`;
+        // Per-segment data label (centered within the segment, only if
+        // the segment is tall enough to fit the text without overflow)
+        if (h >= 14) {
+          const segLabelX = x + stackedBarW / 2;
+          const segLabelY = yTop + h / 2 + 3;
+          svg += `<text x="${segLabelX}" y="${segLabelY}" font-size="10" fill="#ffffff" text-anchor="middle" font-weight="600">${fmt(v)}</text>`;
+        }
+        yCursor = yTop;
+      });
+      // Total label at the top of the column
+      if (total > 0) {
+        const totalLabelX = x + stackedBarW / 2;
+        const totalLabelY = yCursor - 5;
+        svg += `<text x="${totalLabelX}" y="${totalLabelY}" font-size="11" fill="#1a1a2e" text-anchor="middle" font-weight="700">${fmt(total)}</text>`;
+      }
+    }
 
     // X axis label (rotated 45deg if there are many bars)
-    const labelX = margin.left + i * groupW + groupW / 2;
-    const labelY = margin.top + plotH + 18;
-    let labelText = String(d.name == null ? "" : d.name);
-    if (labelText.length > 20) labelText = labelText.slice(0, 18) + "…";
+    const xLabelX = groupX + groupW / 2;
+    const xLabelY = margin.top + plotH + 18;
+    let xLabelText = String(d.name == null ? "" : d.name);
+    if (xLabelText.length > 20) xLabelText = xLabelText.slice(0, 18) + "…";
     if (data.length > 8) {
-      svg += `<text x="${labelX}" y="${labelY}" font-size="10" fill="#374151" text-anchor="end" transform="rotate(-45 ${labelX} ${labelY})">${svgEscape(labelText)}</text>`;
+      svg += `<text x="${xLabelX}" y="${xLabelY}" font-size="10" fill="#374151" text-anchor="end" transform="rotate(-45 ${xLabelX} ${xLabelY})">${svgEscape(xLabelText)}</text>`;
     } else {
-      svg += `<text x="${labelX}" y="${labelY}" font-size="11" fill="#374151" text-anchor="middle">${svgEscape(labelText)}</text>`;
+      svg += `<text x="${xLabelX}" y="${xLabelY}" font-size="11" fill="#374151" text-anchor="middle">${svgEscape(xLabelText)}</text>`;
     }
   });
 
@@ -1074,7 +1131,10 @@ async function runChartGenerationJob(jobId, req) {
       const title = `${tableTitle} — ${attrTitle}`;
       const subtitle = `${tgLabel} | All California climate zones | Source: California Building Industry Research`;
 
-      const svg = renderChartSvg(title, subtitle, { data, series });
+      // Quarterly charts use grouped bars (side-by-side per series).
+      // Monthly charts use stacked bars (one column per month).
+      const chartMode = w.timeGroup === "yearquarter" ? "grouped" : "stacked";
+      const svg = renderChartSvg(title, subtitle, { data, series }, chartMode);
 
       // File path inside the ZIP: {tableDisplayName}/{attrDisplayName} - {timeGroup}.svg
       const folder = sanitizeFilename(tableTitle);
