@@ -115,6 +115,51 @@ try {
 } catch (e) { console.warn("No .env file found."); }
 
 // ----------------------------------------------------------------------------
+//  Fontconfig setup for SVG rasterization
+// ----------------------------------------------------------------------------
+//
+// When sharp rasterizes SVGs that contain text, the underlying renderer
+// (librsvg via Pango) needs fontconfig to find usable fonts. Railway's
+// container has no fontconfig config and no fonts in standard locations,
+// so any text in our SVGs would render as tofu boxes (□).
+//
+// Fix: bundle a font file at assets/fonts/ in the repo, then write a
+// minimal fontconfig file at startup that tells fontconfig to look there.
+// The FONTCONFIG_FILE env var points fontconfig at our config; it picks
+// up the bundled font and serves it to Pango when rendering SVG text.
+(() => {
+  try {
+    const fontDir = path.join(__dirname, "assets", "fonts");
+    if (!fs.existsSync(fontDir)) {
+      console.warn(`Font directory not found at ${fontDir} — SVG text rasterization may produce tofu boxes`);
+      return;
+    }
+    const fcDir = path.join(__dirname, "data", "fontconfig");
+    if (!fs.existsSync(fcDir)) fs.mkdirSync(fcDir, { recursive: true });
+    const fcConfigPath = path.join(fcDir, "fonts.conf");
+    // Minimal fontconfig: bind <dir> to our bundled fonts, plus an alias
+    // mapping common sans-serif names to "DejaVu Sans" so SVGs that ask
+    // for Arial / Helvetica / sans-serif still find a usable font.
+    const fcConfig = `<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+<fontconfig>
+  <dir>${fontDir}</dir>
+  <cachedir>${fcDir}/cache</cachedir>
+  <alias><family>sans-serif</family><prefer><family>DejaVu Sans</family></prefer></alias>
+  <alias><family>Arial</family><prefer><family>DejaVu Sans</family></prefer></alias>
+  <alias><family>Helvetica</family><prefer><family>DejaVu Sans</family></prefer></alias>
+  <alias><family>Liberation Sans</family><prefer><family>DejaVu Sans</family></prefer></alias>
+</fontconfig>`;
+    fs.writeFileSync(fcConfigPath, fcConfig);
+    process.env.FONTCONFIG_FILE = fcConfigPath;
+    process.env.FONTCONFIG_PATH = fcDir;
+    console.log(`Fontconfig configured: FONTCONFIG_FILE=${fcConfigPath}, font dir=${fontDir}`);
+  } catch (e) {
+    console.warn("Failed to set up fontconfig:", e.message);
+  }
+})();
+
+// ----------------------------------------------------------------------------
 //  Service initialization
 // ----------------------------------------------------------------------------
 
