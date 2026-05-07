@@ -1300,12 +1300,18 @@ async function runChartGenerationJob(jobId, req) {
   // If sharp isn't installed, the job continues without PNG fallbacks —
   // the SVGs still render in Word 2016+ but won't preview elsewhere.
   let sharp = null;
+  let sharpLoadError = null;
   try {
     sharp = require("sharp");
+    console.log(`[chart job ${jobId}] sharp loaded — PNG fallbacks will be generated`);
   } catch (e) {
-    console.warn("sharp not available; .docx files will lack PNG fallbacks (Teams/Outlook won't preview):", e.message);
+    sharpLoadError = e.message;
+    console.warn(`[chart job ${jobId}] sharp NOT available — Word docs will be SVG-only and won't preview in Teams/Outlook. Error: ${e.message}`);
   }
   job.hasPngFallback = !!sharp;
+  job.sharpError = sharpLoadError;
+  // Track how many charts actually got PNG fallbacks (for diagnostics)
+  job.pngFallbackCount = 0;
 
   // Build the work list — every combination we need to render.
   const TIME_GROUPS = [
@@ -1408,6 +1414,7 @@ async function runChartGenerationJob(jobId, req) {
       if (sharp) {
         try {
           pngBuffer = await sharp(Buffer.from(svg)).resize({ width: 1600 }).png().toBuffer();
+          job.pngFallbackCount++;
         } catch (rasterErr) {
           console.warn(`PNG rasterize failed for ${w.table}/${w.splitBy}:`, rasterErr.message);
         }
@@ -2541,6 +2548,9 @@ app.get("/api/admin/charts/job/:id/status", verifyAuthAPI, requireAdminAPI, (req
     total: job.total,
     errors: job.errors || [],
     error: job.error || null,
+    hasPngFallback: !!job.hasPngFallback,
+    pngFallbackCount: job.pngFallbackCount || 0,
+    sharpError: job.sharpError || null,
     downloadUrl: job.state === "complete" ? `/api/admin/charts/job/${job.id}/download` : null,
   });
 });
@@ -3263,7 +3273,14 @@ async function chartsPoll() {
       dl.href = s.downloadUrl;
       dl.textContent = "Download ZIP";
       const errMsg = (s.errors && s.errors.length) ? (" (" + s.errors.length + " chart" + (s.errors.length===1?"":"s") + " skipped due to errors)") : "";
-      chartsSetState("complete", "Generated " + s.progress + " of " + s.total + " charts" + errMsg + ".");
+      // PNG fallback diagnostic — let the admin know whether Teams/Outlook will preview correctly.
+      let pngMsg = "";
+      if (s.hasPngFallback) {
+        pngMsg = " PNG fallbacks generated for " + (s.pngFallbackCount || 0) + " charts (Word docs will preview in Teams/Outlook).";
+      } else {
+        pngMsg = " WARNING: image library not loaded — Word docs may not preview in Teams/Outlook." + (s.sharpError ? " (Reason: " + s.sharpError + ")" : "");
+      }
+      chartsSetState("complete", "Generated " + s.progress + " of " + s.total + " charts" + errMsg + "." + pngMsg);
       chartsCurrentJobId = null;
     } else if (s.state === "error") {
       chartsSetState("idle", "Failed: " + (s.error || "unknown error"));
