@@ -8,6 +8,7 @@
     "dev": "node server.js"
   },
   "dependencies": {
+    "sharp": "^0.33.0",
     "archiver": "^7.0.1",
     "better-sqlite3": "^11.0.0",
     "cookie-parser": "^1.4.6",
