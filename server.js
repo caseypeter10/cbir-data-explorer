@@ -1235,32 +1235,12 @@ ${relsXml.join("\n")}
   });
 }
 
-// Build the OOXML drawing XML that embeds an image.
-//
-// The structure: <w:drawing> wraps <wp:inline>, which contains the
-// graphic (<a:graphic> + <pic:pic>). The picture's blipFill references
-// the image via <a:blip r:embed="rId">.
-//
-// When BOTH a PNG and SVG relationship ID are supplied, the PNG is used
-// as the primary blip and the SVG is added as an extension. This is the
-// pattern Microsoft uses for SVG embedding: Word 2016+ renders the SVG,
-// but older Word, web previewers, Teams, Outlook etc. fall back to the
-// PNG. When only the SVG ID is supplied (PNG rasterization unavailable),
-// the SVG is used as the primary blip — Teams won't display it but Word
-// 2016+ still will.
+// Build the OOXML drawing XML that embeds a PNG image. The structure
+// is <w:drawing> → <wp:inline> → <a:graphic> → <pic:pic> → <a:blip>,
+// referencing the image by its relationship ID.
 function buildSvgDrawingXml(rIdPng, rIdSvg, picId, widthEmu, heightEmu, altText) {
   const safeAlt = xmlEscape(altText || "Chart");
-  // Decide which ID drives the primary blip. Prefer PNG (broadly compatible).
-  // Fall back to SVG if no PNG is available.
-  const primaryId = rIdPng || rIdSvg;
-  // Only emit the svgBlip extension when we have a separate SVG to point at.
-  // (If we only have an SVG, the primary blip already references it.)
-  const svgExtension = (rIdPng && rIdSvg) ? `
-              <a:extLst>
-                <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
-                  <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="${rIdSvg}"/>
-                </a:ext>
-              </a:extLst>` : "";
+  const rId = rIdPng || rIdSvg;
   return `<w:drawing>
   <wp:inline distT="0" distB="0" distL="0" distR="0">
     <wp:extent cx="${widthEmu}" cy="${heightEmu}"/>
@@ -1272,8 +1252,7 @@ function buildSvgDrawingXml(rIdPng, rIdSvg, picId, widthEmu, heightEmu, altText)
         <pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">
           <pic:nvPicPr><pic:cNvPr id="${picId}" name="Chart ${picId}" descr="${safeAlt}"/><pic:cNvPicPr/></pic:nvPicPr>
           <pic:blipFill>
-            <a:blip r:embed="${primaryId}">${svgExtension}
-            </a:blip>
+            <a:blip r:embed="${rId}"/>
             <a:stretch><a:fillRect/></a:stretch>
           </pic:blipFill>
           <pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${widthEmu}" cy="${heightEmu}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>
