@@ -1118,25 +1118,29 @@ async function buildChartsDocx(documentTitle, entries) {
     bodyXml += `<w:p><w:pPr><w:pStyle w:val="Heading1"/><w:keepNext/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="32"/><w:color w:val="1A1A2E"/></w:rPr><w:t>${xmlEscape(categoryTitle)}</w:t></w:r></w:p>`;
 
     for (const item of items) {
-      // SVG relationship + media file
-      imageCounter++;
-      const svgRId = `rIdImg${imageCounter}`;
-      const svgFilename = `image${imageCounter}.svg`;
-      mediaFiles.push({ name: `word/media/${svgFilename}`, content: item.svg });
-      relsXml.push(`<Relationship Id="${svgRId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${svgFilename}"/>`);
-
-      // Optional PNG fallback. When item.pngBuffer is present (rasterized
-      // by sharp ahead of time), we embed it as a sibling and reference
-      // it as the primary blip. Word 2016+ still renders the SVG (sharper
-      // and smaller); Teams, web previewers, and older Word fall back to
-      // the PNG. Without a PNG, we just embed the SVG by itself.
+      // Embed the PNG when available, otherwise fall back to SVG. We
+      // intentionally don't embed BOTH: Word Online (which Teams uses for
+      // previews) ignores the PNG primary blip when an svgBlip extension
+      // is present and tries to render the SVG itself, which fails because
+      // its font stack doesn't include the fonts our SVGs reference. By
+      // embedding only the PNG, every viewer renders the same thing.
       let pngRId = null;
+      let svgRId = null;
       if (item.pngBuffer) {
         imageCounter++;
         pngRId = `rIdImg${imageCounter}`;
         const pngFilename = `image${imageCounter}.png`;
         mediaFiles.push({ name: `word/media/${pngFilename}`, content: item.pngBuffer });
         relsXml.push(`<Relationship Id="${pngRId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${pngFilename}"/>`);
+      } else {
+        // No PNG — embed the SVG directly. Word desktop will render it
+        // correctly; Word Online may produce tofu, but we have no other
+        // option without a PNG.
+        imageCounter++;
+        svgRId = `rIdImg${imageCounter}`;
+        const svgFilename = `image${imageCounter}.svg`;
+        mediaFiles.push({ name: `word/media/${svgFilename}`, content: item.svg });
+        relsXml.push(`<Relationship Id="${svgRId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${svgFilename}"/>`);
       }
 
       const drawing = buildSvgDrawingXml(pngRId, svgRId, imageCounter, chartWidthEmu, chartHeightEmu, item.chartTitle);
@@ -3095,7 +3099,7 @@ function adminPage(req){
 
   <div class="panel">
     <h2>Bulk chart export</h2>
-    <p style="font-size:13px;color:var(--text-sec);margin-bottom:14px">Generate a bar chart for every (residential attribute category × attribute) combination, in two time groupings (Year-Quarter and Year-Month). Statewide totals only (all California climate zones). The download is a ZIP containing two Word documents (Monthly Charts.docx, Quarterly Charts.docx) plus all ~60 individual SVG files organized into folders by category. The Word docs embed each chart as both an SVG (rendered by Word 2016+) and a PNG fallback (used by Teams, Outlook, and older Word) so previews work everywhere. Generation runs in the background and typically takes 30 seconds.</p>
+    <p style="font-size:13px;color:var(--text-sec);margin-bottom:14px">Generate a bar chart for every (residential attribute category × attribute) combination, in two time groupings (Year-Quarter and Year-Month). Statewide totals only (all California climate zones). The download is a ZIP containing two Word documents (Monthly Charts.docx, Quarterly Charts.docx) plus all ~60 individual SVG files organized into folders by category. The Word docs embed each chart as a high-resolution image so previews work in Teams, Outlook, Word desktop, and Word Online. SVG originals are also included for anyone who wants the vector graphics. Generation runs in the background and typically takes 30 seconds.</p>
     <div class="panel-row">
       <button id="charts-start-btn" class="btn btn-primary">Generate Charts</button>
       <a id="charts-download-btn" class="btn btn-primary hidden" style="display:none">Download ZIP</a>
