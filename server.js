@@ -1106,7 +1106,6 @@ async function buildChartsDocx(documentTitle, entries) {
   // the next category's heading will appear under the second chart
   // (acceptable given the trade-off of forcing extra blank pages).
   const relsXml = [];   // <Relationship> entries for image references
-  const contentTypes = new Set(); // overrides for image content types
   let imageCounter = 0;
   const mediaFiles = []; // { name, content }
   let chartsOnCurrentPage = 0;
@@ -1117,14 +1116,28 @@ async function buildChartsDocx(documentTitle, entries) {
     bodyXml += `<w:p><w:pPr><w:pStyle w:val="Heading1"/><w:keepNext/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="32"/><w:color w:val="1A1A2E"/></w:rPr><w:t>${xmlEscape(categoryTitle)}</w:t></w:r></w:p>`;
 
     for (const item of items) {
+      // SVG relationship + media file
       imageCounter++;
-      const rId = `rIdImg${imageCounter}`;
-      const filename = `image${imageCounter}.svg`;
-      mediaFiles.push({ name: `word/media/${filename}`, content: item.svg });
-      relsXml.push(`<Relationship Id="${rId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${filename}"/>`);
-      contentTypes.add(filename);
+      const svgRId = `rIdImg${imageCounter}`;
+      const svgFilename = `image${imageCounter}.svg`;
+      mediaFiles.push({ name: `word/media/${svgFilename}`, content: item.svg });
+      relsXml.push(`<Relationship Id="${svgRId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${svgFilename}"/>`);
 
-      const drawing = buildSvgDrawingXml(rId, imageCounter, chartWidthEmu, chartHeightEmu, item.chartTitle);
+      // Optional PNG fallback. When item.pngBuffer is present (rasterized
+      // by sharp ahead of time), we embed it as a sibling and reference
+      // it as the primary blip. Word 2016+ still renders the SVG (sharper
+      // and smaller); Teams, web previewers, and older Word fall back to
+      // the PNG. Without a PNG, we just embed the SVG by itself.
+      let pngRId = null;
+      if (item.pngBuffer) {
+        imageCounter++;
+        pngRId = `rIdImg${imageCounter}`;
+        const pngFilename = `image${imageCounter}.png`;
+        mediaFiles.push({ name: `word/media/${pngFilename}`, content: item.pngBuffer });
+        relsXml.push(`<Relationship Id="${pngRId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${pngFilename}"/>`);
+      }
+
+      const drawing = buildSvgDrawingXml(pngRId, svgRId, imageCounter, chartWidthEmu, chartHeightEmu, item.chartTitle);
 
       // Caption (the chart title, in bold) — keepNext keeps it attached
       // to the chart drawing below it, so they're never split across pages.
@@ -1172,18 +1185,17 @@ ${relsXml.join("\n")}
 <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
 </Relationships>`;
 
-  // [Content_Types].xml — declares MIME types for files in the package
-  const contentTypesOverrides = [...contentTypes]
-    .map(f => `<Override PartName="/word/media/${f}" ContentType="image/svg+xml"/>`)
-    .join("\n");
+  // [Content_Types].xml — declares MIME types for files in the package.
+  // <Default Extension> entries cover all files of that extension; with
+  // those, we don't need per-file Override entries for our image media.
   const contentTypesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
 <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
 <Default Extension="xml" ContentType="application/xml"/>
 <Default Extension="svg" ContentType="image/svg+xml"/>
+<Default Extension="png" ContentType="image/png"/>
 <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
 <Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>
-${contentTypesOverrides}
 </Types>`;
 
   // Minimal styles.xml so heading and title styles render correctly
@@ -1217,17 +1229,32 @@ ${contentTypesOverrides}
   });
 }
 
-// Build the OOXML drawing XML that embeds an SVG image.
+// Build the OOXML drawing XML that embeds an image.
 //
 // The structure: <w:drawing> wraps <wp:inline>, which contains the
-// graphic (<a:graphic> + <pic:pic>). The picture's blipFill normally
-// references a raster image via <a:blip r:embed="rId">, but for SVG
-// we use <a:extLst> with an <asvg:svgBlip> that points at the SVG.
+// graphic (<a:graphic> + <pic:pic>). The picture's blipFill references
+// the image via <a:blip r:embed="rId">.
 //
-// Word 2016+ recognizes the svgBlip and renders the SVG. Older Word
-// would look for a fallback PNG; we don't supply one (per user choice).
-function buildSvgDrawingXml(rId, picId, widthEmu, heightEmu, altText) {
+// When BOTH a PNG and SVG relationship ID are supplied, the PNG is used
+// as the primary blip and the SVG is added as an extension. This is the
+// pattern Microsoft uses for SVG embedding: Word 2016+ renders the SVG,
+// but older Word, web previewers, Teams, Outlook etc. fall back to the
+// PNG. When only the SVG ID is supplied (PNG rasterization unavailable),
+// the SVG is used as the primary blip — Teams won't display it but Word
+// 2016+ still will.
+function buildSvgDrawingXml(rIdPng, rIdSvg, picId, widthEmu, heightEmu, altText) {
   const safeAlt = xmlEscape(altText || "Chart");
+  // Decide which ID drives the primary blip. Prefer PNG (broadly compatible).
+  // Fall back to SVG if no PNG is available.
+  const primaryId = rIdPng || rIdSvg;
+  // Only emit the svgBlip extension when we have a separate SVG to point at.
+  // (If we only have an SVG, the primary blip already references it.)
+  const svgExtension = (rIdPng && rIdSvg) ? `
+              <a:extLst>
+                <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
+                  <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="${rIdSvg}"/>
+                </a:ext>
+              </a:extLst>` : "";
   return `<w:drawing>
   <wp:inline distT="0" distB="0" distL="0" distR="0">
     <wp:extent cx="${widthEmu}" cy="${heightEmu}"/>
@@ -1239,12 +1266,7 @@ function buildSvgDrawingXml(rId, picId, widthEmu, heightEmu, altText) {
         <pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">
           <pic:nvPicPr><pic:cNvPr id="${picId}" name="Chart ${picId}" descr="${safeAlt}"/><pic:cNvPicPr/></pic:nvPicPr>
           <pic:blipFill>
-            <a:blip r:embed="${rId}">
-              <a:extLst>
-                <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
-                  <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="${rId}"/>
-                </a:ext>
-              </a:extLst>
+            <a:blip r:embed="${primaryId}">${svgExtension}
             </a:blip>
             <a:stretch><a:fillRect/></a:stretch>
           </pic:blipFill>
@@ -1272,6 +1294,18 @@ async function runChartGenerationJob(jobId, req) {
     job.error = "ZIP library not installed. Run: npm install archiver";
     return;
   }
+
+  // sharp is used to rasterize each SVG to a PNG so the .docx files have
+  // a fallback image that Teams, Outlook, and older Word can display.
+  // If sharp isn't installed, the job continues without PNG fallbacks —
+  // the SVGs still render in Word 2016+ but won't preview elsewhere.
+  let sharp = null;
+  try {
+    sharp = require("sharp");
+  } catch (e) {
+    console.warn("sharp not available; .docx files will lack PNG fallbacks (Teams/Outlook won't preview):", e.message);
+  }
+  job.hasPngFallback = !!sharp;
 
   // Build the work list — every combination we need to render.
   const TIME_GROUPS = [
@@ -1364,6 +1398,21 @@ async function runChartGenerationJob(jobId, req) {
       const fname = sanitizeFilename(`${attrTitle} - ${w.timeLabel}`) + ".svg";
       archive.append(svg, { name: `${folder}/${fname}` });
 
+      // If sharp is available, rasterize the SVG to PNG. The PNG goes
+      // into the docx as a fallback image for environments that can't
+      // render SVG inside docx (Teams web, Outlook web, older Word, etc).
+      // Width 1600 keeps the PNG sharp at the docx's display size of
+      // 7 inches (~228 dpi). Failures here log and skip — we'd rather
+      // have a docx with SVG-only than abort the whole job.
+      let pngBuffer = null;
+      if (sharp) {
+        try {
+          pngBuffer = await sharp(Buffer.from(svg)).resize({ width: 1600 }).png().toBuffer();
+        } catch (rasterErr) {
+          console.warn(`PNG rasterize failed for ${w.table}/${w.splitBy}:`, rasterErr.message);
+        }
+      }
+
       // Push the entry into the appropriate docx accumulator. The category
       // title is the residential attribute category (HVAC, Water Heating,
       // etc.); buildChartsDocx() groups consecutive entries with the same
@@ -1373,6 +1422,7 @@ async function runChartGenerationJob(jobId, req) {
         chartTitle: `${tableTitle} — ${attrTitle}`,
         chartSubtitle: subtitle,
         svg,
+        pngBuffer,
       };
       if (w.timeGroup === "yearmonth") monthlyEntries.push(entry);
       else if (w.timeGroup === "yearquarter") quarterlyEntries.push(entry);
@@ -3033,7 +3083,7 @@ function adminPage(req){
 
   <div class="panel">
     <h2>Bulk chart export</h2>
-    <p style="font-size:13px;color:var(--text-sec);margin-bottom:14px">Generate a bar chart for every (residential attribute category × attribute) combination, in two time groupings (Year-Quarter and Year-Month). Statewide totals only (all California climate zones). The download is a ZIP containing two Word documents (Monthly Charts.docx, Quarterly Charts.docx) plus all ~60 individual SVG files organized into folders by category. The Word docs embed SVGs natively (best viewed in Word 2016+ — older Word and LibreOffice may not render them). Generation runs in the background and typically takes 30 seconds.</p>
+    <p style="font-size:13px;color:var(--text-sec);margin-bottom:14px">Generate a bar chart for every (residential attribute category × attribute) combination, in two time groupings (Year-Quarter and Year-Month). Statewide totals only (all California climate zones). The download is a ZIP containing two Word documents (Monthly Charts.docx, Quarterly Charts.docx) plus all ~60 individual SVG files organized into folders by category. The Word docs embed each chart as both an SVG (rendered by Word 2016+) and a PNG fallback (used by Teams, Outlook, and older Word) so previews work everywhere. Generation runs in the background and typically takes 30 seconds.</p>
     <div class="panel-row">
       <button id="charts-start-btn" class="btn btn-primary">Generate Charts</button>
       <a id="charts-download-btn" class="btn btn-primary hidden" style="display:none">Download ZIP</a>
