@@ -1039,6 +1039,223 @@ function chartTitleForTable(t) {
   return TABLE_DISPLAY_NAMES[t] || t;
 }
 
+// ============================================================================
+//  Word document (.docx) builder for embedded SVG charts
+// ============================================================================
+//
+// A .docx file is a ZIP archive of XML files in the Open Office XML format.
+// We build one manually so we don't take on any new dependencies — the
+// existing `archiver` package handles the ZIP creation.
+//
+// We embed each chart's SVG using OOXML drawingML with the svgBlip extension.
+// Word 2016 and newer renders these natively. Older Word and most LibreOffice
+// versions may show a placeholder or nothing — the user has accepted this
+// trade-off rather than rasterizing every chart to PNG (which would require
+// native graphics dependencies we successfully avoided).
+//
+// Layout: charts are sized to fit two per row, multiple rows per page.
+// Charts within the same residential attribute category are grouped under
+// a category heading.
+// ============================================================================
+
+// Standard XML escaping for attribute and text content in docx XML.
+function xmlEscape(s) {
+  return String(s == null ? "" : s)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+// Build a single .docx Buffer containing a heading and a flow of charts,
+// grouped by category. `entries` is an array of:
+//   { categoryTitle, chartTitle, chartSubtitle, svg }
+// Returns a Promise that resolves to a Buffer.
+async function buildChartsDocx(documentTitle, entries) {
+  const archiver = require("archiver");
+  const stream = require("stream");
+
+  // Group entries by categoryTitle, preserving the order the categories
+  // first appeared in the input array.
+  const byCategory = new Map();
+  for (const e of entries) {
+    if (!byCategory.has(e.categoryTitle)) byCategory.set(e.categoryTitle, []);
+    byCategory.get(e.categoryTitle).push(e);
+  }
+
+  // EMUs (English Metric Units) — Word's internal length unit.
+  // 914400 EMU per inch. The SVG is 1200x700 pixels (12:7 ratio).
+  // Two charts per page means each can be much larger. With 0.5"
+  // margins, the printable area is 7.5" wide × 10" tall. We size
+  // each chart at 7.0" × ~4.08" to preserve the 12:7 aspect ratio.
+  const EMU_PER_INCH = 914400;
+  const chartWidthEmu = Math.round(EMU_PER_INCH * 7.0);
+  const chartHeightEmu = Math.round(EMU_PER_INCH * 7.0 * 7 / 12); // ≈ 4.083"
+
+  // Build the document.xml body. Each chart is wrapped in a <w:drawing>
+  // and references its own image relationship (rId).
+  let bodyXml = "";
+  // Document title
+  bodyXml += `<w:p><w:pPr><w:pStyle w:val="Title"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="44"/></w:rPr><w:t>${xmlEscape(documentTitle)}</w:t></w:r></w:p>`;
+
+  // For each category, add a heading and a flow of caption + chart pairs.
+  // After every 2 charts (regardless of category), insert an explicit page
+  // break so the layout stays tight and predictable. Category headings
+  // appear inline; if a category boundary falls in the middle of a page,
+  // the next category's heading will appear under the second chart
+  // (acceptable given the trade-off of forcing extra blank pages).
+  const relsXml = [];   // <Relationship> entries for image references
+  const contentTypes = new Set(); // overrides for image content types
+  let imageCounter = 0;
+  const mediaFiles = []; // { name, content }
+  let chartsOnCurrentPage = 0;
+
+  for (const [categoryTitle, items] of byCategory) {
+    // Category heading. <w:keepNext/> keeps it attached to the next
+    // chart so the heading never gets stranded at the bottom of a page.
+    bodyXml += `<w:p><w:pPr><w:pStyle w:val="Heading1"/><w:keepNext/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="32"/><w:color w:val="1A1A2E"/></w:rPr><w:t>${xmlEscape(categoryTitle)}</w:t></w:r></w:p>`;
+
+    for (const item of items) {
+      imageCounter++;
+      const rId = `rIdImg${imageCounter}`;
+      const filename = `image${imageCounter}.svg`;
+      mediaFiles.push({ name: `word/media/${filename}`, content: item.svg });
+      relsXml.push(`<Relationship Id="${rId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${filename}"/>`);
+      contentTypes.add(filename);
+
+      const drawing = buildSvgDrawingXml(rId, imageCounter, chartWidthEmu, chartHeightEmu, item.chartTitle);
+
+      // Caption (the chart title, in bold) — keepNext keeps it attached
+      // to the chart drawing below it, so they're never split across pages.
+      bodyXml += `<w:p><w:pPr><w:keepNext/><w:spacing w:before="120" w:after="60"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="22"/></w:rPr><w:t>${xmlEscape(item.chartTitle)}</w:t></w:r></w:p>`;
+      // Chart drawing — its own paragraph
+      bodyXml += `<w:p><w:pPr><w:spacing w:before="0" w:after="240"/></w:pPr><w:r>${drawing}</w:r></w:p>`;
+
+      chartsOnCurrentPage++;
+      // After every 2 charts, force a page break so layout stays
+      // predictable regardless of Word version, font metrics, etc.
+      if (chartsOnCurrentPage >= 2) {
+        bodyXml += `<w:p><w:r><w:br w:type="page"/></w:r></w:p>`;
+        chartsOnCurrentPage = 0;
+      }
+    }
+  }
+
+  // Compose the full document.xml
+  const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+  xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+  xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
+  xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"
+  xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"
+  xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main"
+  xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main"
+  mc:Ignorable="w14 wp14"
+  xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+  xmlns:wp14="http://schemas.microsoft.com/office/word/2010/wordprocessingDrawing"
+  xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml">
+<w:body>${bodyXml}
+<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr>
+</w:body></w:document>`;
+
+  // word/_rels/document.xml.rels — references styles.xml and each image
+  const docRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+<Relationship Id="rIdStyles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+${relsXml.join("\n")}
+</Relationships>`;
+
+  // _rels/.rels — top-level package relationships
+  const packageRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+</Relationships>`;
+
+  // [Content_Types].xml — declares MIME types for files in the package
+  const contentTypesOverrides = [...contentTypes]
+    .map(f => `<Override PartName="/word/media/${f}" ContentType="image/svg+xml"/>`)
+    .join("\n");
+  const contentTypesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+<Default Extension="xml" ContentType="application/xml"/>
+<Default Extension="svg" ContentType="image/svg+xml"/>
+<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>
+${contentTypesOverrides}
+</Types>`;
+
+  // Minimal styles.xml so heading and title styles render correctly
+  const stylesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+<w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:pPr><w:spacing w:before="240" w:after="240"/></w:pPr><w:rPr><w:b/><w:sz w:val="44"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:pPr><w:spacing w:before="360" w:after="120"/></w:pPr><w:rPr><w:b/><w:sz w:val="32"/></w:rPr></w:style>
+</w:styles>`;
+
+  // Build the .docx ZIP archive in memory using archiver.
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    const collector = new stream.Writable({
+      write(chunk, _enc, cb) { chunks.push(chunk); cb(); },
+    });
+    collector.on("finish", () => resolve(Buffer.concat(chunks)));
+    collector.on("error", reject);
+
+    const archive = archiver("zip", { zlib: { level: 6 } });
+    archive.on("error", reject);
+    archive.pipe(collector);
+
+    archive.append(contentTypesXml, { name: "[Content_Types].xml" });
+    archive.append(packageRelsXml,  { name: "_rels/.rels" });
+    archive.append(documentXml,     { name: "word/document.xml" });
+    archive.append(stylesXml,       { name: "word/styles.xml" });
+    archive.append(docRelsXml,      { name: "word/_rels/document.xml.rels" });
+    for (const m of mediaFiles) archive.append(m.content, { name: m.name });
+
+    archive.finalize();
+  });
+}
+
+// Build the OOXML drawing XML that embeds an SVG image.
+//
+// The structure: <w:drawing> wraps <wp:inline>, which contains the
+// graphic (<a:graphic> + <pic:pic>). The picture's blipFill normally
+// references a raster image via <a:blip r:embed="rId">, but for SVG
+// we use <a:extLst> with an <asvg:svgBlip> that points at the SVG.
+//
+// Word 2016+ recognizes the svgBlip and renders the SVG. Older Word
+// would look for a fallback PNG; we don't supply one (per user choice).
+function buildSvgDrawingXml(rId, picId, widthEmu, heightEmu, altText) {
+  const safeAlt = xmlEscape(altText || "Chart");
+  return `<w:drawing>
+  <wp:inline distT="0" distB="0" distL="0" distR="0">
+    <wp:extent cx="${widthEmu}" cy="${heightEmu}"/>
+    <wp:effectExtent l="0" t="0" r="0" b="0"/>
+    <wp:docPr id="${picId}" name="Chart ${picId}" descr="${safeAlt}"/>
+    <wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" noChangeAspect="1"/></wp:cNvGraphicFramePr>
+    <a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+      <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+        <pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">
+          <pic:nvPicPr><pic:cNvPr id="${picId}" name="Chart ${picId}" descr="${safeAlt}"/><pic:cNvPicPr/></pic:nvPicPr>
+          <pic:blipFill>
+            <a:blip r:embed="${rId}">
+              <a:extLst>
+                <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
+                  <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="${rId}"/>
+                </a:ext>
+              </a:extLst>
+            </a:blip>
+            <a:stretch><a:fillRect/></a:stretch>
+          </pic:blipFill>
+          <pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${widthEmu}" cy="${heightEmu}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>
+        </pic:pic>
+      </a:graphicData>
+    </a:graphic>
+  </wp:inline>
+</w:drawing>`;
+}
+
 // Run the chart generation for a single job. This is the worker — it
 // iterates every (table × attribute × time grouping) combination, renders
 // each chart to an SVG file, streams them into a ZIP file on disk, and
@@ -1087,6 +1304,12 @@ async function runChartGenerationJob(jobId, req) {
   const zipOut = fs.createWriteStream(zipPath);
   const archive = archiver("zip", { zlib: { level: 6 } });
   archive.pipe(zipOut);
+
+  // Collect chart entries for the two .docx files — one for monthly
+  // charts, one for quarterly. Each entry carries the SVG plus enough
+  // metadata for buildChartsDocx() to lay it out and group by category.
+  const monthlyEntries = [];
+  const quarterlyEntries = [];
 
   // Iterate and render each chart.
   for (const w of work) {
@@ -1141,12 +1364,46 @@ async function runChartGenerationJob(jobId, req) {
       const fname = sanitizeFilename(`${attrTitle} - ${w.timeLabel}`) + ".svg";
       archive.append(svg, { name: `${folder}/${fname}` });
 
+      // Push the entry into the appropriate docx accumulator. The category
+      // title is the residential attribute category (HVAC, Water Heating,
+      // etc.); buildChartsDocx() groups consecutive entries with the same
+      // category title under a heading.
+      const entry = {
+        categoryTitle: tableTitle,
+        chartTitle: `${tableTitle} — ${attrTitle}`,
+        chartSubtitle: subtitle,
+        svg,
+      };
+      if (w.timeGroup === "yearmonth") monthlyEntries.push(entry);
+      else if (w.timeGroup === "yearquarter") quarterlyEntries.push(entry);
+
       job.progress++;
     } catch (e) {
       console.error(`Chart job ${jobId} failed at ${w.table}/${w.splitBy}/${w.timeGroup}:`, e.message);
       job.errors = (job.errors || []);
       job.errors.push({ table: w.table, splitBy: w.splitBy, timeGroup: w.timeGroup, error: e.message });
       job.progress++; // count it as done so progress still advances
+    }
+  }
+
+  // Build the two compiled .docx files (monthly + quarterly) and add them
+  // at the root of the ZIP alongside the per-category folders. Failures
+  // here don't kill the job — the SVGs are still useful even if docx
+  // generation has a problem.
+  if (job.state !== "cancelled") {
+    try {
+      if (monthlyEntries.length) {
+        const monthlyDocx = await buildChartsDocx("Monthly Charts — All Categories", monthlyEntries);
+        archive.append(monthlyDocx, { name: "Monthly Charts.docx" });
+      }
+      if (quarterlyEntries.length) {
+        const quarterlyDocx = await buildChartsDocx("Quarterly Charts — All Categories", quarterlyEntries);
+        archive.append(quarterlyDocx, { name: "Quarterly Charts.docx" });
+      }
+    } catch (e) {
+      console.error("Chart job docx build failed:", e.message);
+      job.errors = (job.errors || []);
+      job.errors.push({ stage: "docx", error: e.message });
     }
   }
 
@@ -2776,7 +3033,7 @@ function adminPage(req){
 
   <div class="panel">
     <h2>Bulk chart export</h2>
-    <p style="font-size:13px;color:var(--text-sec);margin-bottom:14px">Generate a bar chart for every (residential attribute category × attribute) combination, in two time groupings (Year-Quarter and Year-Month). Statewide totals only (all California climate zones). Renders as ~60 SVG files packaged in a ZIP, organized into folders by category. SVG files open in any browser and can be converted to PNG with most image tools. Generation runs in the background and typically takes 30 seconds.</p>
+    <p style="font-size:13px;color:var(--text-sec);margin-bottom:14px">Generate a bar chart for every (residential attribute category × attribute) combination, in two time groupings (Year-Quarter and Year-Month). Statewide totals only (all California climate zones). The download is a ZIP containing two Word documents (Monthly Charts.docx, Quarterly Charts.docx) plus all ~60 individual SVG files organized into folders by category. The Word docs embed SVGs natively (best viewed in Word 2016+ — older Word and LibreOffice may not render them). Generation runs in the background and typically takes 30 seconds.</p>
     <div class="panel-row">
       <button id="charts-start-btn" class="btn btn-primary">Generate Charts</button>
       <a id="charts-download-btn" class="btn btn-primary hidden" style="display:none">Download ZIP</a>
