@@ -1,5 +1,5 @@
 [phases.setup]
-aptPkgs = ["libcairo2-dev", "libpango1.0-dev", "libjpeg-dev", "libgif-dev", "librsvg2-dev", "build-essential"]
+aptPkgs = ["fonts-dejavu", "fonts-liberation"]
 
 [phases.install]
 cmds = ["npm install --no-audit --no-fund"]

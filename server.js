@@ -865,7 +865,8 @@ function renderChartSvg(title, subtitle, result, mode) {
 
   if (!data.length) {
     return `<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" style="background:#FAFBFD;font-family:-apple-system,Arial,sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" style="background:#FAFBFD">
+<style>text{font-family:'DejaVu Sans','Liberation Sans','Arial',sans-serif;}</style>
   <text x="40" y="40" font-size="20" font-weight="700" fill="#1a1a2e">${svgEscape(title)}</text>
   <text x="40" y="62" font-size="11" fill="#6b7280">${svgEscape(subtitle)}</text>
   <text x="${W/2}" y="${H/2}" font-size="14" fill="#9ca3af" text-anchor="middle">No data available</text>
@@ -932,7 +933,8 @@ function renderChartSvg(title, subtitle, result, mode) {
   };
 
   let svg = `<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" style="background:#FAFBFD;font-family:-apple-system,Arial,sans-serif">`;
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" style="background:#FAFBFD">
+<style>text{font-family:'DejaVu Sans','Liberation Sans','Arial',sans-serif;}</style>`;
 
   // Title and subtitle (left-aligned, presentation-grade)
   svg += `<text x="40" y="36" font-size="20" font-weight="700" fill="#1a1a2e">${svgEscape(title)}</text>`;
