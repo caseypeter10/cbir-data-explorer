@@ -101,6 +101,7 @@ const path = require("path");
 const fs = require("fs");
 const Database = require("better-sqlite3");
 const rateLimit = require("express-rate-limit");
+const helmet = require("helmet");
 
 // Load environment variables from a local .env file if one exists.
 // On Railway (production / staging) env vars come from the Railway dashboard
@@ -2027,6 +2028,63 @@ async function sendPasswordResetEmail(email, token) {
 }
 
 // ── Middleware ───────────────────────────────────────────────
+
+// Helmet sets a suite of HTTP security headers on every response: HSTS,
+// X-Frame-Options (clickjacking defense), X-Content-Type-Options (MIME
+// sniffing defense), Referrer-Policy, and a Content-Security-Policy.
+//
+// The CSP allows inline <script> and <style> blocks because the app
+// heavily uses them. This weakens script-injection defense somewhat —
+// the primary defense remains output escaping (escapeHtml) on every
+// user-supplied value rendered to HTML. CSP is a backstop, not the
+// front line.
+//
+// External origins we explicitly allow:
+//   - https://js.stripe.com (Stripe Checkout / Customer Portal)
+//   - https://cdnjs.cloudflare.com (Leaflet for the map)
+//   - https://unpkg.com (Leaflet, alt CDN)
+//   - https://*.tile.openstreetmap.org (map tile imagery)
+//   - https://api.stripe.com (XHR to Stripe API from frontend, if needed)
+app.use(helmet({
+  contentSecurityPolicy: {
+    directives: {
+      defaultSrc: ["'self'"],
+      scriptSrc: [
+        "'self'",
+        "'unsafe-inline'",
+        "https://js.stripe.com",
+        "https://cdnjs.cloudflare.com",
+        "https://unpkg.com",
+      ],
+      styleSrc: [
+        "'self'",
+        "'unsafe-inline'",
+        "https://cdnjs.cloudflare.com",
+        "https://unpkg.com",
+      ],
+      imgSrc: [
+        "'self'",
+        "data:",
+        "https://*.tile.openstreetmap.org",
+        "https://unpkg.com",
+        "https://cdnjs.cloudflare.com",
+      ],
+      connectSrc: ["'self'", "https://api.stripe.com"],
+      fontSrc: ["'self'", "data:"],
+      frameSrc: ["'self'", "https://js.stripe.com", "https://hooks.stripe.com"],
+      objectSrc: ["'none'"],
+      baseUri: ["'self'"],
+    },
+  },
+  // crossOriginEmbedderPolicy off — strict COEP breaks loading third-party
+  // resources (Stripe, map tiles, CDN scripts) without explicit CORP headers
+  // on those resources, which we can't control.
+  crossOriginEmbedderPolicy: false,
+  // crossOriginResourcePolicy off — would block third-party embeds of our
+  // public-facing pages if we ever wanted that. Default same-origin is fine
+  // for now, but disable to avoid surprises.
+  crossOriginResourcePolicy: { policy: "cross-origin" },
+}));
 
 app.use(cookieParser());
 app.use(express.urlencoded({ extended: true }));
