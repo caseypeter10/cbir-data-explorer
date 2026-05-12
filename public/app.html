@@ -557,8 +557,13 @@ async function refreshPresetSelect(){
   // After rebuilding the option list, restore the visible selection so the
   // dropdown's label reflects the actually-loaded preset. Without this, any
   // refresh (e.g. after a cross-file preset load) resets the dropdown to
-  // the empty placeholder even though a preset is in effect.
-  if(currentPresetKey&&sel.querySelector(`option[value="${escapeAttr(currentPresetKey)}"]`)){
+  // the empty placeholder even though a preset is in effect. We check via
+  // Array.from(...).some() rather than querySelector to avoid building a
+  // CSS selector from a string that can contain quotes/brackets (which
+  // are valid in preset names) — those would break the selector and the
+  // dropdown would silently reset.
+  const haveMatch = currentPresetKey && Array.from(sel.options).some(o => o.value === currentPresetKey);
+  if (haveMatch) {
     sel.value=currentPresetKey;
   } else {
     sel.value="";
@@ -823,8 +828,8 @@ async function loadFiles(){
   list.innerHTML=names.map(f=>{
     const dn=files[f][0]||f;
     const desc=files[f][1]||"";
-    const tip=desc?` data-tip="${desc.replace(/"/g,"&quot;")}"`:"";
-    return `<button class="file-btn ${f===currentFile?'active':''}" data-file="${f}"${tip}>${dn}</button>`;
+    const tip=desc?` data-tip="${escapeAttr(desc)}"`:"";
+    return `<button class="file-btn ${f===currentFile?'active':''}" data-file="${escapeAttr(f)}"${tip}>${escapeHtml(dn)}</button>`;
   }).join("");
   list.querySelectorAll(".file-btn").forEach(btn=>{
     btn.onclick=()=>{
@@ -911,7 +916,7 @@ async function loadMeta(){
 
   // Populate split dropdown with display names
   const split=$("ch-split");
-  split.innerHTML=(meta.splitColumns||[]).map(c=>`<option value="${c.value}">${c.label}</option>`).join("");
+  split.innerHTML=(meta.splitColumns||[]).map(c=>`<option value="${escapeAttr(c.value)}">${escapeHtml(c.label)}</option>`).join("");
   if(cs.split&&cs.split!=="__none__"){
     const exists=(meta.splitColumns||[]).some(c=>c.value===cs.split);
     if(exists)split.value=cs.split;else if(meta.splitColumns.length)cs.split=meta.splitColumns[0].value;
@@ -1709,7 +1714,11 @@ async function runQuery(){
   }
 
   const displayName=(fileSheets[currentFile]||[""])[0];
-  $("row-info").textContent=`${result.totalFiltered.toLocaleString()} rows · ${displayName}`;
+  // If any individual cells got suppressed by the privacy threshold, append
+  // a small note. The total is still accurate; only some breakdown details
+  // are hidden.
+  const suppNote=result.suppressedCells>0?` · ${result.suppressedCells} bar${result.suppressedCells===1?"":"s"} shown as "${result.minBucketMarker||"<5"}" for privacy`:"";
+  $("row-info").textContent=`${result.totalFiltered.toLocaleString()} rows · ${displayName}${suppNote}`;
   renderChart(result);
 }
 
@@ -1776,13 +1785,25 @@ function renderChart(result){
     chartTitle+=" — "+splitLabel.label;
   }
 
+  // Helper: server may send the string marker "<5" for cells suppressed
+  // by the statistical-disclosure threshold. We render the bar at a small
+  // numeric placeholder height (the upper bound minus 1) so users see
+  // *that* the bar is non-empty without seeing the actual count.
+  const SUPPRESSED_MARKER=result.minBucketMarker||"<5";
+  const SUPPRESSED_PLACEHOLDER=(result.minBucketSize||5)-1; // shows as e.g. 4
+  function rawValue(d,k){return d[k];}
+  function displayHeight(d,k){const v=d[k];return v===SUPPRESSED_MARKER?SUPPRESSED_PLACEHOLDER:(typeof v==="number"?v:0);}
+
   let datasets;
   if(type==="pie"){
-    datasets=[{data:data.map(d=>d[series[0]]||0),backgroundColor:COLORS.slice(0,data.length)}];
+    datasets=[{data:data.map(d=>displayHeight(d,series[0])),backgroundColor:COLORS.slice(0,data.length)}];
   }else{
     datasets=series.map((s,i)=>({
       label:s,
-      data:data.map(d=>d[s]||0),
+      data:data.map(d=>displayHeight(d,s)),
+      // Side-channel: stash the raw values (which may be strings) on the dataset
+      // so the datalabels formatter can show the marker rather than the placeholder.
+      _rawValues:data.map(d=>rawValue(d,s)),
       backgroundColor:COLORS[i%COLORS.length]+"CC",
       borderColor:COLORS[i%COLORS.length],
       borderWidth:2,
@@ -1821,7 +1842,14 @@ function renderChart(result){
           offset:4,
           color:type==="pie"?"#fff":"#000",
           font:{size:11,weight:"bold",family:"-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"},
-          formatter:function(value){if(!value||value===0)return"";return value.toLocaleString();},
+          formatter:function(value,ctx){
+            // If the raw value was the suppression marker, display the marker
+            // instead of the placeholder height.
+            const raw=ctx.dataset._rawValues?ctx.dataset._rawValues[ctx.dataIndex]:value;
+            if(typeof raw==="string")return raw;
+            if(!value||value===0)return"";
+            return value.toLocaleString();
+          },
           textStrokeColor:type==="pie"?"transparent":"#fff",
           textStrokeWidth:type==="pie"?0:3
         }

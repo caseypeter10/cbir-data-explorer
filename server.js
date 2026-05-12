@@ -233,6 +233,32 @@ const CLIMATE_COL = "climate_zone";
 // Used to convert a numeric month (0-11) into a short string for chart axes.
 const MN = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 
+// ---------------------------------------------------------------------------
+//  Statistical disclosure controls
+// ---------------------------------------------------------------------------
+//
+// To prevent users from reconstructing individual records via narrow filter
+// combinations, individual per-series counts below this threshold are
+// suppressed before being returned to the client. Suppressed values are
+// replaced with the string marker `MIN_BUCKET_MARKER` (so the client can
+// render them explicitly instead of treating "<5" as a numeric zero).
+//
+// The aggregate `totalFiltered` value reported to the client is computed
+// from the original (un-suppressed) counts, so users still get an accurate
+// total — just not a breakdown that would identify low-cardinality cells.
+//
+// 5 is the standard threshold used by Census Bureau, HIPAA-adjacent data,
+// and many state energy commissions. It blocks single-record identification
+// while preserving useful aggregate analysis.
+const MIN_BUCKET_SIZE = 5;
+const MIN_BUCKET_MARKER = "<5";
+
+// Tables exempt from suppression. Some attribute categories are inherently
+// low-frequency — battery storage installs are rare enough that suppressing
+// counts below 5 would hide most of the data. For these tables we accept
+// slightly higher disclosure risk in exchange for the chart being useful.
+const SUPPRESSION_EXEMPT_TABLES = new Set(["battery"]);
+
 // ----------------------------------------------------------------------------
 //  Table-level metadata
 // ----------------------------------------------------------------------------
@@ -1418,6 +1444,21 @@ async function runChartGenerationJob(jobId, req) {
         series = ["Count"];
       }
 
+      // Apply the same statistical-disclosure suppression as /api/query.
+      // Individual per-series counts below MIN_BUCKET_SIZE become 0 in the
+      // rendered chart. Statewide aggregations rarely hit this in practice
+      // (counts are usually large) but applying it consistently avoids
+      // accidentally leaking record-level info through the chart export.
+      // Some tables are exempt — see SUPPRESSION_EXEMPT_TABLES for rationale.
+      if (!SUPPRESSION_EXEMPT_TABLES.has(w.table)) {
+        data.forEach(d => {
+          series.forEach(k => {
+            const v = d[k];
+            if (typeof v === "number" && v > 0 && v < MIN_BUCKET_SIZE) d[k] = 0;
+          });
+        });
+      }
+
       // Build a friendly chart title and subtitle
       const tableTitle = chartTitleForTable(w.table);
       const attrTitle = w.splitBy ? chartTitleForColumn(w.splitBy) : "Total Counts";
@@ -1960,8 +2001,77 @@ function buildQuery(tableName, filters, splitBy, timeGroup) {
 const USERS_FILE = path.join(__dirname, "data", "users.json");
 function loadUsers() { try { return JSON.parse(fs.readFileSync(USERS_FILE, "utf8")); } catch(e) { return {}; } }
 function saveUsers(u) { fs.writeFileSync(USERS_FILE, JSON.stringify(u, null, 2)); }
-function hashPassword(p, salt) { if(!salt)salt=crypto.randomBytes(16).toString("hex"); const hash=crypto.pbkdf2Sync(p,salt,10000,64,"sha512").toString("hex"); return {hash,salt}; }
-function verifyPassword(p, stored) { return hashPassword(p,stored.salt).hash === stored.hash; }
+
+// ── Password hashing ────────────────────────────────────────
+//
+// Hashes are stored as objects: { algo, hash, salt }. New accounts use
+// scrypt (Node's built-in crypto.scrypt, memory-hard, modern). Older
+// accounts may still have PBKDF2 hashes from before the algorithm upgrade
+// — those keep working via the legacy verify path, and get transparently
+// rehashed to scrypt on next successful login.
+//
+// Migration is silent and lazy: nobody has to reset their password, every
+// active user moves to scrypt the next time they log in, dormant users
+// stay on PBKDF2 until they log in (still safe to verify, just an older
+// algorithm).
+//
+// scrypt parameters: N=2^15 (32768), r=8, p=1 — current sensible defaults
+// per OWASP. Single hash takes ~100ms on a modern server, slow enough to
+// frustrate brute-force attacks against a leaked users.json file.
+const SCRYPT_N = 32768;
+const SCRYPT_R = 8;
+const SCRYPT_P = 1;
+const SCRYPT_KEYLEN = 64;
+const SCRYPT_MAXMEM = 64 * 1024 * 1024; // 64MB — enough for above params
+
+function hashPassword(p, salt) {
+  if (!salt) salt = crypto.randomBytes(16).toString("hex");
+  const hash = crypto.scryptSync(p, salt, SCRYPT_KEYLEN, {
+    N: SCRYPT_N, r: SCRYPT_R, p: SCRYPT_P, maxmem: SCRYPT_MAXMEM,
+  }).toString("hex");
+  return { algo: "scrypt", hash, salt };
+}
+
+// Legacy PBKDF2 verify, kept around so existing accounts can still log in.
+// Once they do, they get rehashed with scrypt and never use this path again.
+function _verifyPbkdf2(p, stored) {
+  const candidate = crypto.pbkdf2Sync(p, stored.salt, 10000, 64, "sha512").toString("hex");
+  // timingSafeEqual to avoid leaking match length via response time
+  const a = Buffer.from(candidate, "hex");
+  const b = Buffer.from(stored.hash, "hex");
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+function _verifyScrypt(p, stored) {
+  const candidate = crypto.scryptSync(p, stored.salt, SCRYPT_KEYLEN, {
+    N: SCRYPT_N, r: SCRYPT_R, p: SCRYPT_P, maxmem: SCRYPT_MAXMEM,
+  });
+  const b = Buffer.from(stored.hash, "hex");
+  if (candidate.length !== b.length) return false;
+  return crypto.timingSafeEqual(candidate, b);
+}
+
+// Verify a password against the stored hash. Returns true/false.
+// Existing PBKDF2 hashes (algo === "pbkdf2" or missing algo field) are
+// supported via the legacy verify path.
+function verifyPassword(p, stored) {
+  if (!stored || !stored.hash || !stored.salt) return false;
+  // No algo field → legacy PBKDF2 record (predates the upgrade)
+  const algo = stored.algo || "pbkdf2";
+  if (algo === "scrypt") return _verifyScrypt(p, stored);
+  if (algo === "pbkdf2") return _verifyPbkdf2(p, stored);
+  // Unknown algo — refuse
+  console.warn(`Unknown password algorithm: ${algo}`);
+  return false;
+}
+
+// True when the stored hash uses an old algorithm and should be rehashed
+// after a successful verify.
+function needsRehash(stored) {
+  if (!stored || !stored.algo) return true; // legacy records have no algo field
+  return stored.algo !== "scrypt";
+}
 
 // ── Email (Resend) ──────────────────────────────────────────
 
@@ -2115,16 +2225,81 @@ app.use(express.urlencoded({ extended: true }));
 // fresh login will pick up the new tier. Without this, the user's tier
 // would be stale until their JWT expires (up to 24 hours).
 // ============================================================================
+// ----------------------------------------------------------------------------
+//  Stripe webhook
+// ----------------------------------------------------------------------------
+//
+// Stripe POSTs subscription-lifecycle events here. We use them to keep
+// our user records in sync with Stripe — specifically, to invalidate
+// existing sessions when a user's subscription changes.
+//
+// Critical security points:
+//   - Signatures are verified using STRIPE_WEBHOOK_SECRET. Without that
+//     env var set, the handler refuses to process anything (fail loud
+//     rather than silently accepting forged events).
+//   - This handler is NOT the source of truth for access. Access decisions
+//     query Stripe directly via checkActiveSubscription() at login. The
+//     webhook only invalidates sessions and logs events.
+//   - Duplicate events (Stripe retries) are detected by event ID and
+//     skipped. We keep a small in-memory ring of recent IDs.
+//
+// Idempotency cache: Stripe re-sends events that didn't get a 200 within
+// 5 seconds, and may retry over 3 days. The cache prevents processing
+// the same event twice. It's in-memory (cleared on restart) which is
+// acceptable since:
+//   - Most retries arrive within minutes
+//   - Even processing twice is mostly harmless (bumps passwordVersion
+//     once more, logs one duplicate event)
+const recentWebhookEventIds = new Set();
+const RECENT_EVENT_CAPACITY = 1000;
+function recordWebhookEvent(id) {
+  if (!id) return;
+  recentWebhookEventIds.add(id);
+  if (recentWebhookEventIds.size > RECENT_EVENT_CAPACITY) {
+    // Drop the oldest entries (Set iteration is insertion-ordered)
+    const toRemove = recentWebhookEventIds.size - RECENT_EVENT_CAPACITY;
+    let i = 0;
+    for (const k of recentWebhookEventIds) {
+      if (i++ >= toRemove) break;
+      recentWebhookEventIds.delete(k);
+    }
+  }
+}
+
 app.post("/webhook", express.raw({type:"application/json"}), async (req,res) => {
+  const whS = process.env.STRIPE_WEBHOOK_SECRET;
+
+  // Refuse to process webhooks at all if the secret isn't configured.
+  // The previous behavior fell back to JSON.parse() with no signature
+  // check, which would have accepted forged events from anyone who knows
+  // the webhook URL.
+  if (!whS) {
+    console.error("Webhook received but STRIPE_WEBHOOK_SECRET is not set — refusing to process. Configure the env var to enable webhook handling.");
+    return res.status(503).send("Webhook handling not configured");
+  }
+
   let event;
   try {
-    const whS=process.env.STRIPE_WEBHOOK_SECRET;
-    event=whS?stripe.webhooks.constructEvent(req.body,req.headers["stripe-signature"],whS):JSON.parse(req.body);
+    event = stripe.webhooks.constructEvent(
+      req.body,
+      req.headers["stripe-signature"],
+      whS,
+    );
   } catch(e){
     console.error("Webhook signature verification failed:",e.message);
     return res.status(400).send("Webhook Error");
   }
 
+  // Idempotency: skip events we've already processed. Return 200 so Stripe
+  // stops retrying.
+  if (event.id && recentWebhookEventIds.has(event.id)) {
+    console.log(`Webhook duplicate, skipping: ${event.id} (${event.type})`);
+    return res.json({received:true,duplicate:true});
+  }
+
+  // Process the event. If anything throws inside this block, we return
+  // 500 so Stripe retries — for subscription-related events that matter,
+  // having Stripe re-deliver is better than silently dropping.
   try {
     if(event.type==="checkout.session.completed"){
       const obj=event.data.object;
@@ -2138,6 +2313,8 @@ app.post("/webhook", express.raw({type:"application/json"}), async (req,res) => 
       const customerId=sub.customer;
       // Find user by stripeCustomerId via Stripe (most reliable since we don't index users.json by customerId)
       const customer=await stripe.customers.retrieve(customerId);
+      // Note: deleted customers still have an email field. We treat any
+      // returned email as the canonical address for this lookup.
       const email=(customer&&customer.email||"").toLowerCase();
       if(email){
         const users=loadUsers();
@@ -2158,11 +2335,15 @@ app.post("/webhook", express.raw({type:"application/json"}), async (req,res) => 
         console.log(`Webhook ${event.type}: customer ${customerId} has no email`);
       }
     }
+    // Successfully processed — record so we skip duplicates on retry.
+    recordWebhookEvent(event.id);
+    res.json({received:true});
   } catch(e){
-    console.error("Error handling webhook event",event.type,":",e.message);
+    // Don't record the event ID — we want Stripe to retry on transient
+    // failures (DB write errors, network blips talking to Stripe, etc.).
+    console.error("Error handling webhook event",event.type,event.id,":",e.message);
+    res.status(500).json({error:"Internal error processing webhook",eventId:event.id});
   }
-
-  res.json({received:true});
 });
 app.use(express.json());
 app.use("/static", express.static(path.join(__dirname,"public")));
@@ -2189,6 +2370,22 @@ app.use("/static", express.static(path.join(__dirname,"public")));
 
 // Issues a fresh JWT. Called at login time and never anywhere else.
 function createToken(e,s,pv,tier){return jwt.sign({email:e,stripeCustomerId:s,pv:pv||0,tier:tier||"standard"},JWT_SECRET,{expiresIn:"24h"});}
+
+// Cookie options for the session cookie. The `secure` flag must be set in
+// production so cookies never travel over plain HTTP. We treat the cookie
+// as production-secure when EITHER NODE_ENV=production OR APP_URL starts
+// with https:// — this way, a Railway deploy whose NODE_ENV env var got
+// cleared still issues secure cookies because APP_URL is the public https
+// URL of the server.
+function sessionCookieOptions() {
+  const secure = process.env.NODE_ENV === "production" || (APP_URL || "").startsWith("https://");
+  return {
+    httpOnly: true,
+    secure,
+    maxAge: 86400000,
+    sameSite: "lax",
+  };
+}
 
 // Verifies the JWT's password version matches what's currently stored.
 // If we bumped the user's passwordVersion (e.g., after a Stripe webhook
@@ -2383,7 +2580,26 @@ app.post("/api/query",verifyAuthAPI,apiLimiter,(req,res)=>{
       data=Object.values(buckets).sort((a,b)=>String(a.sort_key).localeCompare(String(b.sort_key))).map(b=>{const e={name:b.name};sa.forEach(s=>{e[s]=b[s]||0;});return e;});
       series=sa;
     }else{data=rows.map(r=>({name:r.name,Count:r.cnt}));series=["Count"];}
-    const totalFiltered=data.reduce((s,d)=>s+series.reduce((x,k)=>x+(d[k]||0),0),0);
+    // Compute the true aggregate total BEFORE suppression. The client gets
+    // an honest total even when individual cells are censored.
+    const totalFiltered=data.reduce((s,d)=>s+series.reduce((x,k)=>x+(typeof d[k]==="number"?d[k]:0),0),0);
+    // Apply statistical-disclosure suppression: per-series counts below
+    // MIN_BUCKET_SIZE are replaced with the MIN_BUCKET_MARKER string.
+    // Suppression is per-cell, not per-bucket, so a single low count in
+    // an otherwise large bucket still gets censored. Some tables are
+    // exempt — see SUPPRESSION_EXEMPT_TABLES for rationale.
+    let suppressedCells=0;
+    if(!SUPPRESSION_EXEMPT_TABLES.has(filename)){
+      data.forEach(d=>{
+        series.forEach(k=>{
+          const v=d[k];
+          if(typeof v==="number"&&v>0&&v<MIN_BUCKET_SIZE){
+            d[k]=MIN_BUCKET_MARKER;
+            suppressedCells++;
+          }
+        });
+      });
+    }
     const durationMs=Date.now()-start;
     console.log(`  Query: ${filename} | ${totalFiltered} rows | ${data.length} groups | ${durationMs}ms`);
     // Log usage of this query. Truncate filter arrays to lengths only — we
@@ -2412,13 +2628,20 @@ app.post("/api/query",verifyAuthAPI,apiLimiter,(req,res)=>{
       hasDateRange:!!(filters&&(filters.dateFrom||filters.dateTo)),
       totalRows:totalFiltered,
       groups:data.length,
+      suppressedCells,
     },{durationMs,success:true});
     // Special event for empty-result queries — strong confusion signal
     if(totalFiltered===0){
       logEvent(req,"query.empty",{table:filename,splitBy:safeSplit},{durationMs,success:true});
     }
+    // Audit log: queries that suppress many cells are a signal of someone
+    // probing the boundaries of small populations (which could be an
+    // attempt to identify individual records). Log separately for review.
+    if(suppressedCells>=3){
+      logEvent(req,"query.suppression",{table:filename,splitBy:safeSplit,suppressedCells,totalRows:totalFiltered},{durationMs,success:true});
+    }
     const allBinLabels=useSplit?((()=>{const realSplit=COLUMN_ALIASES[safeSplit]||safeSplit;const binDef=BIN_OVERRIDES[safeSplit]||BIN_OVERRIDES[realSplit];return(binDef&&binDef.type==="custom"&&binDef.bins)?binDef.bins.map(b=>b.label):null;})()):null;
-    res.json({data:data.slice(0,100),series,totalFiltered,allBinLabels});
+    res.json({data:data.slice(0,100),series,totalFiltered,allBinLabels,suppressedCells,minBucketMarker:MIN_BUCKET_MARKER,minBucketSize:MIN_BUCKET_SIZE});
   }catch(e){
     console.error("Query error:",e.message);
     logEvent(req,"error.5xx",{table:filename,error:e.message,endpoint:"/api/query"},{success:false});
@@ -2486,7 +2709,7 @@ app.get("/api/admin/stats", verifyAuthAPI, requireAdminAPI, apiLimiter, (req, re
     res.json({ total, totalUsers, dau, wau, mau, eventsToday, eventsWeek, topEvents, topTables, recentErrors });
   } catch (e) {
     console.error("admin/stats error:", e.message);
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: "Failed to load stats" });
   }
 });
 
@@ -2506,7 +2729,7 @@ app.get("/api/admin/events", verifyAuthAPI, requireAdminAPI, apiLimiter, (req, r
     res.json({ events: rows, count: rows.length });
   } catch (e) {
     console.error("admin/events error:", e.message);
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: "Failed to load events" });
   }
 });
 
@@ -2575,7 +2798,7 @@ app.delete("/api/admin/events", verifyAuthAPI, requireAdminAPI, (req, res) => {
     res.json({ ok: true, deletedCount: before });
   } catch (e) {
     console.error("admin/events DELETE error:", e.message);
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: "Failed to delete events" });
   }
 });
 
@@ -2767,10 +2990,24 @@ app.post("/login",authLimiter,async(req,res)=>{
   if(!password){logEvent(req,"auth.failed",{reason:"missing-password",email},{success:false});return res.redirect("/login?error=missing-password&email="+encodeURIComponent(email));}
   try{const users=loadUsers(),user=users[email];if(!user){logEvent(req,"auth.failed",{reason:"no-account",email},{success:false});return res.redirect("/login?error=no-account&email="+encodeURIComponent(email));}
   if(!verifyPassword(password,user.password)){logEvent(req,"auth.failed",{reason:"wrong-password",email},{success:false});return res.redirect("/login?error=wrong-password&email="+encodeURIComponent(email));}
+  // Lazy password-hash migration: if this user's hash uses an older
+  // algorithm (e.g., the legacy PBKDF2 format), rehash with the current
+  // algorithm (scrypt) and persist. Failures are logged but don't block
+  // login — they'll get another chance next time.
+  if(needsRehash(user.password)){
+    try{
+      user.password=hashPassword(password);
+      users[email]=user;
+      saveUsers(users);
+      console.log(`Migrated password hash for ${email} to scrypt`);
+    }catch(e){
+      console.error(`Failed to migrate password hash for ${email}:`,e.message);
+    }
+  }
   if(user.emailVerified===false){logEvent(req,"auth.failed",{reason:"not-verified",email},{success:false});return res.redirect("/login?error=not-verified&email="+encodeURIComponent(email));}
   const{active,customerId,tier}=await checkActiveSubscription(email);
   if(active){
-    res.cookie("session",createToken(email,customerId,user.passwordVersion||0,tier),{httpOnly:true,secure:process.env.NODE_ENV==="production",maxAge:86400000,sameSite:"lax"});
+    res.cookie("session",createToken(email,customerId,user.passwordVersion||0,tier),sessionCookieOptions());
     // Synthesize a req.user-like for logging since the login response is what creates the session
     logEvent({...req,user:{email,tier:tier||"standard"}},"auth.login",{tier:tier||"standard"},{success:true});
     return res.redirect("/");
@@ -2861,8 +3098,7 @@ app.post("/reset-password",authLimiter,async(req,res)=>{
   if(user.resetExpiresAt&&new Date(user.resetExpiresAt).getTime()<Date.now())return res.redirect("/forgot-password?error=expired&email="+encodeURIComponent(email));
   if(password.length<8)return res.redirect(`/reset-password?token=${encodeURIComponent(token)}&error=short-password`);
   if(password!==confirm)return res.redirect(`/reset-password?token=${encodeURIComponent(token)}&error=mismatch`);
-  const{hash,salt}=hashPassword(password);
-  user.password={hash,salt};
+  user.password=hashPassword(password);
   user.passwordVersion=(user.passwordVersion||0)+1;
   user.passwordChangedAt=new Date().toISOString();
   delete user.resetToken;
@@ -2886,11 +3122,10 @@ app.post("/register",authLimiter,async(req,res)=>{
   // If account exists and is already verified, tell them to log in
   if(existing&&existing.emailVerified)return res.redirect("/login?error=already-registered&email="+encodeURIComponent(email));
   // If account exists but unverified, overwrite password/TOS and resend verification
-  const{hash,salt}=hashPassword(password);
   const now=new Date().toISOString();
   const token=crypto.randomBytes(32).toString("hex");
   users[email]={
-    password:{hash,salt},
+    password:hashPassword(password),
     created:existing?existing.created:now,
     tosAcceptedAt:now,
     tosVersion:TOS_VERSION,
@@ -2930,6 +3165,29 @@ app.get("/help",verifyAuth,(req,res)=>{logEvent(req,"page.visit",{page:"help"});
 app.get("/terms",verifyAuth,(req,res)=>{logEvent(req,"page.visit",{page:"terms"});res.send(termsPage(req));});
 app.get("/admin",verifyAuth,requireAdmin,(req,res)=>{logEvent(req,"page.visit",{page:"admin"});res.send(adminPage(req));});
 app.get("/",verifyAuth,(req,res)=>{logEvent(req,"page.visit",{page:"home"});res.send(landingPage());});
+
+// ----------------------------------------------------------------------------
+//  Catch-all error handler
+// ----------------------------------------------------------------------------
+//
+// Any error thrown from a route handler (or passed via next(err)) lands here.
+// Without an explicit handler, Express's default exposes the error message and
+// stack trace to the client when NODE_ENV != "production". We want a strictly
+// generic response in every environment so we don't accidentally leak internals.
+// The actual error is still logged to the console (and Railway captures it).
+app.use((err, req, res, next) => {
+  console.error(`Unhandled error on ${req.method} ${req.path}:`, err && err.stack || err);
+  if (res.headersSent) return next(err);
+  // For JSON requests respond with JSON; otherwise plain text. Match what the
+  // route would have returned on success so callers don't need to handle two
+  // shapes.
+  const wantsJson = (req.headers.accept || "").includes("application/json") || req.path.startsWith("/api/");
+  if (wantsJson) {
+    res.status(500).json({ error: "Internal server error" });
+  } else {
+    res.status(500).type("text").send("Internal server error");
+  }
+});
 
 // ── Pages ───────────────────────────────────────────────────
 
@@ -3227,7 +3485,7 @@ function adminPage(req){
 
 <script>
 const $=id=>document.getElementById(id);
-function escHtml(s){if(s===null||s===undefined)return"";return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");}
+function escHtml(s){if(s===null||s===undefined)return"";return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");}
 
 async function loadStats(){
   try {
