@@ -1,0 +1,142 @@
+{
+  "test01@cbir.internal": {
+    "password": {
+      "hash": "ad1825a1b2d72540f08c689e9f7178243e73463aeb381a1f31675dcd1082f0daa06a0ed9ece250ffa2ff24c92d6f40bad9b0f5ee5d2edf0bb3c4d44c9335985d",
+      "salt": "7dcdbe1c0f15928a63c8194ef3934878"
+    },
+    "created": "2026-05-13T21:16:43.858Z"
+  },
+  "test02@cbir.internal": {
+    "password": {
+      "hash": "d4edc9c1d033c0eadbf8459085728f6b3ddfe6ae5e2f0239fdb7fe0778520eec0326c5656f84f778dbdea212f7a0da5007bf62bf19f4f7b5829dff3e96e73009",
+      "salt": "6fe1c94aba770198a49693ce87fa297b"
+    },
+    "created": "2026-05-13T21:16:43.858Z"
+  },
+  "test03@cbir.internal": {
+    "password": {
+      "hash": "a8cb9815e18944797e0b3f2df4944e0a42d75d7def119efef421b8986c985273417ea4822b284f9f27ccbdbeb5b9adc0009033f250838fc1720df5e6f7f85f23",
+      "salt": "442288c778761edf76de7cca370a833b"
+    },
+    "created": "2026-05-13T21:16:43.858Z"
+  },
+  "test04@cbir.internal": {
+    "password": {
+      "hash": "a8ba073844ac0130a6e59abf58dc8dbdfcda36bfacf7d28c511f9988d0645e0935ffdfeec76a853c74d086f68110dccc788940cf8dabb5314a8e9c675655088f",
+      "salt": "d1f8ea9b605ff1bc40554effbd61223c"
+    },
+    "created": "2026-05-13T21:16:43.858Z"
+  },
+  "test05@cbir.internal": {
+    "password": {
+      "hash": "f477291e779a92c5d0b051db57863002817c7ebfdce54f0bcfb22961302ae6883cfe444a8fb23dfac202fd1f95c9b76790d00dfe4df68a015cb33958325e50ad",
+      "salt": "8c9f5cce7ce5036325b98e6494c8fbf1"
+    },
+    "created": "2026-05-13T21:16:43.858Z"
+  },
+  "test06@cbir.internal": {
+    "password": {
+      "hash": "7d6f0d23e286efe07ec1989babc69cb35c3a6446828fcc9d303f40449b3b9b8ccfb0e797d2247b9f019e57ff3f389ca39824542e9bd6d0e44152ff2bd33ee17b",
+      "salt": "ae0b6978f86222bf23ecf56b9934ed0c"
+    },
+    "created": "2026-05-13T21:16:43.858Z"
+  },
+  "test07@cbir.internal": {
+    "password": {
+      "hash": "5876aa640366062251ec048540d7a93ca63c281a36c08359e6abea5930a9f6dd9dd7b13794e0c54608ccf7486bb26c0313476b23e63f89d767212e538305d833",
+      "salt": "c06191563638da383d4d837eae1fb9c2"
+    },
+    "created": "2026-05-13T21:16:43.858Z"
+  },
+  "test08@cbir.internal": {
+    "password": {
+      "hash": "6540be478d2f3acb0de5501902a28361a22a8388c31be42e4919d2c820c4cf4b244c6b2712df25c37ae52f336c89100abd5e4a27411958ab38294a2d8cf2581d",
+      "salt": "ae8b8afbf624e547cd7a7e56df5cad7b"
+    },
+    "created": "2026-05-13T21:16:43.858Z"
+  },
+  "test09@cbir.internal": {
+    "password": {
+      "hash": "9eb49cf1309a18b1e4065357380297cde163e94a3763d02ff10189aa3b63a2ccec6e1662cf9792db03f687e21eb03d25e5cc5f6d7b94c08c3b0f9c47066ea1ec",
+      "salt": "3c7568984d05bfcb173a7145fa280847"
+    },
+    "created": "2026-05-13T21:16:43.858Z"
+  },
+  "test10@cbir.internal": {
+    "password": {
+      "hash": "d84d56c88148ab5b7624083180e0ec4226b026cf84dda60a884eecc4b71cd7e932b780d3ee8728a13d99de072cfa6295fbc4a1509554e2941d32d0c2990f93d4",
+      "salt": "410df6f2879bb6745e889137c0aa2aac"
+    },
+    "created": "2026-05-13T21:16:43.858Z"
+  },
+  "test11@cbir.internal": {
+    "password": {
+      "hash": "6754742d78a2cc4fea7cc393970b763d192e5e54fdeb9d3ebe11ace348fdbe239b21cd2928178f3b4ad84764957d5e06a84e064429f00b6727ed9f8867a8195f",
+      "salt": "196623fc7f496a168b3bab1019a15294"
+    },
+    "created": "2026-05-13T21:16:43.858Z"
+  },
+  "test12@cbir.internal": {
+    "password": {
+      "hash": "6b607e0f62156feb42fa7a9dede4baf579f5d2b394eb17677695f7454605ce52c60d6ef6b718025733f024afee8132ffca20d75f00c6524e768413eb7e2a9fa0",
+      "salt": "99f333d500b8113e7059e0ea39cedb55"
+    },
+    "created": "2026-05-13T21:16:43.858Z"
+  },
+  "test13@cbir.internal": {
+    "password": {
+      "hash": "55501497899e861fc2943bf0028f1ce7f9b5c0da8e2062c97616caa9c67ac7f6dfeae707a526c0e27aa50df4c2e74ee4417fbb57a80ea2cf52d2771f55b77c61",
+      "salt": "293efe01afe701c082a806201373f0c4"
+    },
+    "created": "2026-05-13T21:16:43.858Z"
+  },
+  "test14@cbir.internal": {
+    "password": {
+      "hash": "33748968a3d8a77c63931bab9592d9a541d44936185418ba5a50b9733b9f16dc8d8bf393d6eae2ad645d8f14d2ec18b48912637a269cec6ab9d51f9f640eb612",
+      "salt": "0eea2deebbedf71ac06f30d4ebbfa618"
+    },
+    "created": "2026-05-13T21:16:43.858Z"
+  },
+  "test15@cbir.internal": {
+    "password": {
+      "hash": "cf4fcd569316f0466e434ad8ba2e4363007f6c2c1078ce8d09413ea0e92442b320f1964a43d981b5a62b610287a03922f7b7d706690be5ed2ab8ed13c9676e88",
+      "salt": "ec727dd456153ec62ad3f8dd6509a14e"
+    },
+    "created": "2026-05-13T21:16:43.858Z"
+  },
+  "test16@cbir.internal": {
+    "password": {
+      "hash": "9d893e3228f46ec7cb2626eadc9b12d9d33523f9a779f40f265c2377dcd8dfb0b491b0aa087e4eadfb0fd253c74bf11e704bbdfb1a813af7d34dedaadbd63d8f",
+      "salt": "88cad1ec76f897396d5b429343ca9d03"
+    },
+    "created": "2026-05-13T21:16:43.858Z"
+  },
+  "test17@cbir.internal": {
+    "password": {
+      "hash": "6b12810b1c27c809b1fbae5f0cbd36afee6fc0b5ad1a837d385f82450237cbf3b16731ed19052b2096b8034ff8d73aa9145e35fb2684850f583d259146e558fb",
+      "salt": "11338afdf4198af2ca81aad99b51759c"
+    },
+    "created": "2026-05-13T21:16:43.858Z"
+  },
+  "test18@cbir.internal": {
+    "password": {
+      "hash": "9ab6c4f61c8c965f73ff3d4fed584fd925b12af4d27f825b963df0175adc146e0fec8d224b45902bb788a2b762d06ec4a801bcb4351e0ba16cf338d5f3b7edd9",
+      "salt": "e12c129de4f3d819e695783dcc31d1ab"
+    },
+    "created": "2026-05-13T21:16:43.858Z"
+  },
+  "test19@cbir.internal": {
+    "password": {
+      "hash": "69f6103be387ffc4076a411ed8700216a253b071f474f6500667ff7f8410f15188b8437b46aff79f98e6232c13929b6f3a42338a621c5f316115e31c810b920d",
+      "salt": "a005146e595e43c79db0d4ee96e518cf"
+    },
+    "created": "2026-05-13T21:16:43.858Z"
+  },
+  "test20@cbir.internal": {
+    "password": {
+      "hash": "2af72abe3b230685ca1fbf210bbfdbe7448de6152476ef7b18ab281b39bb895f1c98fdaddf3df6a6b07f8dcf5c79dcb88973fb60f4c2b46b4e995dc8d8bcc0dd",
+      "salt": "e8ee178c8beb0ad812bdbdc42329ca88"
+    },
+    "created": "2026-05-13T21:16:43.858Z"
+  }
+}

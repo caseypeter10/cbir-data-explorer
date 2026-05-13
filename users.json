@@ -1,0 +1,16 @@
+{
+  "pcasey@consol.org": {
+    "password": {
+      "hash": "b22aa5dabe608070bd392b29c38ac10c199a4cfaac73df38b8cdf64b99c9c8847230dab5bd3aa6d1aeeda41e84c5c28701d1620e4ae8f589120001217aca03da",
+      "salt": "316a71dab8452959670fad5aacef7f93"
+    },
+    "created": "2026-03-20T19:17:58.014Z"
+  },
+  "ddas@consol.org": {
+    "password": {
+      "hash": "92a42b796cb3231a48f411fc93ebd74938043758f435812058b46239df1d297622165553ca67690c5095cf27501ce2188e2f4372500ee3faa6d09c128dea176e",
+      "salt": "e99a815de471829f4104615ed7548324"
+    },
+    "created": "2026-03-25T17:23:41.554Z"
+  }
+}
