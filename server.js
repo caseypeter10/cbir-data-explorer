@@ -2003,12 +2003,13 @@ function loadUsers() { try { return JSON.parse(fs.readFileSync(USERS_FILE, "utf8
 function saveUsers(u) { fs.writeFileSync(USERS_FILE, JSON.stringify(u, null, 2)); }
 
 // Seed file path: this lives in the deployed image (committed to git), NOT
-// on the persistent volume. On every startup, we merge any test accounts
-// from this file into the volume's users.json if they're not already there.
-// This is how test accounts reach production: the volume's users.json holds
-// real accounts (registered through the normal flow); the seed file holds
-// test accounts that we want present in every environment.
-const SEED_USERS_FILE = path.join(__dirname, "data", "test-users-seed.json");
+// on the persistent volume. The path is OUTSIDE /app/data on purpose —
+// Railway's persistent volume is mounted at /app/data, which would overlay
+// (hide) any file placed there during the build. By using /app/seed/, the
+// file remains visible at runtime regardless of what's on the volume.
+// On every startup, we merge any test accounts from this file into the
+// volume's users.json if they're not already there.
+const SEED_USERS_FILE = path.join(__dirname, "seed", "test-users.json");
 function seedTestUsersIfPresent() {
   if (!fs.existsSync(SEED_USERS_FILE)) {
     console.log("No test-user seed file found, skipping seed step.");
