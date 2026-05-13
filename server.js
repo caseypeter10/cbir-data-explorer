@@ -2002,6 +2002,49 @@ const USERS_FILE = path.join(__dirname, "data", "users.json");
 function loadUsers() { try { return JSON.parse(fs.readFileSync(USERS_FILE, "utf8")); } catch(e) { return {}; } }
 function saveUsers(u) { fs.writeFileSync(USERS_FILE, JSON.stringify(u, null, 2)); }
 
+// Seed file path: this lives in the deployed image (committed to git), NOT
+// on the persistent volume. On every startup, we merge any test accounts
+// from this file into the volume's users.json if they're not already there.
+// This is how test accounts reach production: the volume's users.json holds
+// real accounts (registered through the normal flow); the seed file holds
+// test accounts that we want present in every environment.
+const SEED_USERS_FILE = path.join(__dirname, "data", "test-users-seed.json");
+function seedTestUsersIfPresent() {
+  if (!fs.existsSync(SEED_USERS_FILE)) {
+    console.log("No test-user seed file found, skipping seed step.");
+    return;
+  }
+  let seed;
+  try {
+    seed = JSON.parse(fs.readFileSync(SEED_USERS_FILE, "utf8"));
+  } catch (e) {
+    console.error("Failed to parse test-users-seed.json:", e.message);
+    return;
+  }
+  const users = loadUsers();
+  let added = 0, skipped = 0;
+  for (const [email, record] of Object.entries(seed)) {
+    if (users[email]) {
+      skipped++;
+      continue;
+    }
+    // Only seed entries that have the test marker — extra safety to make
+    // sure nobody accidentally puts a real user in the seed file.
+    if (record.isTestAccount !== true) {
+      console.warn(`Seed entry ${email} lacks isTestAccount:true, skipping`);
+      continue;
+    }
+    users[email] = record;
+    added++;
+  }
+  if (added > 0) {
+    saveUsers(users);
+    console.log(`Seeded ${added} test user(s) into users.json (${skipped} already present)`);
+  } else {
+    console.log(`Test-user seed: 0 added, ${skipped} already present`);
+  }
+}
+
 // ── Password hashing ────────────────────────────────────────
 //
 // Hashes are stored as objects: { algo, hash, salt }. New accounts use
@@ -3723,6 +3766,7 @@ loadEvents();
   initDatabase();
   loadGeoLookups();
   initEventsDatabase();
+  seedTestUsersIfPresent();
   app.listen(PORT,"0.0.0.0",()=>{
     console.log(`\nCalifornia Building Industry Research Data Explorer running at ${APP_URL}`);
     console.log(`Database: ${DB_PATH}`);
