@@ -2417,7 +2417,9 @@ async function checkActiveSubscription(email){
 function tierAllows(tier,feature){
   // All gated features require the Pro tier (the only paid tier currently).
   // A future "free" tier may exist that limits the underlying dataset rather than features.
-  return tier==="pro";
+  // "pro_test" is the tier assigned to bypass-flagged test accounts and grants
+  // the same feature access as real Pro for testing purposes.
+  return tier==="pro"||tier==="pro_test";
 }
 
 function priceIdForTier(tier){
@@ -2500,7 +2502,12 @@ app.get("/api/meta/:table",verifyAuthAPI,apiLimiter,(req,res)=>{
 // current user is on. The tier is encoded in the JWT (req.user.tier) which
 // was set at login time based on Stripe subscription status.
 app.get("/api/me",verifyAuthAPI,apiLimiter,(req,res)=>{
-  res.json({email:req.user.email,tier:req.user.tier||"standard",isAdmin:isAdmin(req)});
+  // pro_test (test-account bypass) is reported to the client as just "pro"
+  // so the frontend's feature gates don't need to know about it. The real
+  // tier is still in the JWT and visible in server logs.
+  const rawTier=req.user.tier||"standard";
+  const clientTier=rawTier==="pro_test"?"pro":rawTier;
+  res.json({email:req.user.email,tier:clientTier,isAdmin:isAdmin(req)});
 });
 
 // Given a list of cities, return:
@@ -3005,6 +3012,19 @@ app.post("/login",authLimiter,async(req,res)=>{
     }
   }
   if(user.emailVerified===false){logEvent(req,"auth.failed",{reason:"not-verified",email},{success:false});return res.redirect("/login?error=not-verified&email="+encodeURIComponent(email));}
+  // Test-account bypass: accounts manually flagged with isTestAccount: true
+  // AND using the reserved test email domain skip the Stripe subscription
+  // check entirely. The double check (flag + domain) is intentional defense
+  // in depth — even if the flag somehow got set on a real user, the domain
+  // restriction blocks the bypass. The bypass never grants admin; admin is
+  // determined separately via ADMIN_EMAILS. Test logins are logged as a
+  // distinct event so they're easy to spot in admin audit views.
+  if(user.isTestAccount===true&&email.endsWith("@cbir-test.local")){
+    const testTier="pro_test";
+    res.cookie("session",createToken(email,null,user.passwordVersion||0,testTier),sessionCookieOptions());
+    logEvent({...req,user:{email,tier:testTier}},"auth.test_account_login",{tier:testTier},{success:true});
+    return res.redirect("/");
+  }
   const{active,customerId,tier}=await checkActiveSubscription(email);
   if(active){
     res.cookie("session",createToken(email,customerId,user.passwordVersion||0,tier),sessionCookieOptions());
@@ -3159,7 +3179,16 @@ app.get("/logout",(req,res)=>{
   res.clearCookie("session");
   res.redirect("/login");
 });
-app.get("/manage",verifyAuth,async(req,res)=>{try{const ps=await stripe.billingPortal.sessions.create({customer:req.user.stripeCustomerId,return_url:`${APP_URL}/`});res.redirect(303,ps.url);}catch(e){res.redirect("/");}});
+app.get("/manage",verifyAuth,async(req,res)=>{
+  // Test accounts have no Stripe customer ID; sending them to the billing
+  // portal would fail. Redirect home with a clear console note instead.
+  if(!req.user.stripeCustomerId){
+    console.log(`/manage: no Stripe customer for ${req.user.email} (likely test account)`);
+    return res.redirect("/");
+  }
+  try{const ps=await stripe.billingPortal.sessions.create({customer:req.user.stripeCustomerId,return_url:`${APP_URL}/`});res.redirect(303,ps.url);}
+  catch(e){res.redirect("/");}
+});
 app.get("/explorer",verifyAuth,(req,res)=>{logEvent(req,"page.visit",{page:"explorer"});res.sendFile(path.join(__dirname,"public","app.html"));});
 app.get("/help",verifyAuth,(req,res)=>{logEvent(req,"page.visit",{page:"help"});res.send(helpPage(req));});
 app.get("/terms",verifyAuth,(req,res)=>{logEvent(req,"page.visit",{page:"terms"});res.send(termsPage(req));});
