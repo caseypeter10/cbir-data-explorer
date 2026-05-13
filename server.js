@@ -2404,14 +2404,22 @@ function verifyAuthAPI(req,res,next){const t=req.cookies.session;if(!t)return re
 //   customerId — Stripe customer ID (used to open the customer portal)
 //   tier       — "pro" if subscribed, null otherwise
 async function checkActiveSubscription(email){
-  const customers=await stripe.customers.list({email,limit:1});
-  if(!customers.data.length)return{active:false,customerId:null,tier:null};
-  const c=customers.data[0];
-  const subs=await stripe.subscriptions.list({customer:c.id,status:"active",limit:1});
-  if(subs.data.length>0){return{active:true,customerId:c.id,tier:"pro"};}
-  const trial=await stripe.subscriptions.list({customer:c.id,status:"trialing",limit:1});
-  if(trial.data.length>0){return{active:true,customerId:c.id,tier:"pro"};}
-  return{active:false,customerId:c.id,tier:null};
+  // Internal test accounts bypass Stripe check
+  const internalList = (process.env.INTERNAL_EMAILS || "")
+    .split(",")
+    .map(e => e.trim().toLowerCase())
+    .filter(Boolean);
+  if (internalList.includes(email)) {
+    return { active: true, customerId: null };
+  }
+
+  const customers = await stripe.customers.list({email, limit:1});
+  if(!customers.data.length) return { active:false, customerId:null };
+  const c = customers.data[0];
+  const subs = await stripe.subscriptions.list({customer:c.id, status:"active", limit:1});
+  if(subs.data.length > 0) return { active:true, customerId:c.id };
+  const trial = await stripe.subscriptions.list({customer:c.id, status:"trialing", limit:1});
+  return { active: trial.data.length > 0, customerId: c.id };
 }
 
 function tierAllows(tier,feature){
@@ -3159,8 +3167,17 @@ app.get("/logout",(req,res)=>{
   res.clearCookie("session");
   res.redirect("/login");
 });
-app.get("/manage",verifyAuth,async(req,res)=>{try{const ps=await stripe.billingPortal.sessions.create({customer:req.user.stripeCustomerId,return_url:`${APP_URL}/`});res.redirect(303,ps.url);}catch(e){res.redirect("/");}});
-app.get("/explorer",verifyAuth,(req,res)=>{logEvent(req,"page.visit",{page:"explorer"});res.sendFile(path.join(__dirname,"public","app.html"));});
+
+app.get("/manage", verifyAuth, async (req,res) => {
+  if (!req.user.stripeCustomerId) return res.redirect("/?internal=1");
+  try {
+    const ps = await stripe.billingPortal.sessions.create({
+      customer: req.user.stripeCustomerId,
+      return_url: `${APP_URL}/`
+    });
+    res.redirect(303, ps.url);
+  } catch(e) { res.redirect("/"); }
+});
 app.get("/help",verifyAuth,(req,res)=>{logEvent(req,"page.visit",{page:"help"});res.send(helpPage(req));});
 app.get("/terms",verifyAuth,(req,res)=>{logEvent(req,"page.visit",{page:"terms"});res.send(termsPage(req));});
 app.get("/admin",verifyAuth,requireAdmin,(req,res)=>{logEvent(req,"page.visit",{page:"admin"});res.send(adminPage(req));});
