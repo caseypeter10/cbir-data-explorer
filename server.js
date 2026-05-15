@@ -793,7 +793,7 @@ function initEventsDatabase() {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       ts TEXT NOT NULL,                -- ISO timestamp
       email TEXT,                      -- user email if known
-      tier TEXT,                       -- pro / standard
+      tier TEXT,                       -- pro / pro_test
       event TEXT NOT NULL,             -- event name (e.g. 'auth.login', 'query.run')
       payload TEXT,                    -- JSON-encoded extra context
       duration_ms INTEGER,             -- for events that have a duration
@@ -2406,14 +2406,16 @@ app.use("/static", express.static(path.join(__dirname,"public")));
 //                       session is rejected and they have to log in again.
 //                       This is how we force a re-auth when subscription
 //                       state changes.
-//   tier              — "pro" or "standard", used for tier gating
+//   tier              — "pro" (only paid tier) or "pro_test" (test-account bypass).
+//                       Standard tier no longer exists; users without an active
+//                       Pro subscription can't log in.
 //
 // JWTs expire after 24 hours. There's no server-side session store —
 // everything needed to identify the user is in the cookie.
 // ============================================================================
 
 // Issues a fresh JWT. Called at login time and never anywhere else.
-function createToken(e,s,pv,tier){return jwt.sign({email:e,stripeCustomerId:s,pv:pv||0,tier:tier||"standard"},JWT_SECRET,{expiresIn:"24h"});}
+function createToken(e,s,pv,tier){return jwt.sign({email:e,stripeCustomerId:s,pv:pv||0,tier:tier||"pro"},JWT_SECRET,{expiresIn:"24h"});}
 
 // Cookie options for the session cookie. The `secure` flag must be set in
 // production so cookies never travel over plain HTTP. We treat the cookie
@@ -2489,6 +2491,13 @@ function isAdmin(req) {
   return !!email && ADMIN_EMAILS.includes(email);
 }
 
+// Same check but takes an email string directly. Used during the login
+// flow before req.user exists (we use the form-supplied email to decide
+// whether to grant the admin Pro bypass).
+function isAdminEmail(email) {
+  return !!email && ADMIN_EMAILS.includes(String(email).toLowerCase());
+}
+
 // Middleware for admin HTML pages
 function requireAdmin(req, res, next) {
   if (!isAdmin(req)) return res.status(403).send("Forbidden");
@@ -2548,8 +2557,10 @@ app.get("/api/meta/:table",verifyAuthAPI,apiLimiter,(req,res)=>{
 app.get("/api/me",verifyAuthAPI,apiLimiter,(req,res)=>{
   // pro_test (test-account bypass) is reported to the client as just "pro"
   // so the frontend's feature gates don't need to know about it. The real
-  // tier is still in the JWT and visible in server logs.
-  const rawTier=req.user.tier||"standard";
+  // tier is still in the JWT and visible in server logs. The default of "pro"
+  // covers any session where the tier claim is missing — Pro is the only
+  // active tier.
+  const rawTier=req.user.tier||"pro";
   const clientTier=rawTier==="pro_test"?"pro":rawTier;
   res.json({email:req.user.email,tier:clientTier,isAdmin:isAdmin(req)});
 });
@@ -2562,7 +2573,7 @@ app.get("/api/me",verifyAuthAPI,apiLimiter,(req,res)=>{
 // Used by the City tab's "copy zips" button so users can paste into the Zip tab
 // for de-double-counted analysis.
 app.post("/api/cities/zips",verifyAuthAPI,apiLimiter,(req,res)=>{
-  if(!tierAllows(req.user.tier||"standard","geo_filter")){
+  if(!tierAllows(req.user.tier||"pro","geo_filter")){
     return res.status(403).json({error:"Pro tier required.",upgradeRequired:true});
   }
   const cities=Array.isArray(req.body&&req.body.cities)?req.body.cities:[];
@@ -2606,7 +2617,7 @@ app.post("/api/query",verifyAuthAPI,apiLimiter,(req,res)=>{
     return res.status(404).json({error:"Not found"});
   }
   // Tier enforcement: zip code filter requires pro tier. Strip silently for safety.
-  const userTier=req.user.tier||"standard";
+  const userTier=req.user.tier||"pro";
   // Tier enforcement: zip/county/city filtering requires the Pro plan.
   if(filters&&!tierAllows(userTier,"geo_filter")){
     const usingGeo=(Array.isArray(filters.zipCodes)&&filters.zipCodes.length>0)||
@@ -3069,11 +3080,30 @@ app.post("/login",authLimiter,async(req,res)=>{
     logEvent({...req,user:{email,tier:testTier}},"auth.test_account_login",{tier:testTier},{success:true});
     return res.redirect("/");
   }
+  // Admin bypass: any email on ADMIN_EMAILS gets Pro tier regardless of
+  // Stripe subscription status. Lets admins log in even if their Stripe
+  // subscription lapses, and ensures admins always have full feature
+  // access. The bypass is keyed on the ADMIN_EMAILS env var, so revoking
+  // admin in that var also revokes this bypass at next deploy.
+  if(isAdminEmail(email)){
+    // Best-effort: still fetch their Stripe customer ID so /manage works,
+    // but don't fail login if Stripe is down or they have no customer.
+    let customerId=null;
+    try{
+      const sub=await checkActiveSubscription(email);
+      customerId=sub.customerId;
+    }catch(e){
+      console.warn("Stripe lookup failed for admin",email,":",e.message);
+    }
+    res.cookie("session",createToken(email,customerId,user.passwordVersion||0,"pro"),sessionCookieOptions());
+    logEvent({...req,user:{email,tier:"pro"}},"auth.admin_login",{tier:"pro"},{success:true});
+    return res.redirect("/");
+  }
   const{active,customerId,tier}=await checkActiveSubscription(email);
   if(active){
     res.cookie("session",createToken(email,customerId,user.passwordVersion||0,tier),sessionCookieOptions());
     // Synthesize a req.user-like for logging since the login response is what creates the session
-    logEvent({...req,user:{email,tier:tier||"standard"}},"auth.login",{tier:tier||"standard"},{success:true});
+    logEvent({...req,user:{email,tier}},"auth.login",{tier},{success:true});
     return res.redirect("/");
   }
   logEvent(req,"auth.failed",{reason:"no-subscription",email},{success:false});
@@ -3093,7 +3123,7 @@ app.get("/verify",authLimiter,async(req,res)=>{
   if(user.verifyExpiresAt&&new Date(user.verifyExpiresAt).getTime()<Date.now())return res.redirect("/verify-expired?email="+encodeURIComponent(email));
   user.emailVerified=true;
   user.emailVerifiedAt=new Date().toISOString();
-  const pendingTier=user.pendingTier||"standard";
+  const pendingTier=user.pendingTier||"pro";
   delete user.verifyToken;
   delete user.verifyExpiresAt;
   delete user.pendingTier;
@@ -3173,7 +3203,8 @@ app.post("/reset-password",authLimiter,async(req,res)=>{
 app.post("/register",authLimiter,async(req,res)=>{
   const email=(req.body.email||"").trim().toLowerCase(),password=req.body.password||"",confirm=req.body.confirm||"";
   const tosAccepted=req.body.accept_tos==="on"||req.body.accept_tos==="true"||req.body.accept_tos==="1";
-  const chosenTier=req.body.tier==="pro"?"pro":"standard";
+  // Pro is the only tier. The tier field on the form is ignored.
+  const chosenTier="pro";
   if(!email||!email.includes("@"))return res.redirect("/register?error=invalid-email");
   const domain=email.split("@")[1]||"";
   const allowed=ALLOWED_EMAIL_DOMAINS.includes(domain)||ALLOWED_EMAIL_ADDRESSES.includes(email);
@@ -3206,7 +3237,8 @@ app.post("/register",authLimiter,async(req,res)=>{
 });
 app.post("/create-checkout",authLimiter,async(req,res)=>{
   const email=(req.body.email||"").trim().toLowerCase();
-  const tier=req.body.tier==="pro"?"pro":"standard";
+  // Pro is the only paid tier.
+  const tier="pro";
   const priceId=priceIdForTier(tier);
   try{const session=await stripe.checkout.sessions.create({mode:"subscription",payment_method_types:["card"],customer_email:email,line_items:[{price:priceId,quantity:1}],success_url:`${APP_URL}/login?success=subscribed&email=${encodeURIComponent(email)}`,cancel_url:`${APP_URL}/login?error=checkout-cancelled&email=${encodeURIComponent(email)}`});res.redirect(303,session.url);}
   catch(e){res.redirect("/login?error=checkout-failed");}
@@ -3297,14 +3329,7 @@ function registerPage(error,email){
   else if(error==="mismatch")msg='<div class="msg msg-error">Passwords don\'t match.</div>';
   else if(error==="no-tos")msg='<div class="msg msg-error">You must accept the Terms of Service to continue.</div>';
   else if(error==="email-send-failed")msg='<div class="msg msg-error">We couldn\'t send the verification email. Please try again.</div>';
-  const tierPicker=PRICE_ID_PRO?`
-    <label style="margin-top:8px">Plan</label>
-    <div class="tier-options">
-      <label class="tier-card"><input type="radio" name="tier" value="standard" checked /><div class="tier-body"><div class="tier-name">Standard</div><div class="tier-desc">Full access to climate zone analysis</div></div></label>
-      <label class="tier-card"><input type="radio" name="tier" value="pro" /><div class="tier-body"><div class="tier-name">Pro <span style="font-size:9px;font-weight:700;padding:1px 5px;border-radius:3px;background:linear-gradient(135deg,#6366f1,#8b5cf6);color:#fff;letter-spacing:.04em;vertical-align:1px">UPGRADE</span></div><div class="tier-desc">Standard features plus zip-code filtering and map zoom</div></div></label>
-    </div>`:"";
-  const tierStyles=`.tier-options{display:flex;flex-direction:column;gap:8px;margin-bottom:16px} .tier-card{display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border:1px solid var(--border);border-radius:8px;cursor:pointer;transition:border-color .15s,background .15s} .tier-card:has(input:checked){border-color:var(--accent);background:rgba(99,102,241,.06)} .tier-card input{margin-top:3px;flex-shrink:0} .tier-body{flex:1;text-align:left} .tier-name{font-weight:600;font-size:14px;margin-bottom:2px} .tier-desc{font-size:12px;color:var(--text-sec);line-height:1.4}`;
-  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>California Building Industry Research Data Explorer</title><style>${PS} .tos-row{display:flex;align-items:flex-start;gap:8px;text-align:left;font-size:13px;color:var(--text-sec);margin:0 0 16px 0;line-height:1.5} .tos-row input{margin-top:3px;flex-shrink:0} ${tierStyles}</style></head><body><div class="card"><div class="logo">CB</div><h1>Create Account</h1><p class="sub">Set up your account, then subscribe</p>${msg}<form method="POST" action="/register"><label>Email</label><input type="email" name="email" placeholder="you@${ALLOWED_EMAIL_DOMAINS[0]}" value="${email}" required autofocus /><div class="pw-req">Must be a ${allowedText} address</div><label>Password</label><input type="password" name="password" placeholder="Create password" required /><div class="pw-req">At least 8 characters</div><label>Confirm</label><input type="password" name="confirm" placeholder="Confirm password" required />${tierPicker}<label class="tos-row"><input type="checkbox" name="accept_tos" required /><span>I have read and agree to the <a href="/tos" target="_blank">Terms of Service</a>.</span></label><button class="btn btn-primary">Create Account and Subscribe</button></form><div class="divider"><span>have an account?</span></div><a href="/login${email?"?email="+encodeURIComponent(email):""}">Log in</a></div></body></html>`;
+  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>California Building Industry Research Data Explorer</title><style>${PS} .tos-row{display:flex;align-items:flex-start;gap:8px;text-align:left;font-size:13px;color:var(--text-sec);margin:0 0 16px 0;line-height:1.5} .tos-row input{margin-top:3px;flex-shrink:0}</style></head><body><div class="card"><div class="logo">CB</div><h1>Create Account</h1><p class="sub">Set up your account, then subscribe</p>${msg}<form method="POST" action="/register"><label>Email</label><input type="email" name="email" placeholder="you@${ALLOWED_EMAIL_DOMAINS[0]}" value="${email}" required autofocus /><div class="pw-req">Must be a ${allowedText} address</div><label>Password</label><input type="password" name="password" placeholder="Create password" required /><div class="pw-req">At least 8 characters</div><label>Confirm</label><input type="password" name="confirm" placeholder="Confirm password" required /><label class="tos-row"><input type="checkbox" name="accept_tos" required /><span>I have read and agree to the <a href="/tos" target="_blank">Terms of Service</a>.</span></label><button class="btn btn-primary">Create Account and Subscribe</button></form><div class="divider"><span>have an account?</span></div><a href="/login${email?"?email="+encodeURIComponent(email):""}">Log in</a></div></body></html>`;
 }
 
 function verifySentPage(email,resent){
