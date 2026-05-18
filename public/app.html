@@ -157,7 +157,7 @@
       <button class="panel-header" id="location-toggle"><span>Location Filter <span id="location-badge" class="badge badge-accent hidden"></span><span id="location-pending" class="badge badge-warn hidden">unsaved</span></span><span id="location-arrow">▾</span></button>
       <div class="panel-body" id="location-body">
         <div class="tabs">
-          <button class="tab" id="tab-climate" data-tab="climate">Climate</button>
+          <button class="tab" id="tab-climate" data-tab="climate">Climate Zone</button>
           <button class="tab" id="tab-county" data-tab="county">County</button>
           <button class="tab" id="tab-city" data-tab="city">City</button>
           <button class="tab active" id="tab-zip" data-tab="zip">Zip Code</button>
@@ -1077,7 +1077,7 @@ function updateZipLayerStyle(layer){
 async function initZipMap(){
   if(zipMap)return;
   zipMap=L.map("zip-map",{center:[37.3,-119.5],zoom:6,zoomControl:true,attributionControl:false});
-  L.tileLayer("https://{s}.basemaps.cartocdn.com/light_nolabels/{z}/{x}/{y}.png",{maxZoom:14,subdomains:"abcd"}).addTo(zipMap);
+  L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager_nolabels/{z}/{x}/{y}{r}.png",{maxZoom:14,subdomains:"abcd"}).addTo(zipMap);
   L.control.attribution({prefix:false}).addAttribution("&copy; OpenStreetMap, &copy; CARTO").addTo(zipMap);
   try{
     const r=await fetch("/static/ca-zips.geojson");
@@ -1284,7 +1284,7 @@ async function initGeoMap(kind){
   mapEl.innerHTML = "";
   cfg.map = L.map(cfg.mapEl, { zoomControl: true, attributionControl: false });
   cfg.map.fitBounds(CA_BOUNDS);
-  L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", {
+  L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
     maxZoom: 18,
     subdomains: "abcd",
   }).addTo(cfg.map);
