@@ -155,6 +155,7 @@
       </div>
       <div class="chart-box" style="height:500px;position:relative">
         <div id="chart-loading" class="loading-msg hidden"><span class="spinner-sm"></span>Loading chart...</div>
+        <div id="chart-empty" class="hidden" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;color:var(--text-sec);font-size:14px;line-height:1.5;pointer-events:none">No data is available from the selected dataset for the active time and location filters.</div>
         <canvas id="main-chart"></canvas>
       </div>
     </div>
@@ -1783,6 +1784,10 @@ async function runQuery(){
   cs.time=$("ch-time").value;
   cs.split=$("ch-split").value;
   $("chart-loading").classList.remove("hidden");
+  // Hide any leftover "no data" message from a previous query — it'll
+  // re-appear via renderChart() if the new result is also empty.
+  const emptyOverlay=$("chart-empty");
+  if(emptyOverlay)emptyOverlay.classList.add("hidden");
 
   // Build the request body. The server's buildQuery() expects exactly
   // these field names; see server.js for the full schema.
@@ -1861,10 +1866,19 @@ async function runQuery(){
 // up to avoid memory leaks.
 function renderChart(result){
   const{data,series}=result;
-  if(!data.length){
+  const emptyOverlay=$("chart-empty");
+  // Consider the chart empty if there are no buckets at all, OR if every
+  // bucket's series counts sum to zero (e.g., the table has rows for the
+  // selected time range but no rows match the location filter). totalFiltered
+  // is the authoritative count from the server.
+  const isEmpty=!data.length||result.totalFiltered===0;
+  if(isEmpty){
     if(chartI)chartI.destroy();
+    chartI=null;
+    if(emptyOverlay)emptyOverlay.classList.remove("hidden");
     return;
   }
+  if(emptyOverlay)emptyOverlay.classList.add("hidden");
 
   // Truncate long X-axis labels (e.g., long zip lists) to keep the chart
   // readable. The full label is still in the underlying data for tooltips.
@@ -1970,7 +1984,7 @@ function renderChart(result){
           textStrokeWidth:type==="pie"?0:3
         }
       },
-      ...(type!=="pie"?{scales:{x:{ticks:{maxRotation:45,color:"#000"},grid:{offset:true}},y:{beginAtZero:true,ticks:{color:"#000"}}}}:{}),
+      ...(type!=="pie"?{scales:{x:{ticks:{maxRotation:45,color:"#000"},grid:{offset:true}},y:{beginAtZero:true,ticks:{color:"#000"},title:{display:true,text:"# of homes",color:"#000",font:{size:12,weight:"600"}}}}}:{}),
     }
   });
 }
