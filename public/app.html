@@ -139,7 +139,7 @@
   <div style="display:flex;align-items:flex-start;gap:16px;flex-wrap:wrap;margin-bottom:16px">
     <div style="flex:2 1 0;min-width:400px">
       <div class="chart-controls" id="chart-controls" style="align-items:flex-end">
-        <div><label class="section-label">CHART TYPE</label><select class="sel" id="ch-type"><option value="bar">Bar</option><option value="line">Line</option><option value="pie">Pie</option></select></div>
+        <div class="hidden"><label class="section-label">CHART TYPE</label><select class="sel" id="ch-type"><option value="bar" selected>Bar</option></select></div>
         <div><label class="section-label">TIME GROUPING</label><select class="sel" id="ch-time"><option value="full">Full Timespan</option><option value="yearquarter">Year + Quarter</option><option value="yearmonth">Year + Month</option></select></div>
         <div><label class="section-label">SPLIT BY</label><select class="sel" id="ch-split"><option value="__none__">None</option></select></div>
         <div id="show-empty-wrap" class="hidden"><label class="section-label" style="visibility:hidden">SHOW EMPTY</label><label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;cursor:pointer;padding:8px 0"><input type="checkbox" id="show-empty-bins"/> Show empty bins</label></div>
@@ -870,6 +870,27 @@ function hideTooltip(){
 }
 
 async function selectFile(tableName){
+  // Preserve the user's time and location filters across file switches.
+  // We snapshot them here, then loadMeta() intersects them with what's
+  // valid for the newly-selected table. Filters that have no overlap with
+  // the new table's data fall back to "all" for that category.
+  const carryOver = {
+    appliedYears: [...appliedYears],
+    appliedQuarters: [...appliedQuarters],
+    appliedMonths: [...appliedMonths],
+    appliedYearQuarters: [...appliedYearQuarters],
+    appliedClimate: [...appliedClimate],
+    appliedZips: [...appliedZips],
+    appliedCounties: [...appliedCounties],
+    appliedCities: [...appliedCities],
+    appliedDateFrom,
+    appliedDateTo,
+    timeMode,
+    activeLocationTab,
+    // Only carry filters over on file switch (not on first load). hasCurrent
+    // is true once we've successfully loaded at least one file's meta.
+    hasCurrent: !!currentFile,
+  };
   currentFile=tableName;
   $("file-list").querySelectorAll(".file-btn").forEach(b=>b.classList.toggle("active",b.dataset.file===tableName));
   appliedYears=[];appliedQuarters=[];appliedMonths=[];appliedClimate=[];appliedYearQuarters=[];appliedZips=[];
@@ -880,7 +901,7 @@ async function selectFile(tableName){
   stgDateFrom="";stgDateTo="";
   timeMode="quarters";
   cs.split="__none__";
-  await loadMeta();
+  await loadMeta(carryOver);
 }
 
 // loadMeta() runs whenever the user picks a different data file. It:
@@ -892,12 +913,13 @@ async function selectFile(tableName){
 //   4. Renders all filter panels with their initial state
 //   5. Either runs the query immediately, or applies a pending preset
 //      (if the user just loaded one for a different file)
-async function loadMeta(){
+async function loadMeta(carryOver){
   $("row-info").textContent="Loading...";
   meta=await api("/api/meta/"+encodeURIComponent(currentFile));
   if(!meta)return;
 
-  // Auto-select all years, quarters, and climate zones
+  // Defaults: select everything. These get overridden below if the caller
+  // passed carryOver filters that intersect with what's valid for this table.
   stgYears=new Set(meta.years);
   appliedYears=[...meta.years];
   const allYQ=[];
@@ -913,6 +935,83 @@ async function loadMeta(){
   // Update zip availability lookup; restyle map if already initialized
   availableZipsSet=new Set(meta.availableZips||[]);
   if(zipGeoLayer)zipGeoLayer.eachLayer(l=>updateZipLayerStyle(l));
+
+  // Filter carry-over: when the user switches data files, preserve their
+  // existing time and location filters by intersecting them with what's
+  // valid for the new table. A filter category that ends up empty after
+  // intersection falls back to "select all" (the default we just set
+  // above), since an empty filter would yield an empty chart.
+  if(carryOver&&carryOver.hasCurrent){
+    // Years: keep only years that exist in the new table
+    const validYears=carryOver.appliedYears.filter(y=>meta.years.includes(y));
+    if(validYears.length){
+      stgYears=new Set(validYears);
+      appliedYears=[...validYears];
+    }
+    // Year-quarters: only those whose (year, quarter) pair exists
+    const validYQ=carryOver.appliedYearQuarters.filter(yq=>{
+      const [y,q]=yq.split("-Q");
+      const yi=parseInt(y),qi=parseInt(q);
+      return (meta.quartersByYear[yi]||[]).includes(qi);
+    });
+    if(validYQ.length){
+      stgYearQuarters=new Set(validYQ);
+      appliedYearQuarters=[...validYQ];
+    }
+    // Months: only those whose (year, month) pair exists. meta exposes
+    // monthsByYear if it's available; not all tables surface that.
+    if(carryOver.appliedMonths.length&&meta.monthsByYear){
+      const validMonths=carryOver.appliedMonths.filter(ym=>{
+        const [y,m]=ym.split("-");
+        const yi=parseInt(y),mi=parseInt(m);
+        return (meta.monthsByYear[yi]||[]).includes(mi);
+      });
+      if(validMonths.length){
+        stgMonths=new Set(validMonths);
+        appliedMonths=[...validMonths];
+      }
+    }
+    // Quarters (non-year-bound): rare path but supported
+    if(carryOver.appliedQuarters.length){
+      stgQuarters=new Set(carryOver.appliedQuarters);
+      appliedQuarters=[...carryOver.appliedQuarters];
+    }
+    // Climate zones: only those that exist in the new table
+    if(carryOver.appliedClimate.length&&meta.climateZones){
+      const validClimate=carryOver.appliedClimate.filter(c=>meta.climateZones.includes(c));
+      if(validClimate.length){
+        stgClimate=new Set(validClimate);
+        appliedClimate=[...validClimate];
+      }
+    }
+    // Zip codes: only those that have data in the new table
+    if(carryOver.appliedZips.length){
+      const validZips=carryOver.appliedZips.filter(z=>availableZipsSet.has(z));
+      if(validZips.length){
+        stgZips=new Set(validZips);
+        appliedZips=[...validZips];
+        if(zipGeoLayer)zipGeoLayer.eachLayer(l=>updateZipLayerStyle(l));
+      }
+    }
+    // Counties and cities are geographically static; carry as-is. The
+    // server-side filter will simply yield zero rows if no zips in those
+    // areas have data for the new table.
+    if(carryOver.appliedCounties.length){
+      stgCounties=new Set(carryOver.appliedCounties);
+      appliedCounties=[...carryOver.appliedCounties];
+    }
+    if(carryOver.appliedCities.length){
+      stgCities=new Set(carryOver.appliedCities);
+      appliedCities=[...carryOver.appliedCities];
+    }
+    // Date range and time/location-tab state — straight carryover
+    appliedDateFrom=carryOver.appliedDateFrom||"";
+    appliedDateTo=carryOver.appliedDateTo||"";
+    stgDateFrom=appliedDateFrom;
+    stgDateTo=appliedDateTo;
+    timeMode=carryOver.timeMode||"quarters";
+    activeLocationTab=carryOver.activeLocationTab||activeLocationTab;
+  }
 
   // Populate split dropdown with display names
   const split=$("ch-split");
