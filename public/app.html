@@ -1728,13 +1728,11 @@ function locationPending(){
 }
 
 function updateBadges(){
+  // Time filter intentionally shows no count/range badge — keeps the header
+  // clean. The separate "unsaved" pending badge still shows when changes
+  // haven't been applied.
   const tb=$("time-badge");
-  if(appliedDateFrom&&appliedDateTo){
-    if(tb){tb.classList.remove("hidden");tb.textContent=`${appliedDateFrom} → ${appliedDateTo}`;}
-  } else {
-    const tc=appliedYears.length+appliedQuarters.length+appliedMonths.length+appliedYearQuarters.length;
-    if(tb){tc?tb.classList.remove("hidden"):tb.classList.add("hidden");tb.textContent=`${tc} active`;}
-  }
+  if(tb){tb.classList.add("hidden");tb.textContent="";}
   const tp=$("time-pending");if(tp){timePending()?tp.classList.remove("hidden"):tp.classList.add("hidden");}
   $("time-panel").classList.toggle("pending-changes",timePending());
   $("apply-time-btn").classList.toggle("pending",timePending());
