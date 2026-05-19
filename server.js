@@ -293,7 +293,7 @@ const TABLE_DESCRIPTIONS = {
   water_heating_combined: "Water heaters are divided into 4 top level categories (heat pump, natural gas, other electric, and propane). The \"other electric\" category represents non-heat pump electric water heating solutions, such as electric resistance.",
   solar_pv: "Solar photovoltaic (PV) array data with system output in kW. Each size band in the distribution represents a 1 kW range.",
   battery: "Battery storage system data with capacity in kWh. Not all climate zones have every size of battery represented.",
-  all_electric: "The following data features counts of homes in which both the HVAC and hot water systems were installed between the beginning of Q4 2024 and the end of Q4 2025. Mixed fuel homes have one major appliance (HVAC or water heating) fueled by gas and one powered by electricity.",
+  all_electric: "The following data features counts of homes in which both the HVAC and hot water systems were installed. Mixed fuel homes have one major appliance (HVAC or water heating) fueled by gas and one powered by electricity.",
 };
 
 // VISIBLE_TABLES is the source of truth for which tables the user is allowed

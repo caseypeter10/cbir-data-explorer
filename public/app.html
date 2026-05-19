@@ -93,7 +93,13 @@
     </div>
   </div>
 
-  <div class="file-selector"><div class="panel-body"><div class="section-label">Residential Attribute Category</div><div class="file-list" id="file-list"><span style="color:var(--text-sec);font-size:13px">Loading files...</span></div></div></div>
+  <div class="file-selector"><div class="panel-body">
+    <div class="section-label">Residential Attribute Category</div>
+    <div class="file-selector-row" style="display:flex;gap:20px;align-items:flex-start;flex-wrap:wrap">
+      <div class="file-list" id="file-list" style="flex:1 1 auto;min-width:300px"><span style="color:var(--text-sec);font-size:13px">Loading files...</span></div>
+      <div id="file-description" style="flex:1 1 300px;min-width:280px;max-width:520px;font-size:13px;line-height:1.5;color:var(--text-sec);padding:8px 12px;border-left:3px solid var(--border);background:var(--bg-alt);border-radius:0 8px 8px 0;display:none"></div>
+    </div>
+  </div></div>
 
   <div id="presets-bar" class="hidden" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:16px;padding:10px 14px;background:var(--bg-alt);border:1px solid var(--border);border-radius:10px">
     <span class="section-label" id="presets-label" style="margin-bottom:0;cursor:help;display:inline-flex;align-items:center;gap:6px">PRESETS<span style="display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;border-radius:50%;background:var(--text-sec);color:var(--bg);font-size:10px;font-weight:700">?</span></span>
@@ -827,9 +833,7 @@ async function loadFiles(){
   if(!names.length){list.innerHTML='<span style="color:var(--text-sec);font-size:13px">No data available</span>';return;}
   list.innerHTML=names.map(f=>{
     const dn=files[f][0]||f;
-    const desc=files[f][1]||"";
-    const tip=desc?` data-tip="${escapeAttr(desc)}"`:"";
-    return `<button class="file-btn ${f===currentFile?'active':''}" data-file="${escapeAttr(f)}"${tip}>${escapeHtml(dn)}</button>`;
+    return `<button class="file-btn ${f===currentFile?'active':''}" data-file="${escapeAttr(f)}">${escapeHtml(dn)}</button>`;
   }).join("");
   list.querySelectorAll(".file-btn").forEach(btn=>{
     btn.onclick=()=>{
@@ -843,12 +847,26 @@ async function loadFiles(){
         selectFile(btn.dataset.file);
       }
     };
-    if(btn.dataset.tip){
-      btn.onmouseenter=()=>showTooltip(btn,btn.dataset.tip);
-      btn.onmouseleave=hideTooltip;
-    }
   });
   if(!currentFile)selectFile(names[0]);
+  updateFileDescription();
+}
+
+// Update the persistent description panel that sits beside the file list.
+// Reads from the `files` lookup populated by /api/files (the second element
+// of the value array is the description).
+function updateFileDescription(){
+  const panel=$("file-description");
+  if(!panel)return;
+  const entry=currentFile?fileSheets[currentFile]:null;
+  const desc=entry&&entry[1]?entry[1]:"";
+  if(desc){
+    panel.textContent=desc;
+    panel.style.display="block";
+  } else {
+    panel.textContent="";
+    panel.style.display="none";
+  }
 }
 
 function showTooltip(target,text){
@@ -893,6 +911,7 @@ async function selectFile(tableName){
   };
   currentFile=tableName;
   $("file-list").querySelectorAll(".file-btn").forEach(b=>b.classList.toggle("active",b.dataset.file===tableName));
+  updateFileDescription();
   appliedYears=[];appliedQuarters=[];appliedMonths=[];appliedClimate=[];appliedYearQuarters=[];appliedZips=[];
   appliedCounties=[];appliedCities=[];
   appliedDateFrom="";appliedDateTo="";
