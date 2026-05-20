@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>California Building Industry Research Data Explorer</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/chartjs-plugin-datalabels/2.2.0/chartjs-plugin-datalabels.min.js"></script>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
-  :root{--bg:#fff;--bg-alt:#f8f9fb;--border:#e2e5ea;--text:#1a1a2e;--text-sec:#6b7280;--accent:#6366f1;--accent-light:rgba(99,102,241,.12);--danger:#f43f5e;--success:#10b981}
-  @media(prefers-color-scheme:dark){:root{--bg:#0f1117;--bg-alt:#1a1d27;--border:#2a2d3a;--text:#e5e7eb;--text-sec:#9ca3af}}
+  :root{--bg:#fff;--bg-alt:#f8f9fb;--border:#a8b0bd;--text:#1a1a2e;--text-sec:#6b7280;--accent:#6366f1;--accent-light:rgba(99,102,241,.12);--danger:#f43f5e;--success:#10b981}
+  @media(prefers-color-scheme:dark){:root{--bg:#0f1117;--bg-alt:#1a1d27;--border:#4a5168;--text:#e5e7eb;--text-sec:#9ca3af}}
   *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
   body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text);line-height:1.5}
   button{cursor:pointer;font-family:inherit}select{font-family:inherit;color:var(--text);background:var(--bg)}option{background:var(--bg);color:var(--text)}
@@ -28,7 +28,7 @@
   @keyframes pulse{0%,100%{opacity:1}50%{opacity:.7}}
   .chip{padding:5px 12px;border-radius:20px;font-size:12px;display:inline-flex;align-items:center;gap:4px;transition:all .15s;border:1px solid var(--border);background:var(--bg-alt);color:var(--text);cursor:pointer}
   .chip.active{border:2px solid var(--accent);background:var(--accent-light);color:var(--accent);font-weight:600}
-  .panel{margin-bottom:16px;border:1px solid var(--border);border-radius:12px;overflow:hidden}
+  .panel{margin-bottom:16px;border:2px solid var(--border);border-radius:12px;overflow:hidden}
   .panel.pending-changes{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
   .panel-header{width:100%;padding:10px 16px;background:var(--bg-alt);border:none;display:flex;align-items:center;justify-content:space-between;font-size:13px;font-weight:600;color:var(--text);cursor:pointer}
   .panel-body{padding:16px}
@@ -1886,34 +1886,34 @@ function renderChart(result){
   const type=cs.type==="pie"?"pie":cs.type;
   const multi=series.length>1;
 
-  let chartTitle="";
+  let locationPart="";
   const splitLabel=cs.split&&cs.split!=="__none__"?(meta.splitColumns||[]).find(c=>c.value===cs.split):null;
   if(appliedZips.length>0){
     if(appliedZips.length<=4){
-      chartTitle="Zip "+(appliedZips.length>1?"Codes ":"Code ")+appliedZips.join(", ");
+      locationPart="Zip "+(appliedZips.length>1?"Codes ":"Code ")+appliedZips.join(", ");
     } else {
-      chartTitle=appliedZips.length+" Zip Codes";
+      locationPart=appliedZips.length+" Zip Codes";
     }
   } else if(appliedCounties.length>0){
     if(appliedCounties.length<=3){
-      chartTitle=(appliedCounties.length>1?"Counties: ":"County: ")+appliedCounties.join(", ");
+      locationPart=(appliedCounties.length>1?"Counties: ":"County: ")+appliedCounties.join(", ");
     } else {
-      chartTitle=appliedCounties.length+" Counties";
+      locationPart=appliedCounties.length+" Counties";
     }
   } else if(appliedCities.length>0){
     if(appliedCities.length<=3){
-      chartTitle=(appliedCities.length>1?"Cities: ":"City: ")+appliedCities.join(", ");
+      locationPart=(appliedCities.length>1?"Cities: ":"City: ")+appliedCities.join(", ");
     } else {
-      chartTitle=appliedCities.length+" Cities";
+      locationPart=appliedCities.length+" Cities";
     }
   } else if(appliedClimate.length>0&&meta&&appliedClimate.length<meta.climateZones.length){
-    chartTitle="Climate Zone"+(appliedClimate.length>1?"s ":" ")+appliedClimate.join(", ");
+    locationPart="Climate Zone"+(appliedClimate.length>1?"s ":" ")+appliedClimate.join(", ");
   } else {
-    chartTitle="All Climate Zones";
+    locationPart="All Climate Zones";
   }
-  if(splitLabel){
-    chartTitle+=" — "+splitLabel.label;
-  }
+  // Split-by label leads when present (e.g. "Heating Unit Type — All Climate Zones");
+  // when there's no split, fall back to just the location summary.
+  let chartTitle=splitLabel?(splitLabel.label+" — "+locationPart):locationPart;
 
   // Helper: server may send the string marker "<5" for cells suppressed
   // by the statistical-disclosure threshold. We render the bar at a small
@@ -1963,8 +1963,25 @@ function renderChart(result){
         datalabels:{
           display:function(ctx){
             if(type==="line")return false;
-            const totalBars=ctx.dataset.data.length*(multi?series.length:1);
-            if(totalBars>50)return false;
+            // Hide labels when they won't visibly fit. The threshold is
+            // bar width, not bar count: a 12-bar single-series chart has
+            // wide bars and labels fit; a 12-bar × 4-series split has
+            // narrow sub-bars and labels collide.
+            //
+            // Estimate available width per sub-bar from the chart's actual
+            // rendered pixel width. ~28px is roughly what a 4-digit number
+            // needs at 11px bold sans. We use 26 as the threshold so 3-digit
+            // numbers (the more common case) still show comfortably.
+            const chart=ctx.chart;
+            const chartArea=chart.chartArea;
+            if(!chartArea)return false;
+            const groupCount=ctx.dataset.data.length;
+            const seriesCount=multi?series.length:1;
+            const totalSubBars=groupCount*seriesCount;
+            if(totalSubBars===0)return false;
+            const widthPerSubBar=(chartArea.right-chartArea.left)/totalSubBars;
+            if(widthPerSubBar<26)return false;
+            // Only show labels for non-zero bars.
             return ctx.dataset.data[ctx.dataIndex]>0;
           },
           anchor:type==="pie"?"center":"end",
