@@ -233,32 +233,6 @@ const CLIMATE_COL = "climate_zone";
 // Used to convert a numeric month (0-11) into a short string for chart axes.
 const MN = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 
-// ---------------------------------------------------------------------------
-//  Statistical disclosure controls
-// ---------------------------------------------------------------------------
-//
-// To prevent users from reconstructing individual records via narrow filter
-// combinations, individual per-series counts below this threshold are
-// suppressed before being returned to the client. Suppressed values are
-// replaced with the string marker `MIN_BUCKET_MARKER` (so the client can
-// render them explicitly instead of treating "<5" as a numeric zero).
-//
-// The aggregate `totalFiltered` value reported to the client is computed
-// from the original (un-suppressed) counts, so users still get an accurate
-// total — just not a breakdown that would identify low-cardinality cells.
-//
-// 5 is the standard threshold used by Census Bureau, HIPAA-adjacent data,
-// and many state energy commissions. It blocks single-record identification
-// while preserving useful aggregate analysis.
-const MIN_BUCKET_SIZE = 5;
-const MIN_BUCKET_MARKER = "<5";
-
-// Tables exempt from suppression. Some attribute categories are inherently
-// low-frequency — battery storage installs are rare enough that suppressing
-// counts below 5 would hide most of the data. For these tables we accept
-// slightly higher disclosure risk in exchange for the chart being useful.
-const SUPPRESSION_EXEMPT_TABLES = new Set(["battery"]);
-
 // ----------------------------------------------------------------------------
 //  Table-level metadata
 // ----------------------------------------------------------------------------
@@ -1444,21 +1418,6 @@ async function runChartGenerationJob(jobId, req) {
         series = ["Count"];
       }
 
-      // Apply the same statistical-disclosure suppression as /api/query.
-      // Individual per-series counts below MIN_BUCKET_SIZE become 0 in the
-      // rendered chart. Statewide aggregations rarely hit this in practice
-      // (counts are usually large) but applying it consistently avoids
-      // accidentally leaking record-level info through the chart export.
-      // Some tables are exempt — see SUPPRESSION_EXEMPT_TABLES for rationale.
-      if (!SUPPRESSION_EXEMPT_TABLES.has(w.table)) {
-        data.forEach(d => {
-          series.forEach(k => {
-            const v = d[k];
-            if (typeof v === "number" && v > 0 && v < MIN_BUCKET_SIZE) d[k] = 0;
-          });
-        });
-      }
-
       // Build a friendly chart title and subtitle
       const tableTitle = chartTitleForTable(w.table);
       const attrTitle = w.splitBy ? chartTitleForColumn(w.splitBy) : "Total Counts";
@@ -2642,26 +2601,8 @@ app.post("/api/query",verifyAuthAPI,apiLimiter,(req,res)=>{
       data=Object.values(buckets).sort((a,b)=>String(a.sort_key).localeCompare(String(b.sort_key))).map(b=>{const e={name:b.name};sa.forEach(s=>{e[s]=b[s]||0;});return e;});
       series=sa;
     }else{data=rows.map(r=>({name:r.name,Count:r.cnt}));series=["Count"];}
-    // Compute the true aggregate total BEFORE suppression. The client gets
-    // an honest total even when individual cells are censored.
+    // Aggregate total across all per-series cells. Displayed in the chart header.
     const totalFiltered=data.reduce((s,d)=>s+series.reduce((x,k)=>x+(typeof d[k]==="number"?d[k]:0),0),0);
-    // Apply statistical-disclosure suppression: per-series counts below
-    // MIN_BUCKET_SIZE are replaced with the MIN_BUCKET_MARKER string.
-    // Suppression is per-cell, not per-bucket, so a single low count in
-    // an otherwise large bucket still gets censored. Some tables are
-    // exempt — see SUPPRESSION_EXEMPT_TABLES for rationale.
-    let suppressedCells=0;
-    if(!SUPPRESSION_EXEMPT_TABLES.has(filename)){
-      data.forEach(d=>{
-        series.forEach(k=>{
-          const v=d[k];
-          if(typeof v==="number"&&v>0&&v<MIN_BUCKET_SIZE){
-            d[k]=MIN_BUCKET_MARKER;
-            suppressedCells++;
-          }
-        });
-      });
-    }
     const durationMs=Date.now()-start;
     console.log(`  Query: ${filename} | ${totalFiltered} rows | ${data.length} groups | ${durationMs}ms`);
     // Log usage of this query. Truncate filter arrays to lengths only — we
@@ -2690,20 +2631,13 @@ app.post("/api/query",verifyAuthAPI,apiLimiter,(req,res)=>{
       hasDateRange:!!(filters&&(filters.dateFrom||filters.dateTo)),
       totalRows:totalFiltered,
       groups:data.length,
-      suppressedCells,
     },{durationMs,success:true});
     // Special event for empty-result queries — strong confusion signal
     if(totalFiltered===0){
       logEvent(req,"query.empty",{table:filename,splitBy:safeSplit},{durationMs,success:true});
     }
-    // Audit log: queries that suppress many cells are a signal of someone
-    // probing the boundaries of small populations (which could be an
-    // attempt to identify individual records). Log separately for review.
-    if(suppressedCells>=3){
-      logEvent(req,"query.suppression",{table:filename,splitBy:safeSplit,suppressedCells,totalRows:totalFiltered},{durationMs,success:true});
-    }
     const allBinLabels=useSplit?((()=>{const realSplit=COLUMN_ALIASES[safeSplit]||safeSplit;const binDef=BIN_OVERRIDES[safeSplit]||BIN_OVERRIDES[realSplit];return(binDef&&binDef.type==="custom"&&binDef.bins)?binDef.bins.map(b=>b.label):null;})()):null;
-    res.json({data:data.slice(0,100),series,totalFiltered,allBinLabels,suppressedCells,minBucketMarker:MIN_BUCKET_MARKER,minBucketSize:MIN_BUCKET_SIZE});
+    res.json({data:data.slice(0,100),series,totalFiltered,allBinLabels});
   }catch(e){
     console.error("Query error:",e.message);
     logEvent(req,"error.5xx",{table:filename,error:e.message,endpoint:"/api/query"},{success:false});

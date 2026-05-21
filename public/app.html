@@ -22,14 +22,9 @@
   .btn{padding:8px 16px;border-radius:8px;border:none;font-size:13px;font-weight:500;transition:all .15s}
   .btn-active{background:var(--accent);color:#fff}.btn-inactive{background:var(--bg-alt);color:var(--text)}
   .btn-outline{background:var(--bg-alt);color:var(--text);border:1px solid var(--border);display:inline-flex;align-items:center;gap:4px;text-decoration:none;font-size:13px}
-  .btn-apply{background:var(--accent);color:#fff;padding:10px 28px;font-size:14px;font-weight:600;border:none;border-radius:8px;margin-top:12px}
-  .btn-apply:hover{opacity:.9}
-  .btn-apply.pending{animation:pulse 1s infinite}
-  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.7}}
   .chip{padding:5px 12px;border-radius:20px;font-size:12px;display:inline-flex;align-items:center;gap:4px;transition:all .15s;border:1px solid var(--border);background:var(--bg-alt);color:var(--text);cursor:pointer}
   .chip.active{border:2px solid var(--accent);background:var(--accent-light);color:var(--accent);font-weight:600}
   .panel{margin-bottom:16px;border:2px solid var(--border);border-radius:12px;overflow:hidden}
-  .panel.pending-changes{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
   .panel-header{width:100%;padding:10px 16px;background:var(--bg-alt);border:none;display:flex;align-items:center;justify-content:space-between;font-size:13px;font-weight:600;color:var(--text);cursor:pointer}
   .panel-body{padding:16px}
   .tabs{display:flex;border-bottom:1px solid var(--border);margin:-16px -16px 14px -16px}
@@ -138,7 +133,6 @@
         <div class="zip-error" id="date-range-error"></div>
         <p style="font-size:11px;color:var(--text-sec);margin-bottom:6px">Earliest date allowed is October 1, 2024.</p>
       </div>
-      <button class="btn-apply" id="apply-time-btn">Apply Filter</button>
     </div>
   </div>
 
@@ -236,7 +230,6 @@
           <div class="chip-row" id="zip-chips" style="margin-bottom:12px;max-height:120px;overflow-y:auto"></div>
         </div>
 
-        <button class="btn-apply" id="apply-location-btn">Apply Filter</button>
       </div>
     </div>
   </div>
@@ -378,8 +371,6 @@ let currentPresetKey=""; // format: "fileName::presetName" or ""
 //   - the user manually switches data files
 let lastLoadedPreset=null; // {file, name, key, preset}
 let cs={type:"bar",time:"full",split:"__none__"};
-
-function setsEqual(a,arr){if(a.size!==arr.length)return false;for(const v of arr)if(!a.has(v))return false;return true;}
 
 // ============================================================================
 //  Presets — saving and loading filter configurations
@@ -814,11 +805,6 @@ function applyTierUI(){
       }
     });
   }
-  // Disable Apply when on a Pro-only tab and user isn't Pro
-  const applyBtn=$("apply-location-btn");
-  const onPaidTab=activeLocationTab==="zip"||activeLocationTab==="county"||activeLocationTab==="city";
-  if(applyBtn&&onPaidTab&&!isPro){applyBtn.disabled=true;applyBtn.style.opacity=".5";applyBtn.style.cursor="not-allowed";applyBtn.title="Upgrade to Pro to apply this filter";}
-  else if(applyBtn){applyBtn.disabled=false;applyBtn.style.opacity="";applyBtn.style.cursor="";applyBtn.title="";}
 }
 
 // loadFiles() runs once on page load (after loadUserInfo). It fetches the
@@ -1106,7 +1092,7 @@ function renderTimePanel(){
   meta.years.forEach(y=>(meta.quartersByYear[y]||[]).forEach(q=>allEntries.push({y,q})));
   $("quarter-sections").querySelectorAll(".chip").forEach((el,i)=>{
     const{y,q}=allEntries[i];
-    el.onclick=()=>{const k=`${y}-Q${q}`;stgYearQuarters.has(k)?stgYearQuarters.delete(k):stgYearQuarters.add(k);renderTimePanel();updateBadges();};
+    el.onclick=()=>{const k=`${y}-Q${q}`;stgYearQuarters.has(k)?stgYearQuarters.delete(k):stgYearQuarters.add(k);renderTimePanel();updateBadges();applyTime();};
   });
   $("toggle-all-quarters").textContent=stgYearQuarters.size===allYQ.length?"Deselect all":"Select all";
 
@@ -1120,7 +1106,7 @@ const ZONE_LABELS={"1":[18.0,76.6],"2":[39.9,102.8],"3":[69.8,204.7],"4":[96.5,2
 
 function renderClimatePanel(){
   $("climate-chips").innerHTML=meta&&meta.climateZones?meta.climateZones.map(z=>mC(z,stgClimate.has(z))).join(""):"";
-  $("climate-chips").querySelectorAll(".chip").forEach((el,i)=>{el.onclick=()=>{const z=meta.climateZones[i];stgClimate.has(z)?stgClimate.delete(z):stgClimate.add(z);renderClimatePanel();updateBadges();};});
+  $("climate-chips").querySelectorAll(".chip").forEach((el,i)=>{el.onclick=()=>{const z=meta.climateZones[i];stgClimate.has(z)?stgClimate.delete(z):stgClimate.add(z);renderClimatePanel();updateBadges();applyLocation();};});
   renderClimateMap();
 }
 
@@ -1147,6 +1133,7 @@ function renderClimateMap(){
       stgClimate.has(z)?stgClimate.delete(z):stgClimate.add(z);
       renderClimatePanel();
       updateBadges();
+      applyLocation();
     };
   });
 }
@@ -1213,6 +1200,7 @@ async function initZipMap(){
             updateZipLayerStyle(layer);
             renderZipChips();
             updateBadges();
+            applyLocation();
           },
           mouseover:e=>{
             const l=e.target;
@@ -1249,6 +1237,7 @@ function renderZipChips(){
       if(layer)updateZipLayerStyle(layer);
       renderZipChips();
       updateBadges();
+      applyLocation();
     };
   });
   const clearBtn=$("clear-zips");
@@ -1278,6 +1267,7 @@ function addZipManual(){
     inp.value="";
     renderZipChips();
     updateBadges();
+    if(added)applyLocation();
     const parts=[];
     if(added)parts.push(`Added ${added}`);
     if(skipped)parts.push(`${skipped} already selected`);
@@ -1309,6 +1299,7 @@ function addZipManual(){
   inp.value="";
   renderZipChips();
   updateBadges();
+  applyLocation();
 }
 
 function renderZipPanel(){
@@ -1427,6 +1418,7 @@ async function initGeoMap(kind){
           if (kind === "city") { renderCityChips(); }
           updateBadges();
           if (cfg.layer) cfg.layer.eachLayer((l) => updateGeoLayerStyle(kind, l));
+          applyLocation();
         });
         layer.on("mouseover", () => { layer.setStyle({ weight: 3 }); });
         layer.on("mouseout", () => { updateGeoLayerStyle(kind, layer); });
@@ -1467,6 +1459,7 @@ function findOnGeoMap(kind){
   if (kind === "city") renderCityChips();
   updateBadges();
   if (cfg.layer) cfg.layer.eachLayer((l) => updateGeoLayerStyle(kind, l));
+  applyLocation();
   // Zoom to it
   if (cfg.layer && cfg.map) {
     cfg.layer.eachLayer((l) => {
@@ -1595,6 +1588,7 @@ function renderCountyChips(){
       renderCountyChips();
       if(GEO_TABS.county.layer)GEO_TABS.county.layer.eachLayer(l=>updateGeoLayerStyle("county",l));
       updateBadges();
+      applyLocation();
     };
   });
   const clearBtn=$("clear-counties");
@@ -1612,6 +1606,7 @@ function renderCityChips(){
       renderCityChips();
       if(GEO_TABS.city.layer)GEO_TABS.city.layer.eachLayer(l=>updateGeoLayerStyle("city",l));
       updateBadges();
+      applyLocation();
     };
   });
   const clearBtn=$("clear-cities");
@@ -1705,38 +1700,13 @@ function switchLocationTab(tab){
   applyTierUI();
 }
 
-function timePending(){
-  if(!setsEqual(stgYears,appliedYears))return true;
-  if(!setsEqual(stgQuarters,appliedQuarters))return true;
-  if(!setsEqual(stgMonths,appliedMonths))return true;
-  if(!setsEqual(stgYearQuarters,appliedYearQuarters))return true;
-  if(stgDateFrom!==appliedDateFrom)return true;
-  if(stgDateTo!==appliedDateTo)return true;
-  return false;
-}
-function climatePending(){return!setsEqual(stgClimate,appliedClimate);}
-function zipPending(){return!setsEqual(stgZips,appliedZips);}
-function countyPending(){return!setsEqual(stgCounties,appliedCounties);}
-function cityPending(){return!setsEqual(stgCities,appliedCities);}
-function locationPending(){
-  switch(activeLocationTab){
-    case "climate":return climatePending();
-    case "county":return countyPending();
-    case "city":return cityPending();
-    case "zip":return zipPending();
-  }
-  return false;
-}
-
 function updateBadges(){
   // Time filter intentionally shows no count/range badge — keeps the header
-  // clean. The separate "unsaved" pending badge still shows when changes
-  // haven't been applied.
+  // clean. With auto-apply, there's no longer a notion of "unsaved" changes,
+  // so the pending badges/borders are hidden permanently.
   const tb=$("time-badge");
   if(tb){tb.classList.add("hidden");tb.textContent="";}
-  const tp=$("time-pending");if(tp){timePending()?tp.classList.remove("hidden"):tp.classList.add("hidden");}
-  $("time-panel").classList.toggle("pending-changes",timePending());
-  $("apply-time-btn").classList.toggle("pending",timePending());
+  const tp=$("time-pending");if(tp)tp.classList.add("hidden");
   // Location badge: shows the count of whichever filter is currently applied
   let locCount=0,locLabel="";
   if(appliedZips.length>0){locCount=appliedZips.length;locLabel=`${locCount} zip${locCount===1?"":"s"}`;}
@@ -1744,9 +1714,7 @@ function updateBadges(){
   else if(appliedCities.length>0){locCount=appliedCities.length;locLabel=`${locCount} cit${locCount===1?"y":"ies"}`;}
   else if(appliedClimate.length>0&&meta&&appliedClimate.length<meta.climateZones.length){locCount=appliedClimate.length;locLabel=`${locCount} zone${locCount===1?"":"s"}`;}
   const lb=$("location-badge");if(lb){locCount?lb.classList.remove("hidden"):lb.classList.add("hidden");lb.textContent=locLabel;}
-  const lp=$("location-pending");if(lp){locationPending()?lp.classList.remove("hidden"):lp.classList.add("hidden");}
-  $("location-panel").classList.toggle("pending-changes",locationPending());
-  $("apply-location-btn").classList.toggle("pending",locationPending());
+  const lp=$("location-pending");if(lp)lp.classList.add("hidden");
   const ccl=$("clear-climate");if(ccl)appliedClimate.length>0?ccl.classList.remove("hidden"):ccl.classList.add("hidden");
 }
 
@@ -1835,11 +1803,7 @@ async function runQuery(){
   }
 
   const displayName=(fileSheets[currentFile]||[""])[0];
-  // If any individual cells got suppressed by the privacy threshold, append
-  // a small note. The total is still accurate; only some breakdown details
-  // are hidden.
-  const suppNote=result.suppressedCells>0?` · ${result.suppressedCells} bar${result.suppressedCells===1?"":"s"} shown as "${result.minBucketMarker||"<5"}" for privacy`:"";
-  $("row-info").textContent=`${result.totalFiltered.toLocaleString()} rows · ${displayName}${suppNote}`;
+  $("row-info").textContent=`${result.totalFiltered.toLocaleString()} rows · ${displayName}`;
   renderChart(result);
 }
 
@@ -1915,25 +1879,13 @@ function renderChart(result){
   // when there's no split, fall back to just the location summary.
   let chartTitle=splitLabel?(splitLabel.label+" — "+locationPart):locationPart;
 
-  // Helper: server may send the string marker "<5" for cells suppressed
-  // by the statistical-disclosure threshold. We render the bar at a small
-  // numeric placeholder height (the upper bound minus 1) so users see
-  // *that* the bar is non-empty without seeing the actual count.
-  const SUPPRESSED_MARKER=result.minBucketMarker||"<5";
-  const SUPPRESSED_PLACEHOLDER=(result.minBucketSize||5)-1; // shows as e.g. 4
-  function rawValue(d,k){return d[k];}
-  function displayHeight(d,k){const v=d[k];return v===SUPPRESSED_MARKER?SUPPRESSED_PLACEHOLDER:(typeof v==="number"?v:0);}
-
   let datasets;
   if(type==="pie"){
-    datasets=[{data:data.map(d=>displayHeight(d,series[0])),backgroundColor:COLORS.slice(0,data.length)}];
+    datasets=[{data:data.map(d=>d[series[0]]||0),backgroundColor:COLORS.slice(0,data.length)}];
   }else{
     datasets=series.map((s,i)=>({
       label:s,
-      data:data.map(d=>displayHeight(d,s)),
-      // Side-channel: stash the raw values (which may be strings) on the dataset
-      // so the datalabels formatter can show the marker rather than the placeholder.
-      _rawValues:data.map(d=>rawValue(d,s)),
+      data:data.map(d=>d[s]||0),
       backgroundColor:COLORS[i%COLORS.length]+"CC",
       borderColor:COLORS[i%COLORS.length],
       borderWidth:2,
@@ -1989,14 +1941,7 @@ function renderChart(result){
           offset:4,
           color:type==="pie"?"#fff":"#000",
           font:{size:11,weight:"bold",family:"-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"},
-          formatter:function(value,ctx){
-            // If the raw value was the suppression marker, display the marker
-            // instead of the placeholder height.
-            const raw=ctx.dataset._rawValues?ctx.dataset._rawValues[ctx.dataIndex]:value;
-            if(typeof raw==="string")return raw;
-            if(!value||value===0)return"";
-            return value.toLocaleString();
-          },
+          formatter:function(value){if(!value||value===0)return"";return value.toLocaleString();},
           textStrokeColor:type==="pie"?"transparent":"#fff",
           textStrokeWidth:type==="pie"?0:3
         }
@@ -2032,82 +1977,78 @@ $("download-chart").onclick=()=>{
 
 $("time-toggle").onclick=()=>{const b=$("time-body");b.classList.toggle("hidden");$("time-arrow").textContent=b.classList.contains("hidden")?"▸":"▾";};
 $("location-toggle").onclick=()=>{const b=$("location-body");b.classList.toggle("hidden");$("location-arrow").textContent=b.classList.contains("hidden")?"▸":"▾";if(activeLocationTab==="zip"&&zipMap)setTimeout(()=>zipMap.invalidateSize(),50);};
-$("apply-time-btn").onclick=()=>{
+// ============================================================================
+//  Auto-apply: staged state flows to applied state immediately
+// ============================================================================
+//
+// Staged-vs-applied separation used to be gated by Apply buttons. Now changes
+// flow through automatically. Two safeguards remain:
+//   1. Debounce — rapid clicks/typing don't fire a query per event
+//   2. Mutual exclusion still enforced for the four location tabs
+//
+// Code that mutates stg* state calls applyTime() / applyLocation() after each
+// change. Both copy stg → applied, re-render UI, and queue a debounced query.
+
+let _autoApplyTimer=null;
+function scheduleQuery(){
+  if(_autoApplyTimer)clearTimeout(_autoApplyTimer);
+  _autoApplyTimer=setTimeout(()=>{_autoApplyTimer=null;runQuery();},250);
+}
+
+function applyTime(){
   const errEl=$("date-range-error");
   if(errEl)errEl.textContent="";
   if(timeMode==="range"){
-    // Read fresh from inputs
     const f=($("date-from").value||"").trim();
     const t=($("date-to").value||"").trim();
-    if(!f||!t){if(errEl)errEl.textContent="Both From and To dates are required.";return;}
+    // Quietly skip when typing is incomplete — empty dates aren't an error here.
+    if(!f||!t)return;
     if(f<"2024-10-01"||t<"2024-10-01"){if(errEl)errEl.textContent="Earliest allowed date is October 1, 2024.";return;}
     if(f>t){if(errEl)errEl.textContent="\"From\" must be on or before \"To\".";return;}
     stgDateFrom=f;stgDateTo=t;
     appliedDateFrom=f;appliedDateTo=t;
-    // Clear quarter selection since we're using date range
     appliedYears=[];appliedQuarters=[];appliedYearQuarters=[];appliedMonths=[];
     stgYears=new Set;stgQuarters=new Set;stgYearQuarters=new Set;stgMonths=new Set;
   } else {
-    // Quarters mode: clear date range
     appliedYears=[...stgYears];appliedQuarters=[...stgQuarters];appliedYearQuarters=[...stgYearQuarters];appliedMonths=[...stgMonths];
     appliedDateFrom="";appliedDateTo="";
     stgDateFrom="";stgDateTo="";
   }
   renderTimePanel();
   updateBadges();
-  runQuery();
-};
-// ============================================================================
-//  Apply Filter buttons — the staged → applied gateway
-// ============================================================================
-//
-// These two button handlers are how staged filter state becomes applied
-// state. Until the user clicks Apply, their selections only affect the
-// panel UI; the chart shows whatever was last applied.
-//
-// The Time and Location filters each have their own Apply button so they
-// can be applied independently. Either one triggers a fresh runQuery().
-// ============================================================================
+  scheduleQuery();
+}
 
 // Apply Location: the four tabs are mutually exclusive — applying one resets the others.
-$("apply-location-btn").onclick=()=>{
-  // Block apply if non-Pro user is on a paid tab
+function applyLocation(){
+  // Block if non-Pro user is on a paid tab.
   if(activeLocationTab!=="climate"&&userTier!=="pro"){return;}
 
-  // Snapshot the staged selection for the ACTIVE tab BEFORE we reset siblings.
-  // The four filters are mutually exclusive: applying one clears the others.
-  // (If you DON'T snapshot first, the reset below would zero out your
-  // selection before it ever got copied — a bug we hit and fixed.)
   switch(activeLocationTab){
     case "climate":
       appliedClimate=[...stgClimate];
-      // Reset siblings
       appliedZips=[];appliedCounties=[];appliedCities=[];
       stgZips=new Set;stgCounties=new Set;stgCities=new Set;
       break;
     case "county":
       appliedCounties=[...stgCounties];
-      // Reset siblings
       appliedZips=[];appliedCities=[];
       stgZips=new Set;stgCities=new Set;
       if(meta&&meta.climateZones){appliedClimate=[...meta.climateZones];stgClimate=new Set(meta.climateZones);}
       break;
     case "city":
       appliedCities=[...stgCities];
-      // Reset siblings
       appliedZips=[];appliedCounties=[];
       stgZips=new Set;stgCounties=new Set;
       if(meta&&meta.climateZones){appliedClimate=[...meta.climateZones];stgClimate=new Set(meta.climateZones);}
       break;
     case "zip":
       appliedZips=[...stgZips];
-      // Reset siblings
       appliedCounties=[];appliedCities=[];
       stgCounties=new Set;stgCities=new Set;
       if(meta&&meta.climateZones){appliedClimate=[...meta.climateZones];stgClimate=new Set(meta.climateZones);}
       break;
   }
-  // Re-render all subordinate panels to reflect the cleared state
   renderClimatePanel();
   renderZipChips();
   if(zipGeoLayer)zipGeoLayer.eachLayer(l=>updateZipLayerStyle(l));
@@ -2116,21 +2057,21 @@ $("apply-location-btn").onclick=()=>{
   if(GEO_TABS.county.layer)GEO_TABS.county.layer.eachLayer(l=>updateGeoLayerStyle("county",l));
   if(GEO_TABS.city.layer)GEO_TABS.city.layer.eachLayer(l=>updateGeoLayerStyle("city",l));
   updateBadges();
-  runQuery();
-};
+  scheduleQuery();
+}
 $("tab-climate").onclick=()=>switchLocationTab("climate");
 $("tab-county").onclick=()=>switchLocationTab("county");
 $("tab-city").onclick=()=>switchLocationTab("city");
 $("tab-zip").onclick=()=>switchLocationTab("zip");
-$("toggle-all-quarters").onclick=()=>{if(meta){const allYQ=[];meta.years.forEach(y=>{(meta.quartersByYear[y]||[]).forEach(q=>{allYQ.push(`${y}-Q${q}`);});});if(stgYearQuarters.size===allYQ.length){stgYearQuarters=new Set;}else{stgYearQuarters=new Set(allYQ);}renderTimePanel();updateBadges();}};
-$("time-mode-quarters").onclick=()=>{timeMode="quarters";renderTimePanel();updateBadges();};
+$("toggle-all-quarters").onclick=()=>{if(meta){const allYQ=[];meta.years.forEach(y=>{(meta.quartersByYear[y]||[]).forEach(q=>{allYQ.push(`${y}-Q${q}`);});});if(stgYearQuarters.size===allYQ.length){stgYearQuarters=new Set;}else{stgYearQuarters=new Set(allYQ);}renderTimePanel();updateBadges();applyTime();}};
+$("time-mode-quarters").onclick=()=>{timeMode="quarters";renderTimePanel();updateBadges();applyTime();};
 $("time-mode-range").onclick=()=>{timeMode="range";renderTimePanel();updateBadges();};
-$("date-from").onchange=()=>{stgDateFrom=$("date-from").value||"";updateBadges();};
-$("date-to").onchange=()=>{stgDateTo=$("date-to").value||"";updateBadges();};
+$("date-from").onchange=()=>{stgDateFrom=$("date-from").value||"";updateBadges();applyTime();};
+$("date-to").onchange=()=>{stgDateTo=$("date-to").value||"";updateBadges();applyTime();};
 $("select-all-climate").onclick=()=>{if(meta){stgClimate=new Set(meta.climateZones);renderClimatePanel();updateBadges();}};
 $("clear-climate").onclick=()=>{stgClimate=new Set;appliedClimate=[];renderClimatePanel();updateBadges();runQuery();};
-$("clear-zips").onclick=()=>{stgZips=new Set;renderZipChips();if(zipGeoLayer)zipGeoLayer.eachLayer(l=>updateZipLayerStyle(l));updateBadges();};
-$("clear-counties").onclick=()=>{stgCounties=new Set;renderCountyChips();if(GEO_TABS.county.layer)GEO_TABS.county.layer.eachLayer(l=>updateGeoLayerStyle("county",l));updateBadges();};
+$("clear-zips").onclick=()=>{stgZips=new Set;renderZipChips();if(zipGeoLayer)zipGeoLayer.eachLayer(l=>updateZipLayerStyle(l));updateBadges();applyLocation();};
+$("clear-counties").onclick=()=>{stgCounties=new Set;renderCountyChips();if(GEO_TABS.county.layer)GEO_TABS.county.layer.eachLayer(l=>updateGeoLayerStyle("county",l));updateBadges();applyLocation();};
 // Select all 58 California counties — pulls names from the loaded GeoJSON
 // so it includes counties that have no data for the current dataset.
 // If the user clicks this before the map has loaded, we kick off lazy
@@ -2146,8 +2087,9 @@ $("select-all-counties").onclick=async()=>{
   renderCountyChips();
   if(cfg.layer)cfg.layer.eachLayer(l=>updateGeoLayerStyle("county",l));
   updateBadges();
+  applyLocation();
 };
-$("clear-cities").onclick=()=>{stgCities=new Set;renderCityChips();if(GEO_TABS.city.layer)GEO_TABS.city.layer.eachLayer(l=>updateGeoLayerStyle("city",l));updateBadges();};
+$("clear-cities").onclick=()=>{stgCities=new Set;renderCityChips();if(GEO_TABS.city.layer)GEO_TABS.city.layer.eachLayer(l=>updateGeoLayerStyle("city",l));updateBadges();applyLocation();};
 $("county-add-btn").onclick=()=>findOnGeoMap("county");
 $("city-add-btn").onclick=()=>findOnGeoMap("city");
 $("county-search").oninput = () => refreshAutocomplete("county");
