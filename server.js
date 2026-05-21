@@ -1861,7 +1861,7 @@ function buildQuery(tableName, filters, splitBy, timeGroup) {
       case "quarter": groupExpr=`'Q'||CAST(CEIL(CAST(substr("${DATE_COL}",6,2) AS REAL)/3.0) AS INTEGER)`; sortExpr=`CEIL(CAST(substr("${DATE_COL}",6,2) AS REAL)/3.0)`; break;
       case "month": groupExpr=`CASE CAST(substr("${DATE_COL}",6,2) AS INTEGER) WHEN 1 THEN 'Jan' WHEN 2 THEN 'Feb' WHEN 3 THEN 'Mar' WHEN 4 THEN 'Apr' WHEN 5 THEN 'May' WHEN 6 THEN 'Jun' WHEN 7 THEN 'Jul' WHEN 8 THEN 'Aug' WHEN 9 THEN 'Sep' WHEN 10 THEN 'Oct' WHEN 11 THEN 'Nov' WHEN 12 THEN 'Dec' END`; sortExpr=`substr("${DATE_COL}",6,2)`; break;
       case "yearquarter": groupExpr=`substr("${DATE_COL}",1,4)||' Q'||CAST(CEIL(CAST(substr("${DATE_COL}",6,2) AS REAL)/3.0) AS INTEGER)`; sortExpr=`substr("${DATE_COL}",1,4)||'-'||CAST(CEIL(CAST(substr("${DATE_COL}",6,2) AS REAL)/3.0) AS INTEGER)`; break;
-      case "yearmonth": groupExpr=`substr("${DATE_COL}",1,7)`; sortExpr=groupExpr; break;
+      case "yearmonth": groupExpr=`CASE CAST(substr("${DATE_COL}",6,2) AS INTEGER) WHEN 1 THEN 'Jan' WHEN 2 THEN 'Feb' WHEN 3 THEN 'Mar' WHEN 4 THEN 'Apr' WHEN 5 THEN 'May' WHEN 6 THEN 'Jun' WHEN 7 THEN 'Jul' WHEN 8 THEN 'Aug' WHEN 9 THEN 'Sep' WHEN 10 THEN 'Oct' WHEN 11 THEN 'Nov' WHEN 12 THEN 'Dec' END||' '||substr("${DATE_COL}",1,4)`; sortExpr=`substr("${DATE_COL}",1,7)`; break;
       default: groupExpr="'All'"; sortExpr="'0'";
     }
   } else { groupExpr="'All'"; sortExpr="'0'"; }
