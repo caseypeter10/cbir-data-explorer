@@ -55,6 +55,15 @@
   .section-label{font-size:11px;font-weight:600;color:var(--text-sec);text-transform:uppercase;display:block;margin-bottom:6px}
   .chip-row{display:flex;gap:6px;flex-wrap:wrap}
   .link-btn{font-size:11px;background:none;border:none;cursor:pointer;font-weight:500}.link-accent{color:var(--accent)}.link-danger{color:var(--danger)}
+  /* btn-action: small but clearly-a-button. Used for Select All / Clear Selection
+     above the chip rows. Color-coded by intent: accent for additive, danger for
+     destructive. Hover bumps the background to make the affordance obvious. */
+  .btn-action{font-size:12px;font-weight:600;padding:6px 12px;border-radius:6px;border:1px solid var(--border);background:var(--bg-alt);cursor:pointer;transition:background .15s,border-color .15s}
+  .btn-action:hover{background:var(--bg)}
+  .btn-action.btn-action-accent{color:var(--accent);border-color:var(--accent)}
+  .btn-action.btn-action-accent:hover{background:var(--accent-light)}
+  .btn-action.btn-action-danger{color:var(--danger);border-color:var(--danger)}
+  .btn-action.btn-action-danger:hover{background:rgba(244,63,94,.08)}
   .chart-controls{display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap;align-items:flex-end}
   .chart-box{background:#fff;border-radius:12px;padding:16px;border:1px solid var(--border)}
   .file-selector{margin-bottom:16px;border:1px solid var(--border);border-radius:12px;overflow:hidden}
@@ -165,7 +174,7 @@
         </div>
 
         <div id="climate-tab-content" class="hidden">
-          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px"><span class="section-label" style="margin-bottom:0">Select Climate Zones</span><div style="display:flex;gap:6px"><button class="link-btn link-accent" id="select-all-climate">Select all</button><button class="link-btn link-danger hidden" id="clear-climate">Clear</button></div></div>
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px"><span class="section-label" style="margin-bottom:0">Select Climate Zones</span><div style="display:flex;gap:8px"><button class="btn-action btn-action-accent" id="select-all-climate">Select All</button><button class="btn-action btn-action-danger hidden" id="clear-climate">Clear Selection</button></div></div>
           <div><svg id="cz-map" viewBox="0 0 280 380" style="cursor:pointer;display:block;width:100%;max-width:280px;margin:0 auto 12px"></svg></div>
           <div class="chip-row" id="climate-chips" style="margin-bottom:12px"></div>
         </div>
@@ -176,7 +185,7 @@
             <div style="color:var(--text-sec);margin-bottom:10px">Upgrade your subscription to filter the data by California counties.</div>
             <a href="/manage" class="btn btn-primary" style="display:inline-block;padding:7px 14px;font-size:13px;text-decoration:none">Upgrade to Pro</a>
           </div>
-          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;gap:8px;flex-wrap:wrap"><span class="section-label" style="margin-bottom:0">Select Counties</span><div style="display:flex;gap:10px;align-items:center"><button class="link-btn link-accent" id="select-all-counties">Select all</button><button class="link-btn link-danger hidden" id="clear-counties">Clear</button></div></div>
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;gap:8px;flex-wrap:wrap"><span class="section-label" style="margin-bottom:0">Select Counties</span><div style="display:flex;gap:8px;align-items:center"><button class="btn-action btn-action-accent" id="select-all-counties">Select All</button><button class="btn-action btn-action-danger hidden" id="clear-counties">Clear Selection</button></div></div>
           <div class="zip-input-row">
             <input type="text" class="zip-input" id="county-search" placeholder="Search counties…" style="font-family:inherit" autocomplete="off"/>
             <button class="zip-add-btn" id="county-add-btn">Find</button>
@@ -184,7 +193,7 @@
           </div>
           <div class="zip-error" id="county-error"></div>
           <div id="county-map" class="zip-map"></div>
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><span style="font-size:11px;color:var(--text-sec)">Click counties on the map to select</span><button class="zip-reset-btn" id="county-reset-view">Reset view</button></div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><span style="font-size:11px;color:var(--text-sec)">Click counties on the map to select the area from which data will be gathered</span><button class="zip-reset-btn" id="county-reset-view">Reset view</button></div>
           <div class="chip-row" id="county-chips" style="margin-bottom:12px;max-height:120px;overflow-y:auto"></div>
         </div>
 
@@ -194,7 +203,7 @@
             <div style="color:var(--text-sec);margin-bottom:10px">Upgrade your subscription to filter the data by California cities.</div>
             <a href="/manage" class="btn btn-primary" style="display:inline-block;padding:7px 14px;font-size:13px;text-decoration:none">Upgrade to Pro</a>
           </div>
-          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px"><span class="section-label" style="margin-bottom:0">Select Cities</span><button class="link-btn link-danger hidden" id="clear-cities">Clear</button></div>
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px"><span class="section-label" style="margin-bottom:0">Select Cities</span><button class="btn-action btn-action-danger hidden" id="clear-cities">Clear Selection</button></div>
           <div class="zip-input-row">
             <input type="text" class="zip-input" id="city-search" placeholder="Search cities…" style="font-family:inherit" autocomplete="off"/>
             <button class="zip-add-btn" id="city-add-btn">Find</button>
@@ -202,7 +211,7 @@
           </div>
           <div class="zip-error" id="city-error"></div>
           <div id="city-map" class="zip-map"></div>
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><span style="font-size:11px;color:var(--text-sec)">Click cities on the map to select</span><button class="zip-reset-btn" id="city-reset-view">Reset view</button></div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><span style="font-size:11px;color:var(--text-sec)">Click cities on the map to select the area from which data will be gathered</span><button class="zip-reset-btn" id="city-reset-view">Reset view</button></div>
           <div class="chip-row" id="city-chips" style="margin-bottom:12px;max-height:120px;overflow-y:auto"></div>
           <div id="city-overlap-info" class="hidden" style="background:rgba(245,158,11,.10);border:1px solid #f59e0b;border-radius:8px;padding:10px 12px;margin-bottom:10px;font-size:12px;color:var(--text);line-height:1.5">
             <div style="font-weight:600;margin-bottom:4px;display:flex;align-items:center;gap:6px;color:#b45309">⚠ Potential double-counting</div>
@@ -219,14 +228,14 @@
             <div style="color:var(--text-sec);margin-bottom:10px">Upgrade your subscription to filter the data by individual zip codes and zoom in on specific neighborhoods.</div>
             <a href="/manage" class="btn btn-primary" style="display:inline-block;padding:7px 14px;font-size:13px;text-decoration:none">Upgrade to Pro</a>
           </div>
-          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px"><span class="section-label" style="margin-bottom:0">Select Zip Codes</span><button class="link-btn link-danger hidden" id="clear-zips">Clear</button></div>
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px"><span class="section-label" style="margin-bottom:0">Select Zip Codes</span><button class="btn-action btn-action-danger hidden" id="clear-zips">Clear Selection</button></div>
           <div class="zip-input-row">
             <input type="text" class="zip-input" id="zip-input" placeholder="Enter or paste zip codes" />
             <button class="zip-add-btn" id="zip-add-btn">Add</button>
           </div>
           <div class="zip-error" id="zip-error"></div>
           <div id="zip-map" class="zip-map"></div>
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><span style="font-size:11px;color:var(--text-sec)">Click zips on the map to select</span><button class="zip-reset-btn" id="zip-reset-view">Reset view</button></div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><span style="font-size:11px;color:var(--text-sec)">Click zips on the map to select the area from which data will be gathered</span><button class="zip-reset-btn" id="zip-reset-view">Reset view</button></div>
           <div class="chip-row" id="zip-chips" style="margin-bottom:12px;max-height:120px;overflow-y:auto"></div>
         </div>
 
@@ -1192,6 +1201,9 @@ async function initZipMap(){
     zipGeoLayer=L.geoJSON(gj,{
       style:f=>zipStyle(f.properties.zip),
       onEachFeature:(feature,layer)=>{
+        // Tooltip bound once; content refreshed on mouseover so the
+        // "(no data)" suffix reflects current availability for this table.
+        layer.bindTooltip(feature.properties.zip,{sticky:true,direction:"top"});
         layer.on({
           click:()=>{
             const z=feature.properties.zip;
@@ -1204,9 +1216,16 @@ async function initZipMap(){
           },
           mouseover:e=>{
             const l=e.target;
+            const z=feature.properties.zip;
+            const has=availableZipsSet.has(z);
+            // Refresh the tooltip so it reflects current availability — meta
+            // changes when the user switches data files.
+            l.setTooltipContent(has?z:`${z} (no data)`);
             l.bringToFront();
             l.setStyle({weight:2.5,color:"#1e1b4b"});
-            l.bindTooltip(feature.properties.zip,{sticky:true,direction:"top"}).openTooltip();
+            // Cursor signals that unavailable zips can't be selected
+            const el=l.getElement();
+            if(el)el.style.cursor=has?"pointer":"not-allowed";
           },
           mouseout:e=>{updateZipLayerStyle(e.target);}
         });
@@ -1420,7 +1439,15 @@ async function initGeoMap(kind){
           if (cfg.layer) cfg.layer.eachLayer((l) => updateGeoLayerStyle(kind, l));
           applyLocation();
         });
-        layer.on("mouseover", () => { layer.setStyle({ weight: 3 }); });
+        layer.on("mouseover", () => {
+          // Refresh tooltip + cursor based on current availability
+          const avail = cfg.available();
+          const has = avail.has(name);
+          layer.setTooltipContent(has ? name : `${name} (no data)`);
+          layer.setStyle({ weight: 3 });
+          const el = layer.getElement();
+          if (el) el.style.cursor = has ? "pointer" : "not-allowed";
+        });
         layer.on("mouseout", () => { updateGeoLayerStyle(kind, layer); });
       },
     }).addTo(cfg.map);
