@@ -302,7 +302,7 @@ const VISIBLE_TABLES = ["hvac","fenestration","blower_door","insulation","water_
 // EFFICIENCY_DISTRIBUTIONS below.
 // ----------------------------------------------------------------------------
 const SPLIT_BY_WHITELIST = {
-  hvac: ["heating_unit_type","cooling_unit_type","_afue_distribution","_hspf2_distribution","_seer2_distribution"],
+  hvac: ["heating_unit_type","cooling_unit_type","nominal_cooling_capacity__tons","_afue_distribution","_hspf2_distribution","_seer2_distribution"],
   fenestration: ["window_count","total_window_area__sq_ft","avg_u_factor","avg_u_factor_detail","avg_shgc","avg_shgc_detail"],
   blower_door: ["cfm50_corrected"],
   insulation: ["ceiling_insulation_type","ceiling_framing","ceiling_max_r_value","wall_insulation_type","wall_framing","wall_max_r_value","slab_insulation_type","slab_max_r_value"],
@@ -318,6 +318,7 @@ const SPLIT_BY_WHITELIST = {
 const COLUMN_DISPLAY_NAMES = {
   heating_unit_type: "Heating Unit Type",
   cooling_unit_type: "Cooling Unit Type",
+  nominal_cooling_capacity__tons: "Nominal Cooling Capacity (Tons)",
   _afue_distribution: "AFUE Distribution",
   _hspf2_distribution: "HSPF2 Distribution",
   _seer2_distribution: "SEER2 Distribution",
@@ -474,6 +475,16 @@ const BIN_OVERRIDES = {
     {label:"8-10",min:8,max:10},{label:"10-12",min:10,max:12},{label:"12-14",min:12,max:14},{label:"14-16",min:14,max:16},
     {label:"16+",min:16,max:999999}
   ], outlierMax:999999 },
+  // Residential AC sizing is almost always 1.5 to 5 tons. Bin in 0.5-ton
+  // increments through that band; lump anything 5+ together (light commercial
+  // / oversized). Records with 0 (heating-only systems) fall into "< 1.5".
+  nominal_cooling_capacity__tons: { type:"custom", bins:[
+    {label:"< 1.5",min:0,max:1.5},
+    {label:"1.5-2",min:1.5,max:2},{label:"2-2.5",min:2,max:2.5},{label:"2.5-3",min:2.5,max:3},
+    {label:"3-3.5",min:3,max:3.5},{label:"3.5-4",min:3.5,max:4},{label:"4-4.5",min:4,max:4.5},
+    {label:"4.5-5",min:4.5,max:5},
+    {label:"5+",min:5,max:99999}
+  ], outlierMax:99999 },
 };
 
 // ----------------------------------------------------------------------------
