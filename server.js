@@ -302,7 +302,7 @@ const VISIBLE_TABLES = ["hvac","fenestration","blower_door","insulation","water_
 // EFFICIENCY_DISTRIBUTIONS below.
 // ----------------------------------------------------------------------------
 const SPLIT_BY_WHITELIST = {
-  hvac: ["heating_unit_type","cooling_unit_type","nominal_cooling_capacity__tons","_afue_distribution","_hspf2_distribution","_seer2_distribution"],
+  hvac: ["heating_unit_type","cooling_unit_type","nominal_cooling_capacity__tons","nominal_cooling_capacity__tons_detail","_afue_distribution","_hspf2_distribution","_seer2_distribution"],
   fenestration: ["window_count","total_window_area__sq_ft","avg_u_factor","avg_u_factor_detail","avg_shgc","avg_shgc_detail"],
   blower_door: ["cfm50_corrected"],
   insulation: ["ceiling_insulation_type","ceiling_framing","ceiling_max_r_value","wall_insulation_type","wall_framing","wall_max_r_value","slab_insulation_type","slab_max_r_value"],
@@ -319,6 +319,7 @@ const COLUMN_DISPLAY_NAMES = {
   heating_unit_type: "Heating Unit Type",
   cooling_unit_type: "Cooling Unit Type",
   nominal_cooling_capacity__tons: "Nominal Cooling Capacity (Tons)",
+  nominal_cooling_capacity__tons_detail: "Nominal Cooling Capacity (Detail < 1.5 Tons)",
   _afue_distribution: "AFUE Distribution",
   _hspf2_distribution: "HSPF2 Distribution",
   _seer2_distribution: "SEER2 Distribution",
@@ -398,6 +399,7 @@ const COLUMN_ALIASES = {
   avg_shgc_detail: "avg_shgc",
   avg_u_factor_detail: "avg_u_factor",
   pv_system_output_kw__installed_detail: "pv_system_output_kw__installed",
+  nominal_cooling_capacity__tons_detail: "nominal_cooling_capacity__tons",
 };
 
 // ----------------------------------------------------------------------------
@@ -477,9 +479,25 @@ const BIN_OVERRIDES = {
   ], outlierMax:999999 },
   // Residential AC sizing is almost always 1.5 to 5 tons. Bin in 0.5-ton
   // increments through that band; lump anything 5+ together (light commercial
-  // / oversized). Records with 0 (heating-only systems) fall into "< 1.5".
+  // / oversized). The "No Cooling" bucket catches true zeros — heating-only
+  // systems where the field is 0 — so they don't get conflated with small
+  // cooling systems in the < 1.5 bucket.
   nominal_cooling_capacity__tons: { type:"custom", bins:[
-    {label:"< 1.5",min:0,max:1.5},
+    {label:"No Cooling",min:0,max:0.0001},
+    {label:"< 1.5",min:0.0001,max:1.5},
+    {label:"1.5-2",min:1.5,max:2},{label:"2-2.5",min:2,max:2.5},{label:"2.5-3",min:2.5,max:3},
+    {label:"3-3.5",min:3,max:3.5},{label:"3.5-4",min:3.5,max:4},{label:"4-4.5",min:4,max:4.5},
+    {label:"4.5-5",min:4.5,max:5},
+    {label:"5+",min:5,max:99999}
+  ], outlierMax:99999 },
+  // Detail variant: same data, but the "< 1.5" catch-all is split into three
+  // 0.5-ton buckets so users can see the distribution of small systems.
+  // Aliased back to the real column via COLUMN_ALIASES.
+  nominal_cooling_capacity__tons_detail: { type:"custom", bins:[
+    {label:"No Cooling",min:0,max:0.0001},
+    {label:"< 0.5",min:0.0001,max:0.5},
+    {label:"0.5-1",min:0.5,max:1},
+    {label:"1-1.5",min:1,max:1.5},
     {label:"1.5-2",min:1.5,max:2},{label:"2-2.5",min:2,max:2.5},{label:"2.5-3",min:2.5,max:3},
     {label:"3-3.5",min:3,max:3.5},{label:"3.5-4",min:3.5,max:4},{label:"4-4.5",min:4,max:4.5},
     {label:"4.5-5",min:4.5,max:5},
@@ -1411,6 +1429,7 @@ async function runChartGenerationJob(jobId, req) {
         });
         let sa = [...seriesSet];
         sa.sort((a,b)=>{
+          if(a==="No Cooling")return-1;if(b==="No Cooling")return 1;
           if(a==="Other")return 1;if(b==="Other")return-1;
           if(a.endsWith("+")||a.startsWith(">"))return 1;
           if(b.endsWith("+")||b.startsWith(">"))return-1;
@@ -2607,7 +2626,7 @@ app.post("/api/query",verifyAuthAPI,apiLimiter,(req,res)=>{
       const buckets={},seriesSet=new Set();
       rows.forEach(r=>{if(!buckets[r.name])buckets[r.name]={name:r.name,sort_key:r.sort_key};const sk=r.series||"(empty)";seriesSet.add(sk);buckets[r.name][sk]=r.cnt;});
       let sa=[...seriesSet];
-      sa.sort((a,b)=>{if(a==="Other")return 1;if(b==="Other")return-1;if(a.endsWith("+") || a.startsWith(">"))return 1;if(b.endsWith("+") || b.startsWith(">"))return-1;if(a.startsWith("<"))return-1;if(b.startsWith("<"))return 1;const na=parseFloat(a),nb=parseFloat(b);if(!isNaN(na)&&!isNaN(nb))return na-nb;return a.localeCompare(b);});
+      sa.sort((a,b)=>{if(a==="No Cooling")return-1;if(b==="No Cooling")return 1;if(a==="Other")return 1;if(b==="Other")return-1;if(a.endsWith("+") || a.startsWith(">"))return 1;if(b.endsWith("+") || b.startsWith(">"))return-1;if(a.startsWith("<"))return-1;if(b.startsWith("<"))return 1;const na=parseFloat(a),nb=parseFloat(b);if(!isNaN(na)&&!isNaN(nb))return na-nb;return a.localeCompare(b);});
       sa=sa.slice(0,15);
       data=Object.values(buckets).sort((a,b)=>String(a.sort_key).localeCompare(String(b.sort_key))).map(b=>{const e={name:b.name};sa.forEach(s=>{e[s]=b[s]||0;});return e;});
       series=sa;

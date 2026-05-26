@@ -1820,6 +1820,8 @@ async function runQuery(){
       missing.forEach(m=>{result.data.forEach(d=>{if(!(m in d))d[m]=0;});});
       // Merge and re-sort series using the same comparator logic as the server
       result.series=[...result.series,...missing].sort((a,b)=>{
+        // "No Cooling" is a categorical zero-bucket — always first
+        if(a==="No Cooling")return-1;if(b==="No Cooling")return 1;
         if(a==="Other")return 1;if(b==="Other")return-1;
         if(a.endsWith("+")||a.startsWith(">"))return 1;if(b.endsWith("+")||b.startsWith(">"))return-1;
         if(a.startsWith("<"))return-1;if(b.startsWith("<"))return 1;
