@@ -1203,7 +1203,9 @@ async function initZipMap(){
       onEachFeature:(feature,layer)=>{
         // Tooltip bound once; content refreshed on mouseover so the
         // "(no data)" suffix reflects current availability for this table.
-        layer.bindTooltip(feature.properties.zip,{sticky:true,direction:"top"});
+        // No sticky mode — sticky tooltips can fail to close when the mouse
+        // moves rapidly between polygons, leaving lingering labels on the map.
+        layer.bindTooltip(feature.properties.zip,{direction:"top"});
         layer.on({
           click:()=>{
             const z=feature.properties.zip;
@@ -1227,7 +1229,13 @@ async function initZipMap(){
             const el=l.getElement();
             if(el)el.style.cursor=has?"pointer":"not-allowed";
           },
-          mouseout:e=>{updateZipLayerStyle(e.target);}
+          mouseout:e=>{
+            // Belt-and-suspenders: explicitly close the tooltip even though
+            // Leaflet should auto-close it. Sticky mode is off (above) so
+            // this just guarantees no stragglers.
+            e.target.closeTooltip();
+            updateZipLayerStyle(e.target);
+          }
         });
       }
     }).addTo(zipMap);
@@ -1427,7 +1435,9 @@ async function initGeoMap(kind){
       style: (f) => geoLayerStyle(kind, f.properties.name),
       onEachFeature: (feature, layer) => {
         const name = feature.properties.name;
-        layer.bindTooltip(name, { sticky: true, direction: "top", offset: [0, -8] });
+        // No sticky mode — sticky tooltips can leave stragglers when the
+        // mouse moves rapidly between polygons.
+        layer.bindTooltip(name, { direction: "top", offset: [0, -8] });
         layer.on("click", () => {
           const avail = cfg.available();
           if (!avail.has(name)) return; // Don't allow selecting items with no data
@@ -1448,7 +1458,10 @@ async function initGeoMap(kind){
           const el = layer.getElement();
           if (el) el.style.cursor = has ? "pointer" : "not-allowed";
         });
-        layer.on("mouseout", () => { updateGeoLayerStyle(kind, layer); });
+        layer.on("mouseout", () => {
+          layer.closeTooltip();
+          updateGeoLayerStyle(kind, layer);
+        });
       },
     }).addTo(cfg.map);
   } catch (e) {
