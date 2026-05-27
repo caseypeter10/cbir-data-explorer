@@ -908,7 +908,7 @@ function pruneExpiredChartJobs() {
 setInterval(pruneExpiredChartJobs, 10 * 60 * 1000).unref?.();
 
 // Match the front-end's color palette so generated charts look familiar.
-const CHART_COLORS = ["#82A467","#CB631C","#5C7A9C","#8E6E97","#A4825C","#6E8E58","#B97A45","#7E5C7C","#587890","#9B7340"];
+const CHART_COLORS = ["#6366f1","#f43f5e","#10b981","#f59e0b","#3b82f6","#8b5cf6","#ec4899","#14b8a6","#f97316","#06b6d4"];
 
 // Sanitize a string for use in a filename (drop slashes, control chars, etc.)
 function sanitizeFilename(s) {
