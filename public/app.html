@@ -13,12 +13,13 @@
   /* Color variables live in /static/theme.css — edit there for site-wide changes. */
   *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
   body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text);line-height:1.5}
-  button{cursor:pointer;font-family:inherit}select{font-family:inherit;color:var(--text);background:var(--surface-inset)}option{background:#1F193D;color:#fff}
+  button{cursor:pointer;font-family:inherit}select{font-family:inherit;color:var(--accent-text);background:var(--accent)}option{background:#fff;color:#1F193D}
   .container{max-width:1600px;margin:0 auto;padding:16px}
   .header{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;flex-wrap:wrap;gap:8px;color:var(--text-on-bg)}
   .logo{width:36px;height:36px;border-radius:10px;background:linear-gradient(135deg,#82A467,#6e8e58);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:14px}
   .header-left{display:flex;align-items:center;gap:12px}.header-title{font-size:16px;font-weight:700;color:var(--text-on-bg)}.header-sub{font-size:12px;color:#D1D5DB}
-  .sel{padding:6px 10px;border-radius:8px;border:1px solid var(--border);font-size:13px;background:var(--surface-inset);color:var(--text)}
+  .sel{padding:6px 10px;border-radius:8px;border:1.5px solid var(--accent-active);font-size:13px;background:var(--accent);color:var(--accent-text);font-weight:600;cursor:pointer}
+  .sel:hover{filter:brightness(0.95)}
   .btn{padding:8px 16px;border-radius:8px;border:none;font-size:13px;font-weight:500;transition:all .15s}
   .btn-active{background:var(--accent-active);color:var(--accent-active-text);border:1.5px solid var(--accent-active)}.btn-inactive{background:var(--accent);color:var(--accent-text);border:1.5px solid var(--accent-active)}
   .btn-outline{background:var(--accent);color:var(--accent-text);border:1.5px solid var(--accent-active);display:inline-flex;align-items:center;gap:4px;text-decoration:none;font-size:13px;font-weight:600;transition:background .15s,color .15s}
@@ -30,9 +31,9 @@
   .panel-header{width:100%;padding:10px 16px;background:var(--bg-alt);border:none;display:flex;align-items:center;justify-content:space-between;font-size:13px;font-weight:600;color:var(--text);cursor:pointer}
   .panel-body{padding:16px}
   .tabs{display:flex;border-bottom:1px solid var(--border);margin:-16px -16px 14px -16px}
-  .tab{flex:1;padding:10px 8px;background:none;border:none;border-bottom:2px solid transparent;font-size:12px;font-weight:600;color:var(--text-sec);cursor:pointer;text-transform:uppercase;letter-spacing:.04em}
+  .tab{flex:1;padding:10px 8px;background:var(--accent);border:none;border-bottom:2px solid var(--accent-active);font-size:12px;font-weight:600;color:var(--accent-text);cursor:pointer;text-transform:uppercase;letter-spacing:.04em;transition:background .15s,color .15s}
+  .tab:hover:not(.active){filter:brightness(0.95)}
   .tab.active{color:var(--accent-active-text);border-bottom-color:var(--accent-active);background:var(--accent-active)}
-  .tab:hover:not(.active){color:var(--text)}
   .zip-input-row{display:flex;gap:6px;margin-bottom:10px;position:relative}
   .zip-input{flex:1;padding:7px 10px;border:1px solid var(--border);border-radius:6px;font-size:13px;background:var(--bg-chart);color:#1F193D;font-family:monospace}
   .ac-dropdown{position:absolute;top:100%;left:0;right:0;margin-top:2px;background:#fff;color:#1F193D;border:1px solid var(--border);border-radius:6px;max-height:240px;overflow-y:auto;z-index:50;box-shadow:0 4px 12px rgba(0,0,0,.25)}
@@ -1200,6 +1201,27 @@ async function initZipMap(){
   zipMap=L.map("zip-map",{center:[37.3,-119.5],zoom:6,zoomControl:true,attributionControl:false});
   L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager_nolabels/{z}/{x}/{y}{r}.png",{maxZoom:14,subdomains:"abcd"}).addTo(zipMap);
   L.control.attribution({prefix:false}).addAttribution("&copy; OpenStreetMap, &copy; CARTO").addTo(zipMap);
+
+  // Stuck-tooltip safety net. Browsers stop firing mouseout when the window
+  // loses focus, so a tooltip can stay visible if the user alt-tabs or
+  // clicks another window while hovering a polygon. We listen for several
+  // events that imply the cursor is no longer interacting with the map and
+  // forcibly reset all hover state when any of them fire.
+  const resetZipHover=()=>{
+    if(!zipMap)return;
+    zipMap.closeTooltip();
+    if(zipGeoLayer)zipGeoLayer.eachLayer(l=>{
+      l.closeTooltip();
+      updateZipLayerStyle(l);
+    });
+  };
+  // mouseleave on the actual map DOM container — fires when the cursor
+  // exits the map even if the window subsequently loses focus.
+  $("zip-map").addEventListener("mouseleave",resetZipHover);
+  // Window blur — covers alt-tab and clicks into other applications.
+  window.addEventListener("blur",resetZipHover);
+  // Visibility change — covers switching browser tabs entirely.
+  document.addEventListener("visibilitychange",()=>{if(document.hidden)resetZipHover();});
   try{
     const r=await fetch("/static/ca-zips.geojson");
     const gj=await r.json();
@@ -1431,6 +1453,19 @@ async function initGeoMap(kind){
     maxZoom: 18,
     subdomains: "abcd",
   }).addTo(cfg.map);
+
+  // Stuck-tooltip safety net — see equivalent block in initZipMap() for rationale.
+  const resetGeoHover = () => {
+    if (!cfg.map) return;
+    cfg.map.closeTooltip();
+    if (cfg.layer) cfg.layer.eachLayer((l) => {
+      l.closeTooltip();
+      updateGeoLayerStyle(kind, l);
+    });
+  };
+  mapEl.addEventListener("mouseleave", resetGeoHover);
+  window.addEventListener("blur", resetGeoHover);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) resetGeoHover(); });
 
   try {
     const res = await fetch(cfg.file);
