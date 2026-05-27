@@ -390,6 +390,14 @@ const COLUMN_PATTERN_OVERRIDES = {
 // only present in homes that actually have a slab).
 const EXCLUDE_EMPTY_COLS = ["slab_insulation_type","slab_max_r_value","wh_category","heating_unit_type","wh_type_detail"];
 
+// Columns where rows with a literal 0 value should be excluded from the
+// split-by. Different from EXCLUDE_EMPTY_COLS (which filters NULL/empty
+// strings): these columns may have valid 0 values in the database (e.g.
+// heating-only HVAC systems where cooling capacity is 0) but those rows
+// don't represent actual cooling-system records and would distort the
+// distribution.
+const EXCLUDE_ZERO_COLS = ["nominal_cooling_capacity__tons"];
+
 // COLUMN_ALIASES maps "_detail" virtual columns back to the real column.
 // The detail columns let users see a finer breakdown of the same data
 // (e.g. avg_u_factor shows broad bins, avg_u_factor_detail shows fine bins
@@ -479,11 +487,10 @@ const BIN_OVERRIDES = {
   ], outlierMax:999999 },
   // Residential AC sizing is almost always 1.5 to 5 tons. Bin in 0.5-ton
   // increments through that band; lump anything 5+ together (light commercial
-  // / oversized). The "No Cooling" bucket catches true zeros — heating-only
-  // systems where the field is 0 — so they don't get conflated with small
-  // cooling systems in the < 1.5 bucket.
+  // / oversized). The first bin starts at 0.0001 so heating-only systems
+  // (capacity = 0) fall outside all bins and are excluded from the chart
+  // entirely rather than skewing the cooling-system distribution.
   nominal_cooling_capacity__tons: { type:"custom", bins:[
-    {label:"No Cooling",min:0,max:0.0001},
     {label:"< 1.5",min:0.0001,max:1.5},
     {label:"1.5-2",min:1.5,max:2},{label:"2-2.5",min:2,max:2.5},{label:"2.5-3",min:2.5,max:3},
     {label:"3-3.5",min:3,max:3.5},{label:"3.5-4",min:3.5,max:4},{label:"4-4.5",min:4,max:4.5},
@@ -494,7 +501,6 @@ const BIN_OVERRIDES = {
   // 0.5-ton buckets so users can see the distribution of small systems.
   // Aliased back to the real column via COLUMN_ALIASES.
   nominal_cooling_capacity__tons_detail: { type:"custom", bins:[
-    {label:"No Cooling",min:0,max:0.0001},
     {label:"< 0.5",min:0.0001,max:0.5},
     {label:"0.5-1",min:0.5,max:1},
     {label:"1-1.5",min:1,max:1.5},
@@ -1971,6 +1977,7 @@ function buildQuery(tableName, filters, splitBy, timeGroup) {
   // ── NORMAL SPLIT ──
   const realSplitBy = COLUMN_ALIASES[splitBy] || splitBy;
   if (useSplit && EXCLUDE_EMPTY_COLS.includes(realSplitBy)) conditions.push(`"${realSplitBy}" IS NOT NULL AND "${realSplitBy}" != ''`);
+  if (useSplit && EXCLUDE_ZERO_COLS.includes(realSplitBy)) conditions.push(`CAST("${realSplitBy}" AS REAL) > 0`);
   const where = conditions.length > 0 ? "WHERE "+conditions.join(" AND ") : "";
 
   if (useSplit) {
