@@ -1,0 +1,25 @@
+/* CBIR Data Explorer — shared color palette.
+   Single source of truth for color variables used by both the explorer page
+   (app.html) and the server-rendered pages (login, register, admin, help,
+   terms, landing, emails). Edit this file to change colors site-wide.
+
+   Palette: navy page background, burnt orange panels (CBIR brand), sage
+   buttons with navy labels. White text on the orange panels for contrast.
+   Same in both light/dark modes since the palette is dark-by-design. */
+
+:root {
+  --bg:           #1F193D;                /* page background (navy) */
+  --bg-alt:       #CB631C;                /* panel background (burnt orange — brand) */
+  --bg-chart:     #FFFFFF;                /* chart canvas stays white for bar legibility */
+  --border:       #8A4310;                /* deeper orange border that frames panels */
+  --text:         #FFFFFF;                /* white text on burnt-orange panels */
+  --text-sec:     #FFF1E0;                /* slightly warmer white for secondary text; AA Large only — relies on size/weight for differentiation */
+  --text-on-bg:   #FFFFFF;                /* text directly on navy page bg */
+  --accent:       #82A467;                /* sage — buttons and interactive elements */
+  --accent-light: rgba(130,164,103,.28);
+  --accent-text:  #1F193D;                /* navy text on sage buttons */
+  --danger:       #7A1F1F;                /* deep brick red — reads on orange */
+  --success:      #82A467;                /* sage doubles as success */
+  --warning:      #FFE082;                /* warm yellow for warnings (orange would be invisible) */
+  --surface-inset: rgba(31,25,61,.18);    /* navy-tinted dark overlay for chips/dropdowns/inset surfaces — reads as recessed against orange panels */
+}

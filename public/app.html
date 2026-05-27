@@ -7,48 +7,48 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/chartjs-plugin-datalabels/2.2.0/chartjs-plugin-datalabels.min.js"></script>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<link rel="stylesheet" href="/static/theme.css" />
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
-  :root{--bg:#fff;--bg-alt:#f8f9fb;--border:#a8b0bd;--text:#1a1a2e;--text-sec:#6b7280;--accent:#6366f1;--accent-light:rgba(99,102,241,.12);--danger:#f43f5e;--success:#10b981}
-  @media(prefers-color-scheme:dark){:root{--bg:#0f1117;--bg-alt:#1a1d27;--border:#4a5168;--text:#e5e7eb;--text-sec:#9ca3af}}
+  /* Color variables live in /static/theme.css — edit there for site-wide changes. */
   *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
   body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text);line-height:1.5}
-  button{cursor:pointer;font-family:inherit}select{font-family:inherit;color:var(--text);background:var(--bg)}option{background:var(--bg);color:var(--text)}
+  button{cursor:pointer;font-family:inherit}select{font-family:inherit;color:var(--text);background:var(--surface-inset)}option{background:#1F193D;color:#fff}
   .container{max-width:1600px;margin:0 auto;padding:16px}
-  .header{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;flex-wrap:wrap;gap:8px}
-  .logo{width:36px;height:36px;border-radius:10px;background:linear-gradient(135deg,#6366f1,#8b5cf6);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:14px}
-  .header-left{display:flex;align-items:center;gap:12px}.header-title{font-size:16px;font-weight:700}.header-sub{font-size:12px;color:var(--text-sec)}
-  .sel{padding:6px 10px;border-radius:8px;border:1px solid var(--border);font-size:13px}
+  .header{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;flex-wrap:wrap;gap:8px;color:var(--text-on-bg)}
+  .logo{width:36px;height:36px;border-radius:10px;background:linear-gradient(135deg,#82A467,#6e8e58);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:14px}
+  .header-left{display:flex;align-items:center;gap:12px}.header-title{font-size:16px;font-weight:700;color:var(--text-on-bg)}.header-sub{font-size:12px;color:#D1D5DB}
+  .sel{padding:6px 10px;border-radius:8px;border:1px solid var(--border);font-size:13px;background:var(--surface-inset);color:var(--text)}
   .btn{padding:8px 16px;border-radius:8px;border:none;font-size:13px;font-weight:500;transition:all .15s}
-  .btn-active{background:var(--accent);color:#fff}.btn-inactive{background:var(--bg-alt);color:var(--text)}
-  .btn-outline{background:var(--bg-alt);color:var(--text);border:1px solid var(--border);display:inline-flex;align-items:center;gap:4px;text-decoration:none;font-size:13px}
-  .chip{padding:5px 12px;border-radius:20px;font-size:12px;display:inline-flex;align-items:center;gap:4px;transition:all .15s;border:1px solid var(--border);background:var(--bg-alt);color:var(--text);cursor:pointer}
-  .chip.active{border:2px solid var(--accent);background:var(--accent-light);color:var(--accent);font-weight:600}
-  .panel{margin-bottom:16px;border:2px solid var(--border);border-radius:12px;overflow:hidden}
+  .btn-active{background:var(--accent);color:var(--accent-text)}.btn-inactive{background:var(--surface-inset);color:var(--text)}
+  .btn-outline{background:var(--surface-inset);color:var(--text);border:1px solid var(--border);display:inline-flex;align-items:center;gap:4px;text-decoration:none;font-size:13px}
+  .chip{padding:5px 12px;border-radius:20px;font-size:12px;display:inline-flex;align-items:center;gap:4px;transition:all .15s;border:1px solid var(--border);background:var(--surface-inset);color:var(--text);cursor:pointer}
+  .chip.active{border:2px solid var(--accent);background:var(--accent);color:var(--accent-text);font-weight:600}
+  .panel{margin-bottom:16px;border:2px solid var(--border);border-radius:12px;overflow:hidden;background:var(--bg-alt);color:var(--text)}
   .panel-header{width:100%;padding:10px 16px;background:var(--bg-alt);border:none;display:flex;align-items:center;justify-content:space-between;font-size:13px;font-weight:600;color:var(--text);cursor:pointer}
   .panel-body{padding:16px}
   .tabs{display:flex;border-bottom:1px solid var(--border);margin:-16px -16px 14px -16px}
   .tab{flex:1;padding:10px 8px;background:none;border:none;border-bottom:2px solid transparent;font-size:12px;font-weight:600;color:var(--text-sec);cursor:pointer;text-transform:uppercase;letter-spacing:.04em}
-  .tab.active{color:var(--accent);border-bottom-color:var(--accent)}
+  .tab.active{color:var(--accent-text);border-bottom-color:var(--accent);background:var(--accent)}
   .tab:hover:not(.active){color:var(--text)}
   .zip-input-row{display:flex;gap:6px;margin-bottom:10px;position:relative}
-  .zip-input{flex:1;padding:7px 10px;border:1px solid var(--border);border-radius:6px;font-size:13px;background:var(--bg);color:var(--text);font-family:monospace}
-  .ac-dropdown{position:absolute;top:100%;left:0;right:0;margin-top:2px;background:var(--bg);border:1px solid var(--border);border-radius:6px;max-height:240px;overflow-y:auto;z-index:50;box-shadow:0 4px 12px rgba(0,0,0,.08)}
+  .zip-input{flex:1;padding:7px 10px;border:1px solid var(--border);border-radius:6px;font-size:13px;background:var(--bg-chart);color:#1F193D;font-family:monospace}
+  .ac-dropdown{position:absolute;top:100%;left:0;right:0;margin-top:2px;background:#fff;color:#1F193D;border:1px solid var(--border);border-radius:6px;max-height:240px;overflow-y:auto;z-index:50;box-shadow:0 4px 12px rgba(0,0,0,.25)}
   .ac-dropdown.hidden{display:none}
-  .ac-item{padding:8px 12px;font-size:13px;cursor:pointer;border-bottom:1px solid var(--border)}
+  .ac-item{padding:8px 12px;font-size:13px;cursor:pointer;border-bottom:1px solid #e5e7eb;color:#1F193D}
   .ac-item:last-child{border-bottom:none}
-  .ac-item:hover,.ac-item.active{background:rgba(99,102,241,.10);color:var(--text)}
-  .ac-item .ac-tag{font-size:10px;padding:1px 6px;border-radius:3px;background:var(--bg-alt);color:var(--text-sec);margin-left:6px;font-weight:500}
-  .ac-item.no-data{color:var(--text-sec)}
+  .ac-item:hover,.ac-item.active{background:rgba(130,164,103,.18);color:#1F193D}
+  .ac-item .ac-tag{font-size:10px;padding:1px 6px;border-radius:3px;background:#1F193D;color:#fff;margin-left:6px;font-weight:500}
+  .ac-item.no-data{color:#6b7280}
   .ac-empty{padding:10px 12px;font-size:12px;color:var(--text-sec);text-align:center}
   .zip-input:focus{outline:none;border-color:var(--accent)}
   .zip-add-btn{padding:7px 12px;border:1px solid var(--accent);background:var(--accent);color:#fff;border-radius:6px;font-size:13px;font-weight:600;cursor:pointer}
   .zip-add-btn:hover{opacity:.9}
   .zip-error{font-size:11px;color:var(--danger);margin-bottom:8px;min-height:14px}
-  .zip-map{height:400px;border-radius:8px;border:1px solid var(--border);margin-bottom:10px;background:var(--bg-alt)}
+  .zip-map{height:400px;border-radius:8px;border:1px solid var(--border);margin-bottom:10px;background:var(--surface-inset)}
   .zip-reset-btn{font-size:11px;color:var(--text-sec);background:none;border:none;cursor:pointer;text-decoration:underline;padding:0}
   .zip-reset-btn:hover{color:var(--accent)}
-  .pro-pill{display:inline-block;font-size:9px;font-weight:700;padding:1px 5px;border-radius:3px;background:linear-gradient(135deg,#6366f1,#8b5cf6);color:#fff;letter-spacing:.04em;vertical-align:1px}
+  .pro-pill{display:inline-block;font-size:9px;font-weight:700;padding:1px 5px;border-radius:3px;background:linear-gradient(135deg,#82A467,#CB631C);color:#fff;letter-spacing:.04em;vertical-align:1px}
   /* Zip-locked styling: when user is on standard tier, dim and disable interactive zip controls */
   .zip-locked .zip-input,.zip-locked .zip-add-btn,.zip-locked #zip-map,.zip-locked #zip-reset-view,.zip-locked #clear-zips,.zip-locked #zip-chips{pointer-events:none;opacity:.5}
   .zip-locked .zip-input,.zip-locked .zip-add-btn{cursor:not-allowed}
@@ -56,20 +56,20 @@
   .chip-row{display:flex;gap:6px;flex-wrap:wrap}
   .link-btn{font-size:11px;background:none;border:none;cursor:pointer;font-weight:500}.link-accent{color:var(--accent)}.link-danger{color:var(--danger)}
   /* btn-action: small but clearly-a-button. Used for Select All / Clear Selection
-     above the chip rows. Color-coded by intent: accent for additive, danger for
-     destructive. Hover bumps the background to make the affordance obvious. */
-  .btn-action{font-size:12px;font-weight:600;padding:6px 12px;border-radius:6px;border:1px solid var(--border);background:var(--bg-alt);cursor:pointer;transition:background .15s,border-color .15s}
-  .btn-action:hover{background:var(--bg)}
-  .btn-action.btn-action-accent{color:var(--accent);border-color:var(--accent)}
-  .btn-action.btn-action-accent:hover{background:var(--accent-light)}
-  .btn-action.btn-action-danger{color:var(--danger);border-color:var(--danger)}
-  .btn-action.btn-action-danger:hover{background:rgba(244,63,94,.08)}
+     above the chip rows. Solid sage fill with navy text for high contrast;
+     danger variant stays outlined-only since it's a destructive action. */
+  .btn-action{font-size:12px;font-weight:600;padding:6px 12px;border-radius:6px;border:1px solid var(--border);background:var(--surface-inset);color:var(--text);cursor:pointer;transition:background .15s,border-color .15s}
+  .btn-action:hover{filter:brightness(0.92)}
+  .btn-action.btn-action-accent{background:var(--accent);color:var(--accent-text);border-color:var(--accent)}
+  .btn-action.btn-action-accent:hover{background:#6e8e58}
+  .btn-action.btn-action-danger{color:#fff;border-color:#5A1414;background:#7A1F1F}
+  .btn-action.btn-action-danger:hover{background:#5A1414}
   .chart-controls{display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap;align-items:flex-end}
-  .chart-box{background:#fff;border-radius:12px;padding:16px;border:1px solid var(--border)}
-  .file-selector{margin-bottom:16px;border:1px solid var(--border);border-radius:12px;overflow:hidden}
+  .chart-box{background:var(--bg-chart);border-radius:12px;padding:16px;border:1px solid var(--border)}
+  .file-selector{margin-bottom:16px;border:2px solid var(--border);border-radius:12px;overflow:hidden;background:var(--bg-alt);color:var(--text)}
   .file-list{display:flex;gap:8px;flex-wrap:wrap}
-  .file-btn{padding:8px 18px;border-radius:8px;font-size:13px;border:1px solid var(--border);background:var(--bg);color:var(--text);cursor:pointer;position:relative}
-  .file-btn.active{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:600}
+  .file-btn{padding:8px 18px;border-radius:8px;font-size:13px;border:1px solid var(--border);background:var(--surface-inset);color:var(--text);cursor:pointer;position:relative}
+  .file-btn.active{background:var(--accent);color:var(--accent-text);border-color:var(--accent);font-weight:600}
   #tooltip{position:fixed;z-index:9999;width:300px;background:var(--text);color:var(--bg);padding:10px 12px;border-radius:8px;font-size:12px;font-weight:400;line-height:1.55;white-space:normal;text-align:left;box-shadow:0 4px 12px rgba(0,0,0,.25);pointer-events:none;opacity:0;transition:opacity .12s}
   #tooltip.visible{opacity:1}
   #tooltip::before{content:"";position:absolute;left:50%;top:-6px;transform:translateX(-50%);border:6px solid transparent;border-bottom-color:var(--text);border-top:0}
@@ -101,7 +101,7 @@
     <div class="section-label">Residential Attribute Category</div>
     <div class="file-selector-row" style="display:flex;gap:20px;align-items:flex-start;flex-wrap:wrap">
       <div class="file-list" id="file-list" style="flex:1 1 auto;min-width:300px"><span style="color:var(--text-sec);font-size:13px">Loading files...</span></div>
-      <div id="file-description" style="flex:1 1 300px;min-width:280px;max-width:520px;font-size:13px;line-height:1.5;color:var(--text-sec);padding:8px 12px;border-left:3px solid var(--border);background:var(--bg-alt);border-radius:0 8px 8px 0;display:none"></div>
+      <div id="file-description" style="flex:1 1 300px;min-width:280px;max-width:520px;font-size:13px;line-height:1.5;color:#1F193D;padding:10px 14px;border-left:3px solid var(--accent);background:#fff;border-radius:0 8px 8px 0;display:none"></div>
     </div>
   </div></div>
 
@@ -115,7 +115,7 @@
   </div>
 
   <div id="manage-presets-modal" class="hidden" style="position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:1000;display:flex;align-items:center;justify-content:center;padding:20px">
-    <div style="background:var(--bg);border:1px solid var(--border);border-radius:12px;width:100%;max-width:500px;max-height:80vh;overflow:hidden;display:flex;flex-direction:column">
+    <div style="background:var(--bg-alt);color:var(--text);border:1px solid var(--border);border-radius:12px;width:100%;max-width:500px;max-height:80vh;overflow:hidden;display:flex;flex-direction:column">
       <div style="padding:16px 20px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between">
         <h3 style="font-size:16px;font-weight:700;margin:0">Manage Presets</h3>
         <button id="close-manage-modal" style="background:none;border:none;font-size:22px;color:var(--text-sec);cursor:pointer;line-height:1;padding:0">×</button>
@@ -217,7 +217,7 @@
             <div style="font-weight:600;margin-bottom:4px;display:flex;align-items:center;gap:6px;color:#b45309">⚠ Potential double-counting</div>
             <div id="city-overlap-text" style="color:var(--text-sec)"></div>
             <button id="show-overlap-zips" class="link-btn link-accent" style="font-size:11px;margin-top:4px">Show overlapping zip codes</button>
-            <pre id="city-overlap-list" class="hidden" style="font-size:10.5px;background:var(--bg);border:1px solid var(--border);border-radius:6px;padding:8px;margin-top:6px;max-height:140px;overflow:auto;white-space:pre-wrap;word-break:break-word"></pre>
+            <pre id="city-overlap-list" class="hidden" style="font-size:10.5px;background:var(--bg-chart);color:#1F193D;border:1px solid var(--border);border-radius:6px;padding:8px;margin-top:6px;max-height:140px;overflow:auto;white-space:pre-wrap;word-break:break-word"></pre>
           </div>
           <button id="copy-city-zips-btn" class="link-btn link-accent hidden" style="font-size:12px;padding:6px 10px;border:1px solid var(--accent);border-radius:6px;width:100%;text-align:center;margin-bottom:12px">Copy all implied zip codes</button>
         </div>
@@ -313,7 +313,10 @@
 // Color palette used for chart series. The first series gets COLORS[0]
 // (purple), second gets COLORS[1] (red), and so on. Chosen to be readable
 // against both light and dark backgrounds and to print well.
-const COLORS=["#6366f1","#f43f5e","#10b981","#f59e0b","#3b82f6","#8b5cf6","#ec4899","#14b8a6","#f97316","#06b6d4"];
+// Chart bar palette — brand-aligned colors. Sage (the button color) leads,
+// then burnt orange, then complementary muted tones that read on the white
+// chart canvas without clashing with the navy page or cream panels.
+const COLORS=["#82A467","#CB631C","#5C7A9C","#8E6E97","#A4825C","#6E8E58","#B97A45","#7E5C7C","#587890","#9B7340"];
 
 // Short month labels for chart axes. Index matches month-1 (so Jan = MN[0]).
 const MN=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
@@ -1122,7 +1125,7 @@ function renderClimatePanel(){
 function renderClimateMap(){
   const svg=$("cz-map");
   if(!svg)return;
-  const active="#6366f1";
+  const active="#CB631C";
   const inactive="#e2e5ea";
   const stroke="#fff";
   let html="";
@@ -1152,7 +1155,7 @@ function renderClimateMap(){
 function zipStyle(zip){
   const has=availableZipsSet.has(zip);
   const sel=stgZips.has(zip);
-  if(sel)return{fillColor:"#6366f1",fillOpacity:.55,color:"#4f46e5",weight:1.5};
+  if(sel)return{fillColor:"#CB631C",fillOpacity:.55,color:"#8A4310",weight:1.5};
   if(!has)return{fillColor:"#9ca3af",fillOpacity:.15,color:"#9ca3af",weight:.4};
   return{fillColor:"#cbd5e1",fillOpacity:.25,color:"#64748b",weight:.5};
 }
@@ -1224,7 +1227,7 @@ async function initZipMap(){
             // changes when the user switches data files.
             l.setTooltipContent(has?z:`${z} (no data)`);
             l.bringToFront();
-            l.setStyle({weight:2.5,color:"#1e1b4b"});
+            l.setStyle({weight:2.5,color:"#3D4D2E"});
             // Cursor signals that unavailable zips can't be selected
             const el=l.getElement();
             if(el)el.style.cursor=has?"pointer":"not-allowed";
@@ -1399,7 +1402,7 @@ function geoLayerStyle(kind, name){
   const isSelected = stg.has(name);
   const hasData = avail.has(name);
   if (isSelected) {
-    return { fillColor: "#6366f1", fillOpacity: 0.5, color: "#4f46e5", weight: 2 };
+    return { fillColor: "#CB631C", fillOpacity: 0.5, color: "#8A4310", weight: 2 };
   }
   if (hasData) {
     return { fillColor: "#9ca3af", fillOpacity: 0.2, color: "#6b7280", weight: 1 };
