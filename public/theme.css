@@ -1,25 +1,36 @@
 /* CBIR Data Explorer — shared color palette.
    Single source of truth for color variables used by both the explorer page
-   (app.html) and the server-rendered pages (login, register, admin, help,
-   terms, landing, emails). Edit this file to change colors site-wide.
+   (app.html) and the server-rendered pages. Edit this file to change colors
+   site-wide.
 
-   Palette: navy page background, burnt orange panels (CBIR brand), sage
-   buttons with navy labels. White text on the orange panels for contrast.
-   Same in both light/dark modes since the palette is dark-by-design. */
+   Palette: navy page background, soft golden-yellow panels (softened brand
+   orange), sage green for selectable interactive elements, darker sage for
+   active/selected states. Same in both light/dark modes. */
 
 :root {
-  --bg:           #1F193D;                /* page background (navy) */
-  --bg-alt:       #CB631C;                /* panel background (burnt orange — brand) */
-  --bg-chart:     #FFFFFF;                /* chart canvas stays white for bar legibility */
-  --border:       #8A4310;                /* deeper orange border that frames panels */
-  --text:         #FFFFFF;                /* white text on burnt-orange panels */
-  --text-sec:     #FFF1E0;                /* slightly warmer white for secondary text; AA Large only — relies on size/weight for differentiation */
-  --text-on-bg:   #FFFFFF;                /* text directly on navy page bg */
-  --accent:       #82A467;                /* sage — buttons and interactive elements */
-  --accent-light: rgba(130,164,103,.28);
-  --accent-text:  #1F193D;                /* navy text on sage buttons */
-  --danger:       #7A1F1F;                /* deep brick red — reads on orange */
-  --success:      #82A467;                /* sage doubles as success */
-  --warning:      #FFE082;                /* warm yellow for warnings (orange would be invisible) */
-  --surface-inset: rgba(31,25,61,.18);    /* navy-tinted dark overlay for chips/dropdowns/inset surfaces — reads as recessed against orange panels */
+  --bg:                  #1F193D;            /* page background (navy) */
+  --bg-alt:              #FDC453;            /* panel background (soft golden yellow) */
+  --bg-chart:            #FFFFFF;            /* chart canvas stays white for bar legibility */
+  --border:              #B88416;            /* deep golden border, harmonizes with panel */
+  --text:                #1F193D;            /* navy text reads strongly on the golden panels */
+  --text-sec:            #4B5563;            /* slate for secondary text on golden panels */
+  --text-on-bg:          #FFFFFF;            /* text directly on navy page bg */
+
+  /* Two-tier accent system for selectable buttons & chips:
+     --accent is what selectable-but-not-selected items look like (light sage with a
+     strong border so they're visible on the yellow panel).
+     --accent-active is what currently-selected items look like (darker sage,
+     filled, with white text). The contrast between the two states is what
+     communicates "this one is picked." */
+  --accent:              #82A467;            /* sage — offers selection */
+  --accent-text:         #1F193D;            /* navy text on light sage */
+  --accent-active:       #5A7644;            /* darker sage — currently selected */
+  --accent-active-text:  #FFFFFF;            /* white text on darker sage */
+  --accent-light:        rgba(130,164,103,.28);
+
+  --danger:              #7A1F1F;            /* deep brick red */
+  --success:             #82A467;            /* sage doubles as success */
+  --warning:             #E67E22;            /* warmer orange for warnings (must contrast vs yellow panel) */
+
+  --surface-inset:       rgba(120,80,20,.12); /* darkened yellow overlay for inputs/dropdowns; recedes against the panel */
 }

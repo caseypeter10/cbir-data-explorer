@@ -22,14 +22,15 @@
   .btn{padding:8px 16px;border-radius:8px;border:none;font-size:13px;font-weight:500;transition:all .15s}
   .btn-active{background:var(--accent);color:var(--accent-text)}.btn-inactive{background:var(--surface-inset);color:var(--text)}
   .btn-outline{background:var(--surface-inset);color:var(--text);border:1px solid var(--border);display:inline-flex;align-items:center;gap:4px;text-decoration:none;font-size:13px}
-  .chip{padding:5px 12px;border-radius:20px;font-size:12px;display:inline-flex;align-items:center;gap:4px;transition:all .15s;border:1px solid var(--border);background:var(--surface-inset);color:var(--text);cursor:pointer}
-  .chip.active{border:2px solid var(--accent);background:var(--accent);color:var(--accent-text);font-weight:600}
+  .chip{padding:5px 12px;border-radius:20px;font-size:12px;display:inline-flex;align-items:center;gap:4px;transition:all .15s;border:1.5px solid var(--accent-active);background:var(--accent);color:var(--accent-text);cursor:pointer;font-weight:500}
+  .chip:hover:not(.active){filter:brightness(0.95)}
+  .chip.active{border:2px solid var(--accent-active);background:var(--accent-active);color:var(--accent-active-text);font-weight:700}
   .panel{margin-bottom:16px;border:2px solid var(--border);border-radius:12px;overflow:hidden;background:var(--bg-alt);color:var(--text)}
   .panel-header{width:100%;padding:10px 16px;background:var(--bg-alt);border:none;display:flex;align-items:center;justify-content:space-between;font-size:13px;font-weight:600;color:var(--text);cursor:pointer}
   .panel-body{padding:16px}
   .tabs{display:flex;border-bottom:1px solid var(--border);margin:-16px -16px 14px -16px}
   .tab{flex:1;padding:10px 8px;background:none;border:none;border-bottom:2px solid transparent;font-size:12px;font-weight:600;color:var(--text-sec);cursor:pointer;text-transform:uppercase;letter-spacing:.04em}
-  .tab.active{color:var(--accent-text);border-bottom-color:var(--accent);background:var(--accent)}
+  .tab.active{color:var(--accent-active-text);border-bottom-color:var(--accent-active);background:var(--accent-active)}
   .tab:hover:not(.active){color:var(--text)}
   .zip-input-row{display:flex;gap:6px;margin-bottom:10px;position:relative}
   .zip-input{flex:1;padding:7px 10px;border:1px solid var(--border);border-radius:6px;font-size:13px;background:var(--bg-chart);color:#1F193D;font-family:monospace}
@@ -42,7 +43,8 @@
   .ac-item.no-data{color:#6b7280}
   .ac-empty{padding:10px 12px;font-size:12px;color:var(--text-sec);text-align:center}
   .zip-input:focus{outline:none;border-color:var(--accent)}
-  .zip-add-btn{padding:7px 12px;border:1px solid var(--accent);background:var(--accent);color:#fff;border-radius:6px;font-size:13px;font-weight:600;cursor:pointer}
+  .zip-add-btn{padding:7px 12px;border:1.5px solid var(--accent-active);background:var(--accent);color:var(--accent-text);border-radius:6px;font-size:13px;font-weight:600;cursor:pointer}
+  .zip-add-btn:hover{background:var(--accent-active);color:var(--accent-active-text)}
   .zip-add-btn:hover{opacity:.9}
   .zip-error{font-size:11px;color:var(--danger);margin-bottom:8px;min-height:14px}
   .zip-map{height:400px;border-radius:8px;border:1px solid var(--border);margin-bottom:10px;background:var(--surface-inset)}
@@ -60,21 +62,21 @@
      danger variant stays outlined-only since it's a destructive action. */
   .btn-action{font-size:12px;font-weight:600;padding:6px 12px;border-radius:6px;border:1px solid var(--border);background:var(--surface-inset);color:var(--text);cursor:pointer;transition:background .15s,border-color .15s}
   .btn-action:hover{filter:brightness(0.92)}
-  .btn-action.btn-action-accent{background:var(--accent);color:var(--accent-text);border-color:var(--accent)}
-  .btn-action.btn-action-accent:hover{background:#6e8e58}
+  .btn-action.btn-action-accent{background:var(--accent);color:var(--accent-text);border:1.5px solid var(--accent-active)}
+  .btn-action.btn-action-accent:hover{background:var(--accent-active);color:var(--accent-active-text)}
   .btn-action.btn-action-danger{color:#fff;border-color:#5A1414;background:#7A1F1F}
   .btn-action.btn-action-danger:hover{background:#5A1414}
   .chart-controls{display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap;align-items:flex-end}
   .chart-box{background:var(--bg-chart);border-radius:12px;padding:16px;border:1px solid var(--border)}
   .file-selector{margin-bottom:16px;border:2px solid var(--border);border-radius:12px;overflow:hidden;background:var(--bg-alt);color:var(--text)}
   .file-list{display:flex;gap:8px;flex-wrap:wrap}
-  .file-btn{padding:8px 18px;border-radius:8px;font-size:13px;border:1px solid var(--border);background:var(--surface-inset);color:var(--text);cursor:pointer;position:relative}
-  .file-btn.active{background:var(--accent);color:var(--accent-text);border-color:var(--accent);font-weight:600}
+  .file-btn{padding:8px 18px;border-radius:8px;font-size:13px;border:1.5px solid var(--accent-active);background:var(--accent);color:var(--accent-text);cursor:pointer;position:relative;font-weight:600}
+  .file-btn:hover:not(.active){filter:brightness(0.95)}
+  .file-btn.active{background:var(--accent-active);color:var(--accent-active-text);border-color:var(--accent-active);font-weight:700}
   #tooltip{position:fixed;z-index:9999;width:300px;background:var(--text);color:var(--bg);padding:10px 12px;border-radius:8px;font-size:12px;font-weight:400;line-height:1.55;white-space:normal;text-align:left;box-shadow:0 4px 12px rgba(0,0,0,.25);pointer-events:none;opacity:0;transition:opacity .12s}
   #tooltip.visible{opacity:1}
   #tooltip::before{content:"";position:absolute;left:50%;top:-6px;transform:translateX(-50%);border:6px solid transparent;border-bottom-color:var(--text);border-top:0}
-  .file-btn:hover:not(.active){border-color:var(--accent)}
-  .badge{display:inline-block;border-radius:10px;padding:1px 8px;font-size:11px;color:#fff}.badge-accent{background:var(--accent)}.badge-warn{background:#f59e0b}
+  .badge{display:inline-block;border-radius:10px;padding:1px 8px;font-size:11px;color:#fff}.badge-accent{background:var(--accent-active)}.badge-warn{background:var(--warning)}
   .loading-msg{padding:40px;text-align:center;color:var(--text-sec);font-size:14px}
   .hidden{display:none !important}
   .spinner-sm{display:inline-block;width:14px;height:14px;border:2px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin .6s linear infinite;vertical-align:middle;margin-right:6px}
@@ -1125,7 +1127,7 @@ function renderClimatePanel(){
 function renderClimateMap(){
   const svg=$("cz-map");
   if(!svg)return;
-  const active="#CB631C";
+  const active="#5A7644";
   const inactive="#e2e5ea";
   const stroke="#fff";
   let html="";
@@ -1155,7 +1157,7 @@ function renderClimateMap(){
 function zipStyle(zip){
   const has=availableZipsSet.has(zip);
   const sel=stgZips.has(zip);
-  if(sel)return{fillColor:"#CB631C",fillOpacity:.55,color:"#8A4310",weight:1.5};
+  if(sel)return{fillColor:"#5A7644",fillOpacity:.55,color:"#3D4D2E",weight:1.5};
   if(!has)return{fillColor:"#9ca3af",fillOpacity:.15,color:"#9ca3af",weight:.4};
   return{fillColor:"#cbd5e1",fillOpacity:.25,color:"#64748b",weight:.5};
 }
@@ -1402,7 +1404,7 @@ function geoLayerStyle(kind, name){
   const isSelected = stg.has(name);
   const hasData = avail.has(name);
   if (isSelected) {
-    return { fillColor: "#CB631C", fillOpacity: 0.5, color: "#8A4310", weight: 2 };
+    return { fillColor: "#5A7644", fillOpacity: 0.5, color: "#3D4D2E", weight: 2 };
   }
   if (hasData) {
     return { fillColor: "#9ca3af", fillOpacity: 0.2, color: "#6b7280", weight: 1 };
@@ -1991,9 +1993,28 @@ function renderChart(result){
           textStrokeWidth:type==="pie"?0:3
         }
       },
-      ...(type!=="pie"?{scales:{x:{ticks:{maxRotation:45,color:"#000"},grid:{offset:true}},y:{beginAtZero:true,ticks:{color:"#000"},title:{display:true,text:"# of homes",color:"#000",font:{size:12,weight:"600"}}}}}:{}),
+      ...(type!=="pie"?{scales:{x:{ticks:{maxRotation:45,color:"#000"},grid:{offset:true}},y:{beginAtZero:true,ticks:{color:"#000"},title:{display:true,text:yAxisTitle(currentFile),color:"#000",font:{size:12,weight:"600"}}}}}:{}),
     }
   });
+}
+
+// Y-axis label varies by table. Most tables are one-record-per-home (so
+// "# of Homes" reads accurately). HVAC counts systems (a home may have
+// multiple), fenestration counts windows, insulation counts wall/ceiling
+// assemblies. Falling back to "# of Records" for anything not listed keeps
+// the label honest if a new table is added later.
+function yAxisTitle(table){
+  const labels={
+    hvac:"Number of HVAC Systems",
+    fenestration:"Number of Windows",
+    insulation:"Number of Assemblies",
+    blower_door:"Number of Homes",
+    water_heating_combined:"Number of Water Heaters",
+    solar_pv:"Number of Homes",
+    battery:"Number of Homes",
+    all_electric:"Number of Homes",
+  };
+  return labels[table]||"Number of Records";
 }
 
 // ── Events ──────────────────────────────────────────────────
