@@ -129,7 +129,7 @@
   </div>
 
   <div id="time-panel" class="panel hidden" style="margin-bottom:16px">
-    <button class="panel-header" id="time-toggle"><span>Time Filter <span id="time-badge" class="badge badge-accent hidden"></span><span id="time-pending" class="badge badge-warn hidden">unsaved</span></span><span id="time-arrow">▾</span></button>
+    <div class="panel-header" id="time-toggle" style="cursor:default"><span>Time Filter <span id="time-badge" class="badge badge-accent hidden"></span><span id="time-pending" class="badge badge-warn hidden">unsaved</span></span></div>
     <div class="panel-body" id="time-body">
       <div class="tabs" style="margin:-16px -16px 14px -16px">
         <button class="tab active" id="time-mode-quarters" data-mode="quarters">Quarters</button>
@@ -168,7 +168,7 @@
     </div>
 
     <div id="location-panel" class="panel hidden" style="flex:1 1 0;min-width:280px;align-self:stretch;margin-bottom:0">
-      <button class="panel-header" id="location-toggle"><span>Location Filter <span id="location-badge" class="badge badge-accent hidden"></span><span id="location-pending" class="badge badge-warn hidden">unsaved</span></span><span id="location-arrow">▾</span></button>
+      <div class="panel-header" id="location-toggle" style="cursor:default"><span>Location Filter <span id="location-badge" class="badge badge-accent hidden"></span><span id="location-pending" class="badge badge-warn hidden">unsaved</span></span></div>
       <div class="panel-body" id="location-body">
         <div class="tabs">
           <button class="tab" id="tab-climate" data-tab="climate">Climate Zone</button>
@@ -1231,6 +1231,21 @@ async function initZipMap(){
   // Visibility change — covers switching browser tabs entirely.
   document.addEventListener("visibilitychange",()=>{if(document.hidden)resetZipHover();});
   try{
+    // State outline backdrop — render the counties geojson with no fill,
+    // just a thin border. The cumulative effect outlines California and
+    // gives users a geographic anchor even in areas with no zip polygons.
+    // Non-interactive so it doesn't intercept clicks meant for zip layers.
+    try{
+      const sr=await fetch("/static/ca-counties.geojson");
+      const sgj=await sr.json();
+      L.geoJSON(sgj,{
+        style:{fillOpacity:0,color:"#1F193D",weight:1,opacity:.35},
+        interactive:false,
+      }).addTo(zipMap);
+    }catch(e){
+      console.warn("State outline backdrop failed to load",e);
+    }
+
     const r=await fetch("/static/ca-zips.geojson");
     const gj=await r.json();
     allZipFeatures=gj;
@@ -1480,6 +1495,22 @@ async function initGeoMap(kind){
   document.addEventListener("visibilitychange", () => { if (document.hidden) resetGeoHover(); });
 
   try {
+    // For the city map, add a state outline backdrop so users can see where
+    // California is even in areas without city polygons. The county map
+    // doesn't need this — its features already cover the whole state.
+    if (kind === "city") {
+      try {
+        const sr = await fetch("/static/ca-counties.geojson");
+        const sgj = await sr.json();
+        L.geoJSON(sgj, {
+          style: { fillOpacity: 0, color: "#1F193D", weight: 1, opacity: .35 },
+          interactive: false,
+        }).addTo(cfg.map);
+      } catch (e) {
+        console.warn("State outline backdrop failed to load", e);
+      }
+    }
+
     const res = await fetch(cfg.file);
     if (!res.ok) throw new Error("Failed to fetch " + cfg.file);
     const data = await res.json();
@@ -2092,8 +2123,9 @@ $("download-chart").onclick=()=>{
   link.click();
 };
 
-$("time-toggle").onclick=()=>{const b=$("time-body");b.classList.toggle("hidden");$("time-arrow").textContent=b.classList.contains("hidden")?"▸":"▾";};
-$("location-toggle").onclick=()=>{const b=$("location-body");b.classList.toggle("hidden");$("location-arrow").textContent=b.classList.contains("hidden")?"▸":"▾";if(activeLocationTab==="zip"&&zipMap)setTimeout(()=>zipMap.invalidateSize(),50);};
+// Time and Location panel headers are no longer collapsible — their toggle
+// handlers were removed. switchLocationTab() handles the zip map's
+// invalidateSize call when needed (it's no longer triggered by un-collapse).
 // ============================================================================
 //  Auto-apply: staged state flows to applied state immediately
 // ============================================================================
