@@ -105,7 +105,7 @@
     <div class="section-label">Residential Attribute Category</div>
     <div class="file-selector-row" style="display:flex;gap:20px;align-items:flex-start;flex-wrap:wrap">
       <div class="file-list" id="file-list" style="flex:1 1 auto;min-width:300px"><span style="color:var(--text-sec);font-size:13px">Loading files...</span></div>
-      <div id="file-description" style="flex:1 1 300px;min-width:280px;max-width:520px;font-size:13px;line-height:1.5;color:#1F193D;padding:10px 14px;border-left:3px solid var(--accent);background:#fff;border-radius:0 8px 8px 0;display:none"></div>
+      <div id="file-description" style="flex:1 1 300px;min-width:280px;max-width:520px;font-size:13px;line-height:1.5;color:var(--accent-text);padding:12px 16px;border:1.5px solid var(--accent-active);background:var(--accent);border-radius:8px;font-weight:500;display:none"></div>
     </div>
   </div></div>
 
@@ -368,6 +368,17 @@ let firstMetaLoadDone=false;  // tracks whether the initial loadMeta() has finis
 let zipMap=null,zipGeoLayer=null,allZipFeatures=null,availableZipsSet=new Set();
 let userTier="standard"; // populated from /api/me
 let pendingPresetAfterFileChange=null;
+
+// Tracks whether the browser window currently has focus. Used to suppress
+// map polygon tooltips when the user has switched to another application —
+// browsers don't reliably fire mouseout when focus is lost, which can leave
+// tooltips stuck on screen. By refusing to OPEN them in the first place
+// when focus is gone, we avoid the bug entirely.
+let hasFocus = typeof document!=="undefined" ? document.hasFocus() : true;
+if(typeof window!=="undefined"){
+  window.addEventListener("focus",()=>{hasFocus=true;});
+  window.addEventListener("blur",()=>{hasFocus=false;});
+}
 
 // Tracks which preset (if any) is currently loaded. Set when the user
 // picks a preset from the dropdown; cleared when they make any change
@@ -1242,6 +1253,10 @@ async function initZipMap(){
             applyLocation();
           },
           mouseover:e=>{
+            // Don't open tooltips/highlights while the app isn't in focus —
+            // browsers can fail to fire mouseout in that state, leaving them
+            // stuck on screen.
+            if(!hasFocus)return;
             const l=e.target;
             const z=feature.properties.zip;
             const has=availableZipsSet.has(z);
@@ -1488,6 +1503,9 @@ async function initGeoMap(kind){
           applyLocation();
         });
         layer.on("mouseover", () => {
+          // Same focus guard as the zip map — don't open tooltips while
+          // the app isn't in focus, since mouseout may not fire to close them.
+          if (!hasFocus) return;
           // Refresh tooltip + cursor based on current availability
           const avail = cfg.available();
           const has = avail.has(name);
