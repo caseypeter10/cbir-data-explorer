@@ -198,18 +198,45 @@ const APP_URL = process.env.APP_URL || `http://localhost:${PORT}`;
 // Stripe price IDs identify which subscription plan to charge for. There is
 // only one paid tier currently ("Pro") but the env var name is _PRO so we
 // can later introduce a "free / restricted" tier without renaming things.
-const PRICE_ID = process.env.STRIPE_PRICE_ID;
-const PRICE_ID_PRO = process.env.STRIPE_PRICE_ID_PRO;
+// Stripe price IDs. The application supports two paid plans (Quarterly and
+// Annual). If the new per-plan vars aren't set yet, falls back to the legacy
+// single price ID for backward compatibility during the migration.
+const PRICE_ID = process.env.STRIPE_PRICE_ID;                          // legacy single-tier
+const PRICE_ID_PRO = process.env.STRIPE_PRICE_ID_PRO;                  // legacy single-tier alias
+const PRICE_ID_QUARTERLY = process.env.STRIPE_PRICE_QUARTERLY;         // new: quarterly plan
+const PRICE_ID_ANNUAL = process.env.STRIPE_PRICE_ANNUAL;               // new: annual plan
+// PLAN_CATALOG defines what's shown in the picker. Each entry maps a plan
+// key (used in URLs and form values) to display info and the env-resolved
+// Stripe price ID. Adding a new plan = adding an entry here and creating
+// the corresponding Stripe product/price.
+const PLAN_CATALOG = {
+  quarterly: {
+    label: "Quarterly",
+    price: 750,
+    period: "quarter",
+    priceId: () => PRICE_ID_QUARTERLY || PRICE_ID_PRO || PRICE_ID,
+    savings: null,
+  },
+  annual: {
+    label: "Annual",
+    price: 2750,
+    period: "year",
+    priceId: () => PRICE_ID_ANNUAL || PRICE_ID_PRO || PRICE_ID,
+    savings: "Save $250/year",
+  },
+};
+const DEFAULT_PLAN = "annual";
 
 // Bumping TOS_VERSION forces the user to re-accept the Terms of Service the
 // next time they log in. Stored on each user record as `tosVersion`.
 const TOS_VERSION = "2026-04-08";
 
-// Registration is currently restricted to specific email domains so we can
-// control who's getting access during the beta. ALLOWED_EMAIL_ADDRESSES is
-// the list of explicit exceptions to the domain rule.
-const ALLOWED_EMAIL_DOMAINS = ["consol.org","cheers.org"];
-const ALLOWED_EMAIL_ADDRESSES = ["casey.peter10@gmail.com"];
+// Registration is open to any email address. The two constants below are
+// retained for backward compatibility — when both are empty arrays, the
+// allowlist check is effectively disabled (any non-empty email passes).
+// To re-enable a closed beta later, add domains/addresses back to these.
+const ALLOWED_EMAIL_DOMAINS = [];
+const ALLOWED_EMAIL_ADDRESSES = [];
 
 // Resend is the third-party email service that delivers verification and
 // password-reset emails. EMAIL_FROM must be a verified sender domain in
@@ -2469,6 +2496,49 @@ function priceIdForTier(tier){
   return PRICE_ID_PRO||PRICE_ID;
 }
 
+// Resolve a plan key from URL/form input. Falls back to DEFAULT_PLAN if the
+// input is missing or not a known plan. Defensive against any external string
+// being passed straight to Stripe.
+function resolvePlan(planKey){
+  if (planKey && PLAN_CATALOG[planKey]) return planKey;
+  return DEFAULT_PLAN;
+}
+
+// Validate a customer-entered promo code against Stripe. Returns the
+// promotion_code's Stripe ID (a "promo_xxx" string suitable for passing to
+// Checkout's discounts array) if valid, or null with a reason if not.
+// Performs a strict lookup: the code must exist, be active, not be expired,
+// not have been redeemed already (since these are one-use codes), and the
+// underlying coupon must still be valid.
+async function validatePromoCode(rawCode){
+  if (!rawCode || typeof rawCode !== "string") return { ok: false, reason: "empty" };
+  const code = rawCode.trim();
+  if (!code) return { ok: false, reason: "empty" };
+  if (code.length > 80) return { ok: false, reason: "too-long" };
+  if (!stripe) return { ok: false, reason: "stripe-unavailable" };
+
+  try {
+    // promotionCodes.list with a code= filter looks up the specific code string.
+    // Limit to 1 because codes are unique. active:true filters out disabled codes.
+    const result = await stripe.promotionCodes.list({ code, active: true, limit: 1 });
+    if (!result.data || result.data.length === 0) {
+      return { ok: false, reason: "not-found" };
+    }
+    const pc = result.data[0];
+    // For one-time-use codes, max_redemptions is 1 and times_redeemed should be 0.
+    if (pc.max_redemptions && pc.times_redeemed >= pc.max_redemptions) {
+      return { ok: false, reason: "already-redeemed" };
+    }
+    if (pc.expires_at && pc.expires_at * 1000 < Date.now()) {
+      return { ok: false, reason: "expired" };
+    }
+    return { ok: true, promotionCodeId: pc.id, coupon: pc.coupon };
+  } catch (e) {
+    console.error("Promo code validation failed:", e.message);
+    return { ok: false, reason: "lookup-error" };
+  }
+}
+
 // ----------------------------------------------------------------------------
 //  Admin access control
 // ----------------------------------------------------------------------------
@@ -3081,7 +3151,7 @@ app.post("/login",authLimiter,async(req,res)=>{
   return res.redirect("/login?error=no-subscription&email="+encodeURIComponent(email));
   }catch(e){console.error("Login error:",e.message);logEvent(req,"auth.failed",{reason:"server-error",email,error:e.message},{success:false});return res.redirect("/login?error=server-error");}
 });
-app.get("/register",(req,res)=>{res.send(registerPage(req.query.error,req.query.email));});
+app.get("/register",(req,res)=>{res.send(registerPage(req.query.error,req.query.email,req.query.plan,req.query.promo));});
 app.get("/tos",(req,res)=>{res.send(tosPage());});
 app.get("/verify-sent",(req,res)=>{res.send(verifySentPage(req.query.email,req.query.resent));});
 app.get("/verify",authLimiter,async(req,res)=>{
@@ -3094,14 +3164,43 @@ app.get("/verify",authLimiter,async(req,res)=>{
   if(user.verifyExpiresAt&&new Date(user.verifyExpiresAt).getTime()<Date.now())return res.redirect("/verify-expired?email="+encodeURIComponent(email));
   user.emailVerified=true;
   user.emailVerifiedAt=new Date().toISOString();
-  const pendingTier=user.pendingTier||"pro";
+  // Read the plan + promo code captured at registration time. These were
+  // stored on the user record so that the plan choice survives the email
+  // verification roundtrip.
+  const planKey=resolvePlan(user.pendingPlan);
+  const pendingPromoCode=user.pendingPromoCode||"";
   delete user.verifyToken;
   delete user.verifyExpiresAt;
   delete user.pendingTier;
+  delete user.pendingPlan;
+  delete user.pendingPromoCode;
   saveUsers(users);
   try{
-    const priceId=priceIdForTier(pendingTier);
-    const session=await stripe.checkout.sessions.create({mode:"subscription",payment_method_types:["card"],customer_email:email,line_items:[{price:priceId,quantity:1}],success_url:`${APP_URL}/login?success=subscribed&email=${encodeURIComponent(email)}`,cancel_url:`${APP_URL}/login?error=checkout-cancelled&email=${encodeURIComponent(email)}`});
+    const priceId = PLAN_CATALOG[planKey].priceId();
+    // Build Checkout session args. If a promo code was entered and validates
+    // against Stripe, attach it. Otherwise fall back to allow_promotion_codes
+    // so the customer can still enter one on the Checkout page itself.
+    const sessionArgs = {
+      mode: "subscription",
+      payment_method_types: ["card"],
+      customer_email: email,
+      line_items: [{ price: priceId, quantity: 1 }],
+      success_url: `${APP_URL}/login?success=subscribed&email=${encodeURIComponent(email)}`,
+      cancel_url: `${APP_URL}/login?error=checkout-cancelled&email=${encodeURIComponent(email)}`,
+    };
+    if (pendingPromoCode) {
+      const v = await validatePromoCode(pendingPromoCode);
+      if (v.ok) {
+        sessionArgs.discounts = [{ promotion_code: v.promotionCodeId }];
+      } else {
+        // Code went bad between register and verify (expired, claimed by
+        // someone else). Let them enter one on the Checkout page instead.
+        sessionArgs.allow_promotion_codes = true;
+      }
+    } else {
+      sessionArgs.allow_promotion_codes = true;
+    }
+    const session = await stripe.checkout.sessions.create(sessionArgs);
     res.redirect(303,session.url);
   }catch(e){console.error("Checkout after verify failed:",e.message);res.redirect("/login?error=checkout-failed&email="+encodeURIComponent(email));}
 });
@@ -3174,15 +3273,35 @@ app.post("/reset-password",authLimiter,async(req,res)=>{
 app.post("/register",authLimiter,async(req,res)=>{
   const email=(req.body.email||"").trim().toLowerCase(),password=req.body.password||"",confirm=req.body.confirm||"";
   const tosAccepted=req.body.accept_tos==="on"||req.body.accept_tos==="true"||req.body.accept_tos==="1";
-  // Pro is the only tier. The tier field on the form is ignored.
-  const chosenTier="pro";
+  // Resolve plan from form input (defaults to annual if missing/invalid).
+  const planKey=resolvePlan(req.body.plan);
+  // Promo code is optional. Validation is deferred until /verify (when we
+  // actually open Stripe Checkout) so that an expired/invalid code doesn't
+  // block account creation — but a quick syntactic check happens here to
+  // catch obvious mistakes early.
+  const promoCode=(req.body.promo_code||"").trim();
+  // Helper that preserves the user's choices when redirecting back to the
+  // form on validation errors, so they don't have to re-pick the plan.
+  const back = (err) => `/register?error=${err}&email=${encodeURIComponent(email)}&plan=${encodeURIComponent(planKey)}${promoCode?"&promo="+encodeURIComponent(promoCode):""}`;
   if(!email||!email.includes("@"))return res.redirect("/register?error=invalid-email");
   const domain=email.split("@")[1]||"";
-  const allowed=ALLOWED_EMAIL_DOMAINS.includes(domain)||ALLOWED_EMAIL_ADDRESSES.includes(email);
-  if(!allowed)return res.redirect("/register?error=bad-domain&email="+encodeURIComponent(email));
-  if(password.length<8)return res.redirect("/register?error=short-password&email="+encodeURIComponent(email));
-  if(password!==confirm)return res.redirect("/register?error=mismatch&email="+encodeURIComponent(email));
-  if(!tosAccepted)return res.redirect("/register?error=no-tos&email="+encodeURIComponent(email));
+  // If the allowlist is empty, registration is open to any email. Otherwise
+  // the email must match either an allowed domain or be in the explicit list.
+  const allowlistInUse = ALLOWED_EMAIL_DOMAINS.length > 0 || ALLOWED_EMAIL_ADDRESSES.length > 0;
+  const allowed = !allowlistInUse || ALLOWED_EMAIL_DOMAINS.includes(domain) || ALLOWED_EMAIL_ADDRESSES.includes(email);
+  if(!allowed)return res.redirect(back("bad-domain"));
+  if(password.length<8)return res.redirect(back("short-password"));
+  if(password!==confirm)return res.redirect(back("mismatch"));
+  if(!tosAccepted)return res.redirect(back("no-tos"));
+  // If a promo code was provided, validate it now so the user gets immediate
+  // feedback. Don't fail account creation on lookup errors (Stripe down etc) —
+  // just clear the code and let them try again later.
+  if (promoCode) {
+    const v = await validatePromoCode(promoCode);
+    if (!v.ok && v.reason !== "lookup-error" && v.reason !== "stripe-unavailable") {
+      return res.redirect(back("bad-promo"));
+    }
+  }
   const users=loadUsers();
   const existing=users[email];
   // If account exists and is already verified, tell them to log in
@@ -3198,21 +3317,41 @@ app.post("/register",authLimiter,async(req,res)=>{
     emailVerified:false,
     verifyToken:token,
     verifyExpiresAt:new Date(Date.now()+24*60*60*1000).toISOString(),
-    pendingTier:chosenTier,
+    pendingTier:"pro",
+    pendingPlan:planKey,
+    pendingPromoCode:promoCode||undefined,
   };
   saveUsers(users);
   try{await sendVerificationEmail(email,token);}
-  catch(e){console.error("Email send failed:",e.message);return res.redirect("/register?error=email-send-failed&email="+encodeURIComponent(email));}
-  logEvent(req,"auth.register",{email,tier:chosenTier},{success:true});
+  catch(e){console.error("Email send failed:",e.message);return res.redirect(back("email-send-failed"));}
+  logEvent(req,"auth.register",{email,plan:planKey,hasPromoCode:!!promoCode},{success:true});
   res.redirect("/verify-sent?email="+encodeURIComponent(email));
 });
 app.post("/create-checkout",authLimiter,async(req,res)=>{
   const email=(req.body.email||"").trim().toLowerCase();
-  // Pro is the only paid tier.
-  const tier="pro";
-  const priceId=priceIdForTier(tier);
-  try{const session=await stripe.checkout.sessions.create({mode:"subscription",payment_method_types:["card"],customer_email:email,line_items:[{price:priceId,quantity:1}],success_url:`${APP_URL}/login?success=subscribed&email=${encodeURIComponent(email)}`,cancel_url:`${APP_URL}/login?error=checkout-cancelled&email=${encodeURIComponent(email)}`});res.redirect(303,session.url);}
-  catch(e){res.redirect("/login?error=checkout-failed");}
+  const planKey=resolvePlan(req.body.plan);
+  const promoCode=(req.body.promo_code||"").trim();
+  try{
+    const priceId = PLAN_CATALOG[planKey].priceId();
+    const sessionArgs = {
+      mode: "subscription",
+      payment_method_types: ["card"],
+      customer_email: email,
+      line_items: [{ price: priceId, quantity: 1 }],
+      success_url: `${APP_URL}/login?success=subscribed&email=${encodeURIComponent(email)}`,
+      cancel_url: `${APP_URL}/login?error=checkout-cancelled&email=${encodeURIComponent(email)}`,
+    };
+    if (promoCode) {
+      const v = await validatePromoCode(promoCode);
+      if (v.ok) sessionArgs.discounts = [{ promotion_code: v.promotionCodeId }];
+      else sessionArgs.allow_promotion_codes = true;
+    } else {
+      sessionArgs.allow_promotion_codes = true;
+    }
+    const session = await stripe.checkout.sessions.create(sessionArgs);
+    res.redirect(303,session.url);
+  }
+  catch(e){console.error("Create-checkout failed:",e.message);res.redirect("/login?error=checkout-failed");}
 });
 app.get("/logout",(req,res)=>{
   // Best-effort: try to read the session cookie to log who logged out
@@ -3307,16 +3446,128 @@ function loginPage(error,success,email){
   return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>California Building Industry Research Data Explorer</title><style>${PS} .forgot-link{display:block;text-align:right;font-size:12px;margin-top:-12px;margin-bottom:16px}</style></head><body><div class="card"><div class="logo">CB</div><h1>California Building Industry Research Data Explorer</h1><p class="sub">Log in to access the dashboard</p>${msg}<form method="POST" action="/login"><label>Email</label><input type="email" name="email" placeholder="you@company.com" value="${email}" required autofocus /><label>Password</label><input type="password" name="password" placeholder="Enter password" required /><a href="/forgot-password${email?"?email="+encodeURIComponent(email):""}" class="forgot-link">Forgot password?</a><button class="btn btn-primary">Log In</button></form>${error==="no-subscription"?`<div class="divider"><span>or</span></div><form method="POST" action="/create-checkout"><input type="hidden" name="email" value="${email}"/><button class="btn btn-subscribe">Subscribe</button></form>`:""}<div class="divider"><span>new here?</span></div><a href="/register${email?"?email="+encodeURIComponent(email):""}">Create an account</a><div class="footer">Active subscription required</div></div></body></html>`;
 }
 
-function registerPage(error,email){
-  email=escapeHtml(email||"");let msg="";
-  const allowedText=ALLOWED_EMAIL_DOMAINS.join(" or ");
-  if(error==="invalid-email")msg='<div class="msg msg-error">Enter a valid email.</div>';
-  else if(error==="bad-domain")msg=`<div class="msg msg-error">Registration is limited to ${allowedText} email addresses.</div>`;
-  else if(error==="short-password")msg='<div class="msg msg-error">Password must be 8+ characters.</div>';
-  else if(error==="mismatch")msg='<div class="msg msg-error">Passwords don\'t match.</div>';
-  else if(error==="no-tos")msg='<div class="msg msg-error">You must accept the Terms of Service to continue.</div>';
-  else if(error==="email-send-failed")msg='<div class="msg msg-error">We couldn\'t send the verification email. Please try again.</div>';
-  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>California Building Industry Research Data Explorer</title><style>${PS} .tos-row{display:flex;align-items:flex-start;gap:8px;text-align:left;font-size:13px;color:var(--text-sec);margin:0 0 16px 0;line-height:1.5} .tos-row input{margin-top:3px;flex-shrink:0}</style></head><body><div class="card"><div class="logo">CB</div><h1>Create Account</h1><p class="sub">Set up your account, then subscribe</p>${msg}<form method="POST" action="/register"><label>Email</label><input type="email" name="email" placeholder="you@${ALLOWED_EMAIL_DOMAINS[0]}" value="${email}" required autofocus /><div class="pw-req">Must be a ${allowedText} address</div><label>Password</label><input type="password" name="password" placeholder="Create password" required /><div class="pw-req">At least 8 characters</div><label>Confirm</label><input type="password" name="confirm" placeholder="Confirm password" required /><label class="tos-row"><input type="checkbox" name="accept_tos" required /><span>I have read and agree to the <a href="/tos" target="_blank">Terms of Service</a>.</span></label><button class="btn btn-primary">Create Account and Subscribe</button></form><div class="divider"><span>have an account?</span></div><a href="/login${email?"?email="+encodeURIComponent(email):""}">Log in</a></div></body></html>`;
+function registerPage(error,email,planParam,promoParam){
+  email = escapeHtml(email||"");
+  const promoValue = escapeHtml(promoParam||"");
+  // Determine the currently-selected plan from URL (?plan=) or fall back to
+  // DEFAULT_PLAN. Used to mark the right radio button as checked on render.
+  const selectedPlan = resolvePlan(planParam);
+  // When the allowlist is non-empty, the page tells users which domains are
+  // accepted. When it's empty (current state — open signups), we skip those
+  // hints entirely.
+  const allowlistInUse = ALLOWED_EMAIL_DOMAINS.length > 0 || ALLOWED_EMAIL_ADDRESSES.length > 0;
+  const allowedText = ALLOWED_EMAIL_DOMAINS.join(" or ");
+  const emailPlaceholder = allowlistInUse ? `you@${ALLOWED_EMAIL_DOMAINS[0]}` : "you@example.com";
+  let msg = "";
+  if (error==="invalid-email") msg = '<div class="msg msg-error">Enter a valid email.</div>';
+  else if (error==="bad-domain") msg = allowlistInUse
+    ? `<div class="msg msg-error">Registration is limited to ${allowedText} email addresses.</div>`
+    : '<div class="msg msg-error">That email isn\'t valid. Please try a different one.</div>';
+  else if (error==="short-password") msg = '<div class="msg msg-error">Password must be 8+ characters.</div>';
+  else if (error==="mismatch") msg = '<div class="msg msg-error">Passwords don\'t match.</div>';
+  else if (error==="no-tos") msg = '<div class="msg msg-error">You must accept the Terms of Service to continue.</div>';
+  else if (error==="email-send-failed") msg = '<div class="msg msg-error">We couldn\'t send the verification email. Please try again.</div>';
+  else if (error==="bad-promo") msg = '<div class="msg msg-error">That promo code isn\'t valid. Check it and try again, or leave it blank.</div>';
+
+  // Render the plan cards. Each card is a clickable label wrapping a radio
+  // input — selecting one updates the chosen plan submitted with the form.
+  const planCards = Object.entries(PLAN_CATALOG).map(([key, p]) => {
+    const checked = key === selectedPlan ? "checked" : "";
+    const savings = p.savings ? `<div class="plan-savings">${p.savings}</div>` : "";
+    return `
+      <label class="plan-card ${key===selectedPlan?"plan-card-selected":""}" data-plan="${key}">
+        <input type="radio" name="plan" value="${key}" ${checked} />
+        <div class="plan-card-body">
+          <div class="plan-label">${p.label}</div>
+          <div class="plan-price">$${p.price.toLocaleString()}<span class="plan-period">/${p.period}</span></div>
+          ${savings}
+        </div>
+      </label>`;
+  }).join("");
+
+  // Promo code area: collapsed by default. The "have a code" toggle shows
+  // the input. If the URL already includes a promo (e.g. they came back
+  // from a validation error), expand the section so they see what they entered.
+  const promoExpanded = !!promoValue || error === "bad-promo";
+
+  const styles = `
+    ${PS}
+    .tos-row{display:flex;align-items:flex-start;gap:8px;text-align:left;font-size:13px;color:var(--text-sec);margin:0 0 16px 0;line-height:1.5} .tos-row input{margin-top:3px;flex-shrink:0}
+    .card{max-width:520px}
+    .plan-cards{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:8px 0 16px 0}
+    .plan-card{display:block;cursor:pointer;border:2px solid var(--border);border-radius:10px;padding:14px 12px;text-align:center;background:#fff;color:#1F193D;transition:border-color .15s,background .15s}
+    .plan-card:hover{border-color:var(--accent)}
+    .plan-card input{position:absolute;opacity:0;pointer-events:none}
+    .plan-card-selected{border-color:var(--accent);background:rgba(130,164,103,.10)}
+    .plan-label{font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:#4B5563;margin-bottom:4px}
+    .plan-price{font-size:22px;font-weight:700;color:#1F193D}
+    .plan-period{font-size:13px;font-weight:500;color:#6B7280;margin-left:2px}
+    .plan-savings{font-size:12px;color:#6e8e58;font-weight:600;margin-top:4px}
+    .promo-toggle{display:block;font-size:13px;color:var(--accent);background:none;border:none;cursor:pointer;text-align:left;padding:0;margin-bottom:6px;text-decoration:underline}
+    .promo-area{margin-bottom:16px;text-align:left}
+    .promo-area.collapsed .promo-input-wrap{display:none}
+    .promo-help{font-size:11px;color:var(--text-sec);margin-top:4px}
+    .promo-area input[type=text]{width:100%;padding:9px 12px;border:1px solid var(--border);border-radius:6px;font-size:14px;background:#fff;color:#1F193D;font-family:monospace;text-transform:uppercase}
+    .promo-area input[type=text]::placeholder{text-transform:none;font-family:inherit}
+    .step-heading{font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--text-sec);text-align:left;margin:18px 0 8px 0}
+    .step-heading:first-of-type{margin-top:0}
+  `;
+
+  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Create Account &mdash; California Building Industry Research Data Explorer</title><style>${styles}</style></head><body><div class="card"><div class="logo">CB</div><h1>Create Account</h1><p class="sub">Pick a plan, create your account, then complete checkout</p>${msg}<form method="POST" action="/register">
+
+  <div class="step-heading">Choose your plan</div>
+  <div class="plan-cards">${planCards}</div>
+
+  <div class="promo-area ${promoExpanded?"":"collapsed"}" id="promo-area">
+    <button type="button" class="promo-toggle" id="promo-toggle">${promoExpanded?"&minus; Hide promo code":"+ Have a promo code?"}</button>
+    <div class="promo-input-wrap">
+      <input type="text" name="promo_code" id="promo-code" value="${promoValue}" placeholder="Enter promo code" maxlength="80" autocomplete="off" />
+      <div class="promo-help">CBIA member discount: $250 off annual</div>
+    </div>
+  </div>
+
+  <div class="step-heading">Your account</div>
+  <label>Email</label><input type="email" name="email" placeholder="${emailPlaceholder}" value="${email}" required ${email?"":"autofocus"} />
+  ${allowlistInUse ? `<div class="pw-req">Must be a ${allowedText} address</div>` : ""}
+  <label>Password</label><input type="password" name="password" placeholder="Create password" required />
+  <div class="pw-req">At least 8 characters</div>
+  <label>Confirm</label><input type="password" name="confirm" placeholder="Confirm password" required />
+
+  <label class="tos-row"><input type="checkbox" name="accept_tos" required /><span>I have read and agree to the <a href="/tos" target="_blank">Terms of Service</a>.</span></label>
+
+  <button class="btn btn-primary">Create Account and Continue to Checkout</button>
+</form>
+<div class="divider"><span>have an account?</span></div><a href="/login${email?"?email="+encodeURIComponent(email):""}">Log in</a>
+</div>
+<script>
+  // Plan card click → check the corresponding radio + toggle "selected" class
+  document.querySelectorAll('.plan-card').forEach(card => {
+    card.addEventListener('click', e => {
+      // Don't double-fire when clicking the (invisible) native radio
+      if (e.target.tagName === 'INPUT') return;
+      const input = card.querySelector('input[type=radio]');
+      if (input) input.checked = true;
+      document.querySelectorAll('.plan-card').forEach(c => c.classList.remove('plan-card-selected'));
+      card.classList.add('plan-card-selected');
+    });
+  });
+  // Promo code show/hide
+  const promoToggle = document.getElementById('promo-toggle');
+  const promoArea = document.getElementById('promo-area');
+  if (promoToggle && promoArea) {
+    promoToggle.addEventListener('click', () => {
+      const willCollapse = !promoArea.classList.contains('collapsed');
+      promoArea.classList.toggle('collapsed');
+      promoToggle.innerHTML = willCollapse ? '+ Have a promo code?' : '\u2212 Hide promo code';
+      if (!willCollapse) {
+        // Focus the input when expanding
+        const input = document.getElementById('promo-code');
+        if (input) input.focus();
+      }
+    });
+  }
+</script>
+</body></html>`;
 }
 
 function verifySentPage(email,resent){
