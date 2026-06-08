@@ -241,7 +241,12 @@ const ALLOWED_EMAIL_ADDRESSES = [];
 // Resend is the third-party email service that delivers verification and
 // password-reset emails. EMAIL_FROM must be a verified sender domain in
 // the Resend dashboard.
+// Email provider configuration. The app supports either SendGrid or Resend.
+// SendGrid takes precedence if its key is set — useful when migrating
+// providers without removing the old env var. EMAIL_FROM must use an
+// address/domain that's verified with whichever provider is active.
 const RESEND_API_KEY = process.env.RESEND_API_KEY;
+const SENDGRID_API_KEY = process.env.SENDGRID_API_KEY;
 const EMAIL_FROM = process.env.EMAIL_FROM || "California Building Industry Research Data Explorer <noreply@consol.org>";
 
 // ----------------------------------------------------------------------------
@@ -2142,12 +2147,78 @@ function needsRehash(stored) {
 
 // ── Email (Resend) ──────────────────────────────────────────
 
-async function sendVerificationEmail(email, token) {
-  if (!RESEND_API_KEY) {
-    console.warn(`RESEND_API_KEY not set. Skipping email to ${email}.`);
-    console.warn(`  Verification URL: ${APP_URL}/verify?token=${token}`);
+// Parse EMAIL_FROM ("Name <addr@domain>" or just "addr@domain") into the
+// {name, email} structure SendGrid wants. Resend accepts the raw string so
+// this is only used for the SendGrid path. If parsing fails, falls back
+// to treating the whole string as a bare email.
+function parseEmailFrom(s) {
+  if (!s) return { email: "", name: "" };
+  const m = s.match(/^\s*(.+?)\s*<\s*([^>]+?)\s*>\s*$/);
+  if (m) return { name: m[1].trim(), email: m[2].trim() };
+  return { email: s.trim(), name: "" };
+}
+
+// sendEmail routes to whichever provider is configured. SendGrid first,
+// then Resend, then a logged-warning fallback for local dev where neither
+// is set. Returns nothing on success; throws on API failure so callers can
+// log and respond appropriately.
+async function sendEmail({ to, subject, html, text }) {
+  // Logged-only fallback when no provider is configured (local development,
+  // CI, broken env). Don't fail registration just because email isn't set up.
+  if (!SENDGRID_API_KEY && !RESEND_API_KEY) {
+    console.warn(`No email provider configured. Skipping email to ${to}.`);
+    console.warn(`  Subject: ${subject}`);
+    console.warn(`  Body (text):\n${text}`);
     return;
   }
+
+  // SendGrid path — prefer when both keys are set, since this is the
+  // current production provider and Resend is being phased out.
+  if (SENDGRID_API_KEY) {
+    const from = parseEmailFrom(EMAIL_FROM);
+    const res = await fetch("https://api.sendgrid.com/v3/mail/send", {
+      method: "POST",
+      headers: {
+        "Authorization": `Bearer ${SENDGRID_API_KEY}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        personalizations: [{ to: [{ email: to }] }],
+        from: from.name ? { email: from.email, name: from.name } : { email: from.email },
+        subject,
+        content: [
+          { type: "text/plain", value: text },
+          { type: "text/html", value: html },
+        ],
+      }),
+    });
+    if (!res.ok) {
+      const body = await res.text();
+      throw new Error(`SendGrid API ${res.status}: ${body}`);
+    }
+    console.log(`Email sent to ${to} via SendGrid (subject: ${subject})`);
+    return;
+  }
+
+  // Resend path — preserved for backward compatibility with the older
+  // setup. Same payload shape as before so previously-working accounts
+  // keep working unchanged.
+  const res = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: {
+      "Authorization": `Bearer ${RESEND_API_KEY}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ from: EMAIL_FROM, to: [to], subject, html, text }),
+  });
+  if (!res.ok) {
+    const body = await res.text();
+    throw new Error(`Resend API ${res.status}: ${body}`);
+  }
+  console.log(`Email sent to ${to} via Resend (subject: ${subject})`);
+}
+
+async function sendVerificationEmail(email, token) {
   const verifyUrl = `${APP_URL}/verify?token=${token}`;
   const subject = "Verify your California Building Industry Research Data Explorer account";
   const html = `<!DOCTYPE html><html><body style="font-family:Arial,sans-serif;color:#1a1a2e;max-width:560px;margin:0 auto;padding:24px">
@@ -2161,24 +2232,10 @@ async function sendVerificationEmail(email, token) {
     <p style="color:#9ca3af;font-size:12px">California Building Industry Research &middot; consol.org</p>
   </body></html>`;
   const text = `Verify your California Building Industry Research Data Explorer account\n\nClick this link to confirm your email and continue to subscription:\n${verifyUrl}\n\nThis link will expire in 24 hours. If you didn't create this account, you can ignore this email.`;
-  const res = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: { "Authorization": `Bearer ${RESEND_API_KEY}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ from: EMAIL_FROM, to: [email], subject, html, text }),
-  });
-  if (!res.ok) {
-    const body = await res.text();
-    throw new Error(`Resend API ${res.status}: ${body}`);
-  }
-  console.log(`Verification email sent to ${email}`);
+  await sendEmail({ to: email, subject, html, text });
 }
 
 async function sendPasswordResetEmail(email, token) {
-  if (!RESEND_API_KEY) {
-    console.warn(`RESEND_API_KEY not set. Skipping email to ${email}.`);
-    console.warn(`  Reset URL: ${APP_URL}/reset-password?token=${token}`);
-    return;
-  }
   const resetUrl = `${APP_URL}/reset-password?token=${token}`;
   const subject = "Reset your California Building Industry Research Data Explorer password";
   const html = `<!DOCTYPE html><html><body style="font-family:Arial,sans-serif;color:#1a1a2e;max-width:560px;margin:0 auto;padding:24px">
@@ -2192,16 +2249,7 @@ async function sendPasswordResetEmail(email, token) {
     <p style="color:#9ca3af;font-size:12px">California Building Industry Research &middot; consol.org</p>
   </body></html>`;
   const text = `Reset your California Building Industry Research Data Explorer password\n\nClick this link to choose a new password:\n${resetUrl}\n\nThis link will expire in 1 hour. If you didn't request a password reset, you can safely ignore this email.`;
-  const res = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: { "Authorization": `Bearer ${RESEND_API_KEY}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ from: EMAIL_FROM, to: [email], subject, html, text }),
-  });
-  if (!res.ok) {
-    const body = await res.text();
-    throw new Error(`Resend API ${res.status}: ${body}`);
-  }
-  console.log(`Password reset email sent to ${email}`);
+  await sendEmail({ to: email, subject, html, text });
 }
 
 // ── Middleware ───────────────────────────────────────────────
