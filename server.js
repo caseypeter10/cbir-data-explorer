@@ -2635,14 +2635,29 @@ function requireAdminAPI(req, res, next) {
   next();
 }
 
-const authLimiter=rateLimit({windowMs:15*60*1000,max:10,message:"Too many attempts.",standardHeaders:true,legacyHeaders:false});
+// Rate limiters can be bypassed entirely by setting DISABLE_RATE_LIMITS=true
+// in the environment. Useful for development/testing environments where
+// rapid iteration would otherwise constantly trigger the limits. Do NOT
+// set this on production — the limiters are real abuse protection.
+const RATE_LIMITS_DISABLED = process.env.DISABLE_RATE_LIMITS === "true";
+function makeRateLimiter(opts){
+  if (RATE_LIMITS_DISABLED) {
+    // No-op middleware when rate limits are disabled.
+    return (req, res, next) => next();
+  }
+  return rateLimit(opts);
+}
+// authLimiter protects auth endpoints (login, register, forgot-password,
+// resend-verification) against brute-force and abuse. 30 per 15 minutes
+// is enough to absorb legitimate retries and developer testing without
+// being trivially defeated by attackers.
+const authLimiter=makeRateLimiter({windowMs:15*60*1000,max:30,message:"Too many attempts.",standardHeaders:true,legacyHeaders:false});
 // tokenLimiter is for routes where access is already protected by a one-time
-// token (e.g. /verify, /choose-plan). The token IS the security, so we don't
-// need the aggressive 10-per-15-min limit. 60 requests per 5 minutes is
-// enough for legitimate users to click through the flow without hitting the
-// cap, but still blocks brute-force / DDoS abuse.
-const tokenLimiter=rateLimit({windowMs:5*60*1000,max:60,message:"Too many attempts.",standardHeaders:true,legacyHeaders:false});
-const apiLimiter=rateLimit({windowMs:60*1000,max:120,message:{error:"Too many requests."},standardHeaders:true,legacyHeaders:false});
+// token (e.g. /verify, /choose-plan, /create-checkout). The token IS the
+// security, so we don't need the aggressive 30-per-15-min limit. 60 requests
+// per 5 minutes prevents DDoS but otherwise stays out of the way.
+const tokenLimiter=makeRateLimiter({windowMs:5*60*1000,max:60,message:"Too many attempts.",standardHeaders:true,legacyHeaders:false});
+const apiLimiter=makeRateLimiter({windowMs:60*1000,max:120,message:{error:"Too many requests."},standardHeaders:true,legacyHeaders:false});
 
 // ============================================================================
 //  HTTP API endpoints
@@ -3430,7 +3445,7 @@ app.post("/register",authLimiter,async(req,res)=>{
   logEvent(req,"auth.register",{email},{success:true});
   res.redirect("/verify-sent?email="+encodeURIComponent(email));
 });
-app.post("/create-checkout",authLimiter,async(req,res)=>{
+app.post("/create-checkout",tokenLimiter,async(req,res)=>{
   const email=(req.body.email||"").trim().toLowerCase();
   const planKey=resolvePlan(req.body.plan);
   const promoCode=(req.body.promo_code||"").trim();
