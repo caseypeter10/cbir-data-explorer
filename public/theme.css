@@ -3,22 +3,22 @@
    (app.html) and the server-rendered pages. Edit this file to change colors
    site-wide.
 
-   Palette: navy page background, soft golden-yellow panels (softened brand
-   orange), sage green for selectable interactive elements, darker sage for
-   active/selected states. Same in both light/dark modes. */
+   Palette: navy page background, pastel light blue panels, sage green for
+   selectable interactive elements, darker sage for active/selected states.
+   Same in both light/dark modes. */
 
 :root {
   --bg:                  #1F193D;            /* page background (navy) */
-  --bg-alt:              #FDC453;            /* panel background (soft golden yellow) */
+  --bg-alt:              #D6EAF8;            /* panel background (pastel light blue) */
   --bg-chart:            #FFFFFF;            /* chart canvas stays white for bar legibility */
-  --border:              #B88416;            /* deep golden border, harmonizes with panel */
-  --text:                #1F193D;            /* navy text reads strongly on the golden panels */
-  --text-sec:            #4B5563;            /* slate for secondary text on golden panels */
+  --border:              #5DA0CB;            /* medium blue border, harmonizes with panel */
+  --text:                #1F193D;            /* navy text reads strongly on the light blue panels */
+  --text-sec:            #4B5563;            /* slate for secondary text on light blue panels */
   --text-on-bg:          #FFFFFF;            /* text directly on navy page bg */
 
   /* Two-tier accent system for selectable buttons & chips:
-     --accent is what selectable-but-not-selected items look like (light sage with a
-     strong border so they're visible on the yellow panel).
+     --accent is what selectable-but-not-selected items look like (sage with a
+     strong border so they're visible on the light blue panel).
      --accent-active is what currently-selected items look like (darker sage,
      filled, with white text). The contrast between the two states is what
      communicates "this one is picked." */
@@ -30,7 +30,7 @@
 
   --danger:              #7A1F1F;            /* deep brick red */
   --success:             #82A467;            /* sage doubles as success */
-  --warning:             #E67E22;            /* warmer orange for warnings (must contrast vs yellow panel) */
+  --warning:             #E67E22;            /* warm orange for warnings (high contrast against light blue panel) */
 
-  --surface-inset:       rgba(120,80,20,.12); /* darkened yellow overlay for inputs/dropdowns; recedes against the panel */
+  --surface-inset:       rgba(31,25,61,.06); /* very subtle navy tint for inputs/dropdowns; recedes against the panel */
 }
