@@ -2299,6 +2299,16 @@ app.use(helmet({
       frameSrc: ["'self'", "https://js.stripe.com", "https://hooks.stripe.com"],
       objectSrc: ["'none'"],
       baseUri: ["'self'"],
+      // formAction defaults to 'self' in helmet's CSP, which blocks form
+      // submissions that ultimately navigate cross-origin — including 303
+      // redirects to Stripe Checkout and the Customer Portal. Allow both
+      // Stripe destinations so the subscribe and manage-subscription flows
+      // work end-to-end without the browser blocking the redirect.
+      formAction: [
+        "'self'",
+        "https://checkout.stripe.com",
+        "https://billing.stripe.com",
+      ],
     },
   },
   // crossOriginEmbedderPolicy off — strict COEP breaks loading third-party
