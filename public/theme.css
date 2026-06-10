@@ -8,7 +8,7 @@
 
 :root {
   --bg:                  #1F193D;            /* page background (navy) */
-  --bg-alt:              #E8EDF2;            /* panel background (very pale cool gray-blue) */
+  --bg-alt:              #EAF0E7;            /* panel background (very pale cool gray-blue) */
   --bg-chart:            #FFFFFF;            /* chart canvas stays white for bar legibility */
   --border:              #B8C3CE;            /* soft slate border, harmonizes with the pale panel */
   --text:                #1F193D;            /* navy text reads strongly on the pale panels */
