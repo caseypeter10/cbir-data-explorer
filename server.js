@@ -2636,6 +2636,12 @@ function requireAdminAPI(req, res, next) {
 }
 
 const authLimiter=rateLimit({windowMs:15*60*1000,max:10,message:"Too many attempts.",standardHeaders:true,legacyHeaders:false});
+// tokenLimiter is for routes where access is already protected by a one-time
+// token (e.g. /verify, /choose-plan). The token IS the security, so we don't
+// need the aggressive 10-per-15-min limit. 60 requests per 5 minutes is
+// enough for legitimate users to click through the flow without hitting the
+// cap, but still blocks brute-force / DDoS abuse.
+const tokenLimiter=rateLimit({windowMs:5*60*1000,max:60,message:"Too many attempts.",standardHeaders:true,legacyHeaders:false});
 const apiLimiter=rateLimit({windowMs:60*1000,max:120,message:{error:"Too many requests."},standardHeaders:true,legacyHeaders:false});
 
 // ============================================================================
@@ -3217,7 +3223,7 @@ app.get("/tos",(req,res)=>{res.send(tosPage());});
 // and shared in support emails without sending users to the full TOS.
 app.get("/refund-policy",(req,res)=>{res.send(refundPolicyPage());});
 app.get("/verify-sent",(req,res)=>{res.send(verifySentPage(req.query.email,req.query.resent));});
-app.get("/verify",authLimiter,async(req,res)=>{
+app.get("/verify",tokenLimiter,async(req,res)=>{
   const token=(req.query.token||"").trim();
   if(!token)return res.redirect("/login?error=bad-verify-link");
   const users=loadUsers();
@@ -3270,7 +3276,7 @@ app.get("/choose-plan",(req,res)=>{
 // the token, validates the promo code (if any), creates a Stripe Checkout
 // session, and redirects the user there. On success the planSelectionToken
 // is consumed (deleted) so it can't be reused.
-app.post("/choose-plan",authLimiter,async(req,res)=>{
+app.post("/choose-plan",tokenLimiter,async(req,res)=>{
   const token=(req.body.token||"").trim();
   const lookup=findUserByPlanToken(token);
   if(!lookup)return res.redirect("/login?error=bad-plan-link");
