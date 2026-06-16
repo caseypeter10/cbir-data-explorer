@@ -3635,9 +3635,13 @@ function choosePlanPage(error, planParam, promoParam, token, email){
   const planCards = Object.entries(PLAN_CATALOG).map(([key, p]) => {
     const checked = key === selectedPlan ? "checked" : "";
     const savings = p.savings ? `<div class="plan-savings">${p.savings}</div>` : "";
+    // Embed plan details as data-* attributes so the JS that updates the
+    // "selected plan" summary line below the cards has everything it needs
+    // without re-encoding the catalog client-side.
     return `
-      <label class="plan-card ${key===selectedPlan?"plan-card-selected":""}" data-plan="${key}">
+      <label class="plan-card ${key===selectedPlan?"plan-card-selected":""}" data-plan="${key}" data-label="${p.label}" data-price="${p.price}" data-period="${p.period}" data-savings="${p.savings||""}">
         <input type="radio" name="plan" value="${key}" ${checked} />
+        <div class="plan-check" aria-hidden="true">&#x2713;</div>
         <div class="plan-card-body">
           <div class="plan-label">${p.label}</div>
           <div class="plan-price">$${p.price.toLocaleString()}<span class="plan-period">/${p.period}</span></div>
@@ -3651,15 +3655,27 @@ function choosePlanPage(error, planParam, promoParam, token, email){
   const styles = `
     ${PS}
     .card{max-width:520px}
-    .plan-cards{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:8px 0 16px 0}
-    .plan-card{display:block;cursor:pointer;border:2px solid var(--border);border-radius:10px;padding:14px 12px;text-align:center;background:#fff;color:#1F193D;transition:border-color .15s,background .15s}
-    .plan-card:hover{border-color:var(--accent)}
+    .plan-cards{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:8px 0 12px 0}
+    .plan-card{position:relative;display:block;cursor:pointer;border:2px solid var(--border);border-radius:10px;padding:14px 12px;text-align:center;background:#fff;color:#1F193D;transition:border-color .15s,background .15s,box-shadow .15s,transform .15s}
+    .plan-card:hover{border-color:var(--accent);transform:translateY(-1px)}
     .plan-card input{position:absolute;opacity:0;pointer-events:none}
-    .plan-card-selected{border-color:var(--accent);background:rgba(130,164,103,.10)}
+    /* Selected state: thick sage border, soft sage fill, subtle ring shadow,
+       and a checkmark badge in the corner. Strong enough that the chosen
+       card is unmistakable at a glance. */
+    .plan-card-selected{border-color:var(--accent-active);background:rgba(130,164,103,.18);box-shadow:0 0 0 3px rgba(130,164,103,.20)}
+    /* Checkmark badge: hidden on unselected cards, shown on selected. */
+    .plan-check{position:absolute;top:8px;right:8px;width:22px;height:22px;border-radius:50%;background:var(--accent-active);color:#fff;font-size:14px;line-height:22px;text-align:center;font-weight:700;opacity:0;transform:scale(.6);transition:opacity .15s,transform .15s}
+    .plan-card-selected .plan-check{opacity:1;transform:scale(1)}
     .plan-label{font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:#4B5563;margin-bottom:4px}
+    .plan-card-selected .plan-label{color:var(--accent-active)}
     .plan-price{font-size:22px;font-weight:700;color:#1F193D}
     .plan-period{font-size:13px;font-weight:500;color:#6B7280;margin-left:2px}
     .plan-savings{font-size:12px;color:#6e8e58;font-weight:600;margin-top:4px}
+    /* Selected-plan summary line — appears between the cards and the promo
+       code section so users always see what they're about to pay. */
+    .selected-summary{text-align:center;font-size:14px;color:var(--text-sec);margin:0 0 18px 0;padding:10px 12px;background:rgba(130,164,103,.10);border-radius:8px;border:1px solid rgba(130,164,103,.30)}
+    .selected-summary strong{color:var(--text);font-weight:600}
+    .selected-summary .selected-saving{display:block;font-size:12px;color:#6e8e58;margin-top:3px;font-weight:600}
     .promo-toggle{display:block;font-size:13px;color:var(--accent);background:none;border:none;cursor:pointer;text-align:left;padding:0;margin-bottom:6px;text-decoration:underline}
     .promo-area{margin-bottom:16px;text-align:left}
     .promo-area.collapsed .promo-input-wrap{display:none}
@@ -3680,6 +3696,12 @@ ${msg}
 
   <div class="plan-cards">${planCards}</div>
 
+  <!-- Dynamic summary of the currently-selected plan. Updated by JS as the
+       user clicks between cards. Initial content matches the default plan. -->
+  <div class="selected-summary" id="selected-summary" aria-live="polite">
+    <span id="selected-summary-text"></span>
+  </div>
+
   <div class="promo-area ${promoExpanded?"":"collapsed"}" id="promo-area">
     <button type="button" class="promo-toggle" id="promo-toggle">${promoExpanded?"&minus; Hide promo code":"+ Have a promo code?"}</button>
     <div class="promo-input-wrap">
@@ -3694,6 +3716,25 @@ ${msg}
 </form>
 </div>
 <script>
+  // updateSummary() reads the currently-selected plan card's data-* attrs
+  // and rewrites the summary line. Called once at page load and again each
+  // time the user clicks a different card.
+  function updateSummary(card) {
+    const text = document.getElementById('selected-summary-text');
+    if (!text || !card) return;
+    const label = card.dataset.label || '';
+    const price = parseInt(card.dataset.price, 10) || 0;
+    const period = card.dataset.period || '';
+    const savings = card.dataset.savings || '';
+    const priceStr = '$' + price.toLocaleString();
+    const periodStr = period === 'year' ? 'per year' : (period === 'quarter' ? 'every 3 months' : 'per ' + period);
+    let html = 'Selected: <strong>' + label + '</strong> &mdash; ' + priceStr + ' ' + periodStr;
+    if (savings) {
+      html += '<span class="selected-saving">' + savings + '</span>';
+    }
+    text.innerHTML = html;
+  }
+
   document.querySelectorAll('.plan-card').forEach(card => {
     card.addEventListener('click', e => {
       if (e.target.tagName === 'INPUT') return;
@@ -3701,8 +3742,14 @@ ${msg}
       if (input) input.checked = true;
       document.querySelectorAll('.plan-card').forEach(c => c.classList.remove('plan-card-selected'));
       card.classList.add('plan-card-selected');
+      updateSummary(card);
     });
   });
+
+  // Initialize the summary line on page load to match the default selection.
+  const initial = document.querySelector('.plan-card-selected') || document.querySelector('.plan-card');
+  if (initial) updateSummary(initial);
+
   const promoToggle = document.getElementById('promo-toggle');
   const promoArea = document.getElementById('promo-area');
   if (promoToggle && promoArea) {
