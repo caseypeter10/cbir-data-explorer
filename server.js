@@ -3681,7 +3681,13 @@ app.post("/account/preferences", verifyAuth, (req, res) => {
 
 function emailPrefStatusPage({ ok, title, message }){
   const color = ok ? "var(--accent-active)" : "var(--danger)";
-  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>${escapeHtml(title)} &mdash; California Building Industry Research Data Explorer</title><style>${PS}.status-card{text-align:center}.status-icon{font-size:36px;color:${color};margin-bottom:12px}.status-title{font-size:22px;font-weight:700;color:var(--text);margin:0 0 12px 0}.status-body{font-size:14px;color:var(--text-sec);line-height:1.6;margin-bottom:18px}</style></head><body><div class="card status-card"><div class="status-icon">${ok ? "&#x2713;" : "&#x2715;"}</div><div class="status-title">${escapeHtml(title)}</div><div class="status-body">${escapeHtml(message)}</div><a href="/login" class="btn btn-primary" style="text-decoration:none;display:inline-block">Back to log in</a></div></body></html>`;
+  // Show two buttons on success: a primary "Back to log in" and a secondary
+  // "Re-enable" link to the preferences page (requires login). On error, just
+  // the Back to log in button.
+  const buttons = ok
+    ? `<a href="/account/preferences" class="btn btn-primary" style="text-decoration:none;display:inline-block;margin-right:8px">Re-enable in preferences</a><a href="/login" style="display:inline-block;padding:11px 18px;border:1px solid var(--border);border-radius:6px;text-decoration:none;color:var(--text)">Back to log in</a>`
+    : `<a href="/login" class="btn btn-primary" style="text-decoration:none;display:inline-block">Back to log in</a>`;
+  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>${escapeHtml(title)} &mdash; California Building Industry Research Data Explorer</title><style>${PS}.status-card{text-align:center}.status-icon{font-size:36px;color:${color};margin-bottom:12px}.status-title{font-size:22px;font-weight:700;color:var(--text);margin:0 0 12px 0}.status-body{font-size:14px;color:var(--text-sec);line-height:1.6;margin-bottom:18px}</style></head><body><div class="card status-card"><div class="status-icon">${ok ? "&#x2713;" : "&#x2715;"}</div><div class="status-title">${escapeHtml(title)}</div><div class="status-body">${escapeHtml(message)}</div>${buttons}</div></body></html>`;
 }
 
 function emailPreferencesPage(email, prefs, justSaved){
@@ -3708,7 +3714,7 @@ function emailPreferencesPage(email, prefs, justSaved){
   <button class="btn btn-primary" style="margin-top:18px">Save preferences</button>
 </form>
 <div class="divider"><span></span></div>
-<a href="/landing">Back to app</a>
+<a href="/account">Back to account</a>
 </div></body></html>`;
 }
 app.get("/verify-sent",(req,res)=>{res.send(verifySentPage(req.query.email,req.query.resent));});
@@ -3965,15 +3971,39 @@ app.get("/logout",(req,res)=>{
   res.clearCookie("session");
   res.redirect("/login");
 });
-app.get("/manage",verifyAuth,async(req,res)=>{
-  // Test accounts have no Stripe customer ID; sending them to the billing
-  // portal would fail. Redirect home with a clear console note instead.
-  if(!req.user.stripeCustomerId){
-    console.log(`/manage: no Stripe customer for ${req.user.email} (likely test account)`);
-    return res.redirect("/");
+// Account hub: shows the user options for what they can manage about their
+// account. Two sections: Billing (opens Stripe Customer Portal) and Email
+// Preferences (in-app toggle for monthly report). Old /manage URL redirects
+// here for backwards compatibility with any external links or bookmarks.
+app.get("/manage", verifyAuth, (req, res) => res.redirect("/account"));
+
+app.get("/account", verifyAuth, (req, res) => {
+  logEvent(req, "page.visit", { page: "account" });
+  const users = loadUsers();
+  const user = users[req.user.email];
+  const prefs = (user && user.emailPreferences) || { monthlyReport: true };
+  const hasBilling = !!req.user.stripeCustomerId;
+  res.send(accountHubPage(req.user.email, prefs, hasBilling));
+});
+
+// Billing section: opens the Stripe Customer Portal (or shows a helpful
+// fallback for accounts without a Stripe customer ID — typically admin/test
+// accounts that bypassed the payment flow).
+app.get("/account/billing", verifyAuth, async (req, res) => {
+  if (!req.user.stripeCustomerId) {
+    console.log(`/account/billing: no Stripe customer for ${req.user.email} (likely test account)`);
+    return res.redirect("/account?billing-unavailable=1");
   }
-  try{const ps=await stripe.billingPortal.sessions.create({customer:req.user.stripeCustomerId,return_url:`${APP_URL}/`});res.redirect(303,ps.url);}
-  catch(e){res.redirect("/");}
+  try {
+    const ps = await stripe.billingPortal.sessions.create({
+      customer: req.user.stripeCustomerId,
+      return_url: `${APP_URL}/account`,
+    });
+    res.redirect(303, ps.url);
+  } catch (e) {
+    console.error(`/account/billing: failed to open Customer Portal for ${req.user.email}:`, e.message);
+    res.redirect("/account?billing-error=1");
+  }
 });
 app.get("/explorer",verifyAuth,(req,res)=>{logEvent(req,"page.visit",{page:"explorer"});res.sendFile(path.join(__dirname,"public","app.html"));});
 app.get("/help",verifyAuth,(req,res)=>{logEvent(req,"page.visit",{page:"help"});res.send(helpPage(req));});
@@ -4281,8 +4311,37 @@ function refundPolicyPage(){
   return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Cancellation and Refund Policy &mdash; California Building Industry Research Data Explorer</title><style>${PS} body{display:block;padding:0} .tos-wrap{max-width:760px;margin:0 auto;padding:40px 24px 60px} .tos-wrap h1{font-size:26px;margin-bottom:4px;text-align:center} .tos-wrap .eff{font-size:13px;color:var(--text-sec);text-align:center;margin-bottom:32px} .tos-wrap h2{font-size:18px;margin-top:28px;margin-bottom:10px;color:var(--accent)} .tos-wrap p{font-size:14px;color:var(--text-sec);line-height:1.7;margin-bottom:12px} .tos-wrap ul{margin:0 0 12px 20px;padding:0} .tos-wrap li{font-size:14px;color:var(--text-sec);line-height:1.7;margin-bottom:6px} .tos-wrap .back{display:inline-block;margin-bottom:20px;font-size:13px;color:var(--accent);text-decoration:none}</style></head><body><div class="tos-wrap"><a href="javascript:history.back()" class="back">&larr; Back</a><h1>Cancellation and Refund Policy</h1><div class="eff">Effective: ${TOS_VERSION}</div><h2>Cancellation</h2><ul><li>You may cancel your subscription at any time through the &ldquo;Manage Subscription&rdquo; page within your account.</li><li>Cancellation takes effect at the end of your current billing period. You will retain access to the Service through that date.</li><li>Your subscription will not renew, and you will not be charged for any subsequent billing period.</li><li>We do not offer immediate cancellation with refund of unused time.</li></ul><h2>Refunds</h2><ul><li>All subscription fees are non-refundable.</li><li>We do not provide pro-rated refunds for unused portions of a billing period, refunds for early cancellation, or refunds for unused features.</li><li>Exceptions may be made at our sole discretion in cases of significant technical issues that prevented you from accessing the Service.</li></ul><h2>Contact</h2><p>For questions about your subscription or to request consideration of an exception, contact <a href="mailto:cbir@consol.org">cbir@consol.org</a>.</p><p>For the complete Terms of Service, see the <a href="/tos">Terms of Service</a> page.</p></div></body></html>`;
 }
 
+function accountHubPage(email, prefs, hasBilling){
+  // Render the account hub: two card-style options laid out in a single
+  // column. Each card describes what's behind it so the user can pick
+  // without surprises. The Billing card behaves differently depending on
+  // whether the user has a Stripe customer ID (admin/test accounts don't).
+  const monthlyReportEnabled = prefs.monthlyReport !== false;
+  const prefsStatus = monthlyReportEnabled
+    ? `<span class="acct-status acct-status-on">Monthly report: on</span>`
+    : `<span class="acct-status acct-status-off">Monthly report: off</span>`;
+  const billingBody = hasBilling
+    ? `<div class="acct-card-desc">Update your payment method, view past invoices, or cancel your subscription. Opens the secure Stripe billing portal.</div><a href="/account/billing" class="acct-card-action">Manage Billing &rarr;</a>`
+    : `<div class="acct-card-desc">Billing isn't available for this account because it has no associated Stripe customer (e.g., admin or test account).</div><span class="acct-card-action acct-card-action-disabled">Manage Billing (unavailable)</span>`;
+  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Account &mdash; California Building Industry Research Data Explorer</title><style>${PS}.card{max-width:560px}.acct-email{font-size:13px;color:var(--text-sec);text-align:center;margin:0 0 20px 0}.acct-email strong{color:var(--text)}.acct-card{background:rgba(31,25,61,.04);border:1px solid var(--border);border-radius:8px;padding:18px;margin-bottom:14px;text-align:left;transition:border-color .15s}.acct-card:hover{border-color:var(--accent)}.acct-card-title{font-size:16px;font-weight:600;color:var(--text);margin:0 0 6px 0;display:flex;align-items:center;justify-content:space-between}.acct-card-desc{font-size:13px;color:var(--text-sec);line-height:1.5;margin-bottom:12px}.acct-card-action{display:inline-block;font-size:14px;font-weight:600;color:var(--accent-active);text-decoration:none}.acct-card-action:hover{text-decoration:underline}.acct-card-action-disabled{color:var(--text-sec);font-style:italic;font-weight:400;cursor:not-allowed}.acct-status{display:inline-block;font-size:11px;font-weight:600;padding:3px 8px;border-radius:10px;text-transform:uppercase;letter-spacing:.04em}.acct-status-on{background:rgba(130,164,103,.20);color:#5a7644}.acct-status-off{background:rgba(31,25,61,.08);color:var(--text-sec)}.back-link{display:block;text-align:center;margin-top:18px;font-size:13px}</style></head><body><div class="card"><div class="logo">CB</div><h1>Account</h1><div class="acct-email">Signed in as <strong>${escapeHtml(email)}</strong></div>
+
+<div class="acct-card">
+  <div class="acct-card-title">Billing &amp; Subscription</div>
+  ${billingBody}
+</div>
+
+<div class="acct-card">
+  <div class="acct-card-title">Email Preferences ${prefsStatus}</div>
+  <div class="acct-card-desc">Choose whether you receive the monthly data report email. Account and billing emails (verification, password reset, receipts) are always sent.</div>
+  <a href="/account/preferences" class="acct-card-action">Manage Email Preferences &rarr;</a>
+</div>
+
+<a href="/" class="back-link">Back to home</a>
+</div></body></html>`;
+}
+
 function landingPage(){
-  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>California Building Industry Research Data Explorer</title><style>${PS} .landing{max-width:600px;text-align:center} .landing h1{font-size:32px;margin-bottom:12px} .landing .sub{font-size:16px;margin-bottom:40px} .btn-explore{display:inline-block;padding:16px 40px;background:var(--accent);color:#fff;border-radius:10px;font-size:17px;font-weight:600;text-decoration:none;transition:opacity .15s} .btn-explore:hover{opacity:.9} .landing-links{margin-top:32px;display:flex;gap:16px;justify-content:center} .landing-links a{font-size:13px;color:var(--text-sec);text-decoration:none} .landing-links a:hover{color:var(--accent)}</style></head><body><div class="card landing"><div class="logo" style="width:72px;height:72px;border-radius:18px;font-size:26px;margin-bottom:28px">CB</div><h1>California Building Industry Research Data Explorer</h1><p class="sub">California Building Industry Research<br>Single Family Residential New Construction Energy Code Data</p><a href="/explorer" class="btn-explore">Begin Exploring Data</a><div class="landing-links"><a href="/manage">Manage Subscription</a><a href="/logout" style="color:var(--danger)">Log Out</a></div></div></body></html>`;
+  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>California Building Industry Research Data Explorer</title><style>${PS} .landing{max-width:600px;text-align:center} .landing h1{font-size:32px;margin-bottom:12px} .landing .sub{font-size:16px;margin-bottom:40px} .btn-explore{display:inline-block;padding:16px 40px;background:var(--accent);color:#fff;border-radius:10px;font-size:17px;font-weight:600;text-decoration:none;transition:opacity .15s} .btn-explore:hover{opacity:.9} .landing-links{margin-top:32px;display:flex;gap:16px;justify-content:center} .landing-links a{font-size:13px;color:var(--text-sec);text-decoration:none} .landing-links a:hover{color:var(--accent)}</style></head><body><div class="card landing"><div class="logo" style="width:72px;height:72px;border-radius:18px;font-size:26px;margin-bottom:28px">CB</div><h1>California Building Industry Research Data Explorer</h1><p class="sub">California Building Industry Research<br>Single Family Residential New Construction Energy Code Data</p><a href="/explorer" class="btn-explore">Begin Exploring Data</a><div class="landing-links"><a href="/account">Account</a><a href="/logout" style="color:var(--danger)">Log Out</a></div></div></body></html>`;
 }
 
 const NAV_STYLES = `.nav{max-width:1200px;margin:0 auto;padding:16px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;color:#fff} .nav-left{display:flex;align-items:center;gap:12px} .nav-logo{width:36px;height:36px;border-radius:10px;background:linear-gradient(135deg,#82A467,#6e8e58);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:14px} .nav-title{font-size:16px;font-weight:700;color:#fff} .nav-btn{padding:8px 16px;border-radius:8px;border:1.5px solid var(--accent-active);background:var(--accent);color:var(--accent-text);font-size:13px;font-weight:600;text-decoration:none;display:inline-flex;align-items:center;gap:4px;transition:background .15s,color .15s} .nav-btn:hover{background:var(--accent-active);color:var(--accent-active-text)} .nav-btn-danger{background:#7A1F1F;border-color:#5A1414;color:#fff} .nav-btn-danger:hover{background:#5A1414;color:#fff} .nav-btn-admin{background:var(--accent-active);border-color:var(--accent-active);color:var(--accent-active-text)}`;
@@ -4293,7 +4352,7 @@ function navHtml(req) {
   const adminLink = isAdmin(req)
     ? `<a href="/admin" class="nav-btn nav-btn-admin">Admin</a>`
     : "";
-  return `<div class="nav"><div class="nav-left"><div class="nav-logo">CB</div><div class="nav-title">California Building Industry Research Data Explorer</div></div><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><a href="/" class="nav-btn">Home</a><a href="/explorer" class="nav-btn">Explorer</a><a href="/terms" class="nav-btn">Key Terms</a><a href="/help" class="nav-btn">Help / FAQ</a>${adminLink}<a href="/manage" class="nav-btn">Manage Subscription</a><a href="/logout" class="nav-btn nav-btn-danger">Log Out</a></div></div>`;
+  return `<div class="nav"><div class="nav-left"><div class="nav-logo">CB</div><div class="nav-title">California Building Industry Research Data Explorer</div></div><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><a href="/" class="nav-btn">Home</a><a href="/explorer" class="nav-btn">Explorer</a><a href="/terms" class="nav-btn">Key Terms</a><a href="/help" class="nav-btn">Help / FAQ</a>${adminLink}<a href="/account" class="nav-btn">Account</a><a href="/logout" class="nav-btn nav-btn-danger">Log Out</a></div></div>`;
 }
 
 // Backward-compat alias for any code paths that referenced the old constant.
