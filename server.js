@@ -933,6 +933,7 @@ function pruneExpiredChartJobs() {
   for (const [id, job] of chartJobs.entries()) {
     if (now - job.createdAt > CHART_JOB_TTL_MS) {
       try { if (job.zipPath && fs.existsSync(job.zipPath)) fs.unlinkSync(job.zipPath); } catch (e) {}
+      try { if (job.quarterlyDocxPath && fs.existsSync(job.quarterlyDocxPath)) fs.unlinkSync(job.quarterlyDocxPath); } catch (e) {}
       chartJobs.delete(id);
     }
   }
@@ -1555,6 +1556,13 @@ async function runChartGenerationJob(jobId, req) {
       if (quarterlyEntries.length) {
         const quarterlyDocx = await buildChartsDocx("Quarterly Charts — All Categories", quarterlyEntries);
         archive.append(quarterlyDocx, { name: "Quarterly Charts.docx" });
+        // Also save the quarterly docx separately so the email-to-subscribers
+        // feature can attach it directly without extracting from the ZIP.
+        // We track the path on the job record; latest-job-with-docx is what
+        // /api/admin/email/send-monthly-report uses as the attachment.
+        const quarterlyDocxPath = path.join(CHART_JOBS_DIR, `${jobId}_quarterly.docx`);
+        fs.writeFileSync(quarterlyDocxPath, quarterlyDocx);
+        job.quarterlyDocxPath = quarterlyDocxPath;
       }
     } catch (e) {
       console.error("Chart job docx build failed:", e.message);
@@ -2029,6 +2037,34 @@ function buildQuery(tableName, filters, splitBy, timeGroup) {
 const USERS_FILE = path.join(__dirname, "data", "users.json");
 function loadUsers() { try { return JSON.parse(fs.readFileSync(USERS_FILE, "utf8")); } catch(e) { return {}; } }
 function saveUsers(u) { fs.writeFileSync(USERS_FILE, JSON.stringify(u, null, 2)); }
+
+// Ensure every user record has the emailPreferences object. Called once at
+// startup to migrate existing accounts that predate this field. Idempotent:
+// safe to call multiple times. Defaults are opt-IN to the monthly report
+// because subscribers signed up for a data tool and would reasonably expect
+// monthly data updates; they can opt out via the preferences page or the
+// unsubscribe link in any monthly email.
+function ensureEmailPreferences() {
+  const users = loadUsers();
+  let migrated = 0;
+  for (const email of Object.keys(users)) {
+    if (!users[email].emailPreferences || typeof users[email].emailPreferences !== "object") {
+      users[email].emailPreferences = { monthlyReport: true };
+      migrated++;
+    } else if (typeof users[email].emailPreferences.monthlyReport === "undefined") {
+      users[email].emailPreferences.monthlyReport = true;
+      migrated++;
+    }
+  }
+  if (migrated > 0) {
+    saveUsers(users);
+    console.log(`ensureEmailPreferences: backfilled emailPreferences on ${migrated} user(s)`);
+  } else {
+    console.log("ensureEmailPreferences: no migration needed");
+  }
+}
+// Run the migration once at startup.
+ensureEmailPreferences();
 
 // Seed file path: this lives in the deployed image (committed to git), NOT
 // on the persistent volume. The path is OUTSIDE /app/data on purpose —
@@ -3077,7 +3113,304 @@ app.delete("/api/admin/charts/job/:id", verifyAuthAPI, requireAdminAPI, (req, re
   if (!job) return res.status(404).json({ error: "Job not found." });
   if (job.state === "running") job.state = "cancelled";
   try { if (job.zipPath && fs.existsSync(job.zipPath)) fs.unlinkSync(job.zipPath); } catch (e) {}
+  try { if (job.quarterlyDocxPath && fs.existsSync(job.quarterlyDocxPath)) fs.unlinkSync(job.quarterlyDocxPath); } catch (e) {}
   chartJobs.delete(req.params.id);
+  res.json({ ok: true });
+});
+
+// ============================================================
+// Monthly Report Email — admin-triggered bulk send
+// ============================================================
+// Same job-tracking pattern as the chart export. Admin POSTs to
+// /api/admin/email/start with the chart job ID to use as the attachment
+// (must be a completed job with a quarterly docx). The send runs in the
+// background; admin polls /api/admin/email/job/:id/status for progress.
+//
+// Test mode: pass testMode=true to send only to req.user.email, useful
+// for previewing the email content before the real blast.
+
+const emailJobs = new Map(); // jobId -> { state, progress, total, errors, recipients, createdAt }
+const EMAIL_JOB_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+
+function pruneExpiredEmailJobs() {
+  const now = Date.now();
+  for (const [id, job] of emailJobs.entries()) {
+    if (now - job.createdAt > EMAIL_JOB_TTL_MS) emailJobs.delete(id);
+  }
+}
+setInterval(pruneExpiredEmailJobs, 10 * 60 * 1000).unref?.();
+
+// Query Stripe for the email addresses of all active and trialing subscribers.
+// Done as a single bulk operation rather than per-user lookups — for 200
+// subscribers, that's 2 API calls (1 page each for active + trialing) rather
+// than 200 per-email checks.
+async function listActiveSubscriberEmails() {
+  const emails = new Set();
+  for (const status of ["active", "trialing"]) {
+    let starting_after;
+    for (let i = 0; i < 100; i++) { // safety cap: 100 pages * 100 = 10,000
+      const opts = { status, limit: 100, expand: ["data.customer"] };
+      if (starting_after) opts.starting_after = starting_after;
+      const page = await stripe.subscriptions.list(opts);
+      for (const sub of page.data) {
+        const c = sub.customer;
+        if (c && typeof c === "object" && c.email) {
+          emails.add(c.email.toLowerCase());
+        }
+      }
+      if (!page.has_more) break;
+      starting_after = page.data[page.data.length - 1].id;
+    }
+  }
+  return [...emails];
+}
+
+// Build the HTML+text body of a monthly report email for a specific
+// recipient. Includes the CAN-SPAM compliant footer with the unsubscribe
+// link signed for THIS recipient (so the link is single-use per user).
+function buildMonthlyReportEmail(recipientEmail, customIntro){
+  const unsubToken = signEmailPrefToken(recipientEmail, "monthlyReport");
+  const unsubUrl = `${APP_URL}/email-prefs/unsubscribe?token=${encodeURIComponent(unsubToken)}`;
+  const prefsUrl = `${APP_URL}/account/preferences`;
+  const introBlock = customIntro && customIntro.trim()
+    ? customIntro.trim()
+    : `The CBIR Data Explorer monthly report is attached. It contains charts for every current data category and split-by attribute, sourced from the latest CHEERS CF2R compliance data.
+
+You can also explore interactive versions of these charts at https://cbir.consol.ws.`;
+
+  const text = `${introBlock}
+
+If you have questions about the data or the report, reply to this email.
+
+—
+California Building Industry Research Data Explorer
+
+----------------------------------------------------------------
+You're receiving this monthly report because you have an active
+CBIR Data Explorer subscription.
+
+Unsubscribe from monthly reports: ${unsubUrl}
+Manage email preferences: ${prefsUrl}
+
+California Building Industry Research
+1610 R Street, Suite 200
+Sacramento, CA 95811
+`;
+
+  const html = `<!DOCTYPE html><html><body style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.6;color:#1F193D;max-width:600px;margin:0 auto;padding:24px">
+<div style="white-space:pre-line">${escapeHtml(introBlock)}</div>
+<p>If you have questions about the data or the report, reply to this email.</p>
+<p style="color:#4B5563">&mdash;<br>California Building Industry Research Data Explorer</p>
+<hr style="border:none;border-top:1px solid #B8C3CE;margin:24px 0">
+<div style="font-size:11px;color:#6B7280;line-height:1.7">
+  <p style="margin:0 0 8px 0">You're receiving this monthly report because you have an active CBIR Data Explorer subscription.</p>
+  <p style="margin:0 0 8px 0">
+    <a href="${unsubUrl}" style="color:#1F193D;text-decoration:underline">Unsubscribe from monthly reports</a>
+    &nbsp;&middot;&nbsp;
+    <a href="${prefsUrl}" style="color:#1F193D;text-decoration:underline">Manage email preferences</a>
+  </p>
+  <p style="margin:8px 0 0 0">
+    California Building Industry Research<br>
+    1610 R Street, Suite 200<br>
+    Sacramento, CA 95811
+  </p>
+</div>
+</body></html>`;
+
+  return { text, html };
+}
+
+// Send a single monthly report email with the docx attached. Uses SendGrid
+// directly (rather than the existing sendEmail() helper) because we need
+// to attach a binary file, which the helper doesn't support.
+async function sendMonthlyReportEmail(recipientEmail, subject, customIntro, docxPath) {
+  if (!process.env.SENDGRID_API_KEY) {
+    throw new Error("SENDGRID_API_KEY is not configured");
+  }
+  if (!fs.existsSync(docxPath)) {
+    throw new Error(`Attachment file not found: ${docxPath}`);
+  }
+  const { text, html } = buildMonthlyReportEmail(recipientEmail, customIntro);
+  const fromAddr = process.env.EMAIL_FROM || "cbir@consol.org";
+  const docxBuffer = fs.readFileSync(docxPath);
+  const stamp = new Date().toISOString().slice(0, 10);
+  const filename = `CBIR_Monthly_Report_${stamp}.docx`;
+  const body = {
+    personalizations: [{ to: [{ email: recipientEmail }] }],
+    from: parseFromAddress(fromAddr),
+    subject,
+    content: [
+      { type: "text/plain", value: text },
+      { type: "text/html",  value: html  },
+    ],
+    attachments: [{
+      content: docxBuffer.toString("base64"),
+      filename,
+      type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      disposition: "attachment",
+    }],
+    tracking_settings: { click_tracking: { enable: false } },
+  };
+  const resp = await fetch("https://api.sendgrid.com/v3/mail/send", {
+    method: "POST",
+    headers: {
+      "Authorization": `Bearer ${process.env.SENDGRID_API_KEY}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(body),
+  });
+  if (!resp.ok) {
+    const errText = await resp.text();
+    throw new Error(`SendGrid API ${resp.status}: ${errText}`);
+  }
+}
+
+// Parse "Display Name <email@x>" or plain "email@x" into SendGrid's format.
+function parseFromAddress(s) {
+  const m = String(s).trim().match(/^(.+?)\s*<\s*([^>\s]+)\s*>$/);
+  if (m) return { email: m[2], name: m[1] };
+  return { email: String(s).trim() };
+}
+
+// POST /api/admin/email/start-monthly-report
+// Body: { chartJobId, subject, intro (optional), testMode (optional bool) }
+app.post("/api/admin/email/start-monthly-report", verifyAuthAPI, requireAdminAPI, async (req, res) => {
+  const { chartJobId, subject, intro } = req.body || {};
+  const testMode = !!(req.body && req.body.testMode);
+
+  // Validate inputs.
+  if (!chartJobId) return res.status(400).json({ error: "chartJobId is required" });
+  if (!subject || typeof subject !== "string" || !subject.trim()) {
+    return res.status(400).json({ error: "subject is required" });
+  }
+  const chartJob = chartJobs.get(chartJobId);
+  if (!chartJob) return res.status(404).json({ error: "Chart job not found" });
+  if (chartJob.state !== "complete") return res.status(409).json({ error: "Chart job is not complete" });
+  if (!chartJob.quarterlyDocxPath || !fs.existsSync(chartJob.quarterlyDocxPath)) {
+    return res.status(409).json({ error: "Chart job has no quarterly docx to attach" });
+  }
+
+  // Don't start a second send while one is in progress.
+  for (const j of emailJobs.values()) {
+    if (j.state === "running") {
+      return res.status(409).json({ error: "Another email send is already in progress.", jobId: j.id });
+    }
+  }
+
+  // Build the recipient list.
+  let recipients;
+  try {
+    if (testMode) {
+      // Test mode: only to the requesting admin.
+      recipients = [req.user.email];
+    } else {
+      // Real send: active Stripe subscribers whose emailPreferences.monthlyReport is not false.
+      const subscriberEmails = await listActiveSubscriberEmails();
+      const users = loadUsers();
+      recipients = subscriberEmails.filter(email => {
+        const u = users[email];
+        // Require: user record exists AND email verified AND not opted out.
+        if (!u) return false;
+        if (!u.emailVerified) return false;
+        if (u.emailPreferences && u.emailPreferences.monthlyReport === false) return false;
+        return true;
+      });
+    }
+  } catch (e) {
+    console.error("Failed to build recipient list:", e);
+    return res.status(500).json({ error: `Failed to build recipient list: ${e.message}` });
+  }
+
+  if (recipients.length === 0) {
+    return res.status(400).json({ error: "No eligible recipients found." });
+  }
+
+  const jobId = crypto.randomBytes(8).toString("hex");
+  const job = {
+    id: jobId,
+    state: "running",
+    progress: 0,
+    total: recipients.length,
+    errors: [],
+    testMode,
+    createdAt: Date.now(),
+    subject: subject.trim(),
+  };
+  emailJobs.set(jobId, job);
+  logEvent(req, "admin.email.start-monthly-report", { jobId, total: recipients.length, testMode });
+
+  // Run the send in the background. Don't await.
+  (async () => {
+    for (const recipient of recipients) {
+      if (job.state === "cancelled") break;
+      try {
+        await sendMonthlyReportEmail(recipient, subject.trim(), intro, chartJob.quarterlyDocxPath);
+        logEvent({user:{email:recipient}}, "email.monthly-report.send", { jobId }, { success: true });
+      } catch (e) {
+        console.error(`Failed to send to ${recipient}:`, e.message);
+        job.errors.push({ recipient, error: e.message });
+        logEvent({user:{email:recipient}}, "email.monthly-report.send", { jobId, error: e.message }, { success: false });
+      }
+      job.progress++;
+      // Throttle: 10 emails per second (well under SendGrid's limits).
+      await new Promise(r => setTimeout(r, 100));
+    }
+    job.state = "complete";
+  })().catch(e => {
+    console.error("Email job error:", e);
+    job.state = "error";
+    job.error = e.message;
+  });
+
+  res.json({ jobId, total: recipients.length });
+});
+
+// GET /api/admin/email/job/:id/status
+app.get("/api/admin/email/job/:id/status", verifyAuthAPI, requireAdminAPI, (req, res) => {
+  const job = emailJobs.get(req.params.id);
+  if (!job) return res.status(404).json({ error: "Job not found." });
+  res.json({
+    state: job.state,
+    progress: job.progress,
+    total: job.total,
+    errors: job.errors,
+    error: job.error || null,
+    testMode: job.testMode,
+    subject: job.subject,
+  });
+});
+
+// GET /api/admin/email/preview-recipients
+// Returns the list of recipients that would receive the email right now,
+// without actually sending. Useful for the admin to verify the audience
+// before pressing send.
+app.get("/api/admin/email/preview-recipients", verifyAuthAPI, requireAdminAPI, async (req, res) => {
+  try {
+    const subscriberEmails = await listActiveSubscriberEmails();
+    const users = loadUsers();
+    const eligible = [];
+    const ineligible = [];
+    for (const email of subscriberEmails) {
+      const u = users[email];
+      if (!u) { ineligible.push({ email, reason: "no user record" }); continue; }
+      if (!u.emailVerified) { ineligible.push({ email, reason: "email not verified" }); continue; }
+      if (u.emailPreferences && u.emailPreferences.monthlyReport === false) {
+        ineligible.push({ email, reason: "opted out" });
+        continue;
+      }
+      eligible.push(email);
+    }
+    res.json({ eligible, ineligible, eligibleCount: eligible.length, ineligibleCount: ineligible.length });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+app.delete("/api/admin/email/job/:id", verifyAuthAPI, requireAdminAPI, (req, res) => {
+  const job = emailJobs.get(req.params.id);
+  if (!job) return res.status(404).json({ error: "Job not found." });
+  if (job.state === "running") job.state = "cancelled";
+  emailJobs.delete(req.params.id);
   res.json({ ok: true });
 });
 
@@ -3247,6 +3580,137 @@ app.get("/tos",(req,res)=>{res.send(tosPage());});
 // at a dedicated URL so it can be linked from footers, the checkout button,
 // and shared in support emails without sending users to the full TOS.
 app.get("/refund-policy",(req,res)=>{res.send(refundPolicyPage());});
+
+// =================================================================
+// Email preferences: unsubscribe tokens and user-facing preferences
+// =================================================================
+//
+// signEmailPrefToken() creates a single-purpose JWT that authorizes
+// modifying a specific preference for a specific user. Tokens are
+// long-lived (1 year) because users routinely click unsubscribe links
+// from emails months after they were sent. Each token encodes the
+// email and the preference key — modifying one key requires its own
+// token, so a compromised unsubscribe token can't be repurposed to
+// (e.g.) toggle billing notifications.
+function signEmailPrefToken(email, prefKey){
+  return jwt.sign(
+    { sub: email.toLowerCase(), prefKey, purpose: "email-pref" },
+    JWT_SECRET,
+    { expiresIn: "365d" }
+  );
+}
+function verifyEmailPrefToken(token){
+  try {
+    const p = jwt.verify(token, JWT_SECRET);
+    if (p.purpose !== "email-pref") return null;
+    if (!p.sub || !p.prefKey) return null;
+    return { email: p.sub, prefKey: p.prefKey };
+  } catch(e) {
+    return null;
+  }
+}
+
+// GET /email-prefs/unsubscribe?token=...
+// Single-click unsubscribe. No login required (the token IS the auth).
+// Shows a confirmation page after the change is applied so users have
+// feedback that the action worked. Idempotent — clicking multiple
+// times has no additional effect.
+app.get("/email-prefs/unsubscribe", tokenLimiter, (req, res) => {
+  const token = (req.query.token || "").trim();
+  const decoded = verifyEmailPrefToken(token);
+  if (!decoded) {
+    return res.status(400).send(emailPrefStatusPage({
+      ok: false,
+      title: "Invalid unsubscribe link",
+      message: "This unsubscribe link is invalid or expired. If you'd like to manage your email preferences, please log in and visit /account/preferences."
+    }));
+  }
+  const users = loadUsers();
+  const user = users[decoded.email];
+  if (!user) {
+    // Account no longer exists; treat as already-unsubscribed for the user's
+    // sake. Don't reveal whether the email is in our system.
+    return res.send(emailPrefStatusPage({
+      ok: true,
+      title: "Unsubscribed",
+      message: "You will no longer receive monthly reports."
+    }));
+  }
+  if (!user.emailPreferences) user.emailPreferences = {};
+  user.emailPreferences[decoded.prefKey] = false;
+  user.emailPreferences.unsubscribedAt = new Date().toISOString();
+  saveUsers(users);
+  logEvent({user:{email:decoded.email}}, "email.unsubscribe", { prefKey: decoded.prefKey }, { success: true });
+  res.send(emailPrefStatusPage({
+    ok: true,
+    title: "Unsubscribed",
+    message: `You will no longer receive ${prefKeyDisplayName(decoded.prefKey)}. You'll still receive essential account emails (verification, password resets, billing). To re-enable, log in and visit your preferences page.`
+  }));
+});
+
+function prefKeyDisplayName(key){
+  if (key === "monthlyReport") return "monthly report emails";
+  return "those emails";
+}
+
+// GET /account/preferences — logged-in user preferences page
+app.get("/account/preferences", verifyAuth, (req, res) => {
+  const users = loadUsers();
+  const user = users[req.user.email];
+  if (!user) return res.redirect("/login");
+  const prefs = user.emailPreferences || { monthlyReport: true };
+  res.send(emailPreferencesPage(req.user.email, prefs, req.query.saved === "1"));
+});
+
+// POST /account/preferences — save changes
+app.post("/account/preferences", verifyAuth, (req, res) => {
+  const users = loadUsers();
+  const user = users[req.user.email];
+  if (!user) return res.redirect("/login");
+  if (!user.emailPreferences) user.emailPreferences = {};
+  // Form fields are checkboxes — "on" if checked, missing if not.
+  // Boolean conversion: only "on" / "true" / "1" count as true.
+  const monthlyReport = ["on","true","1"].includes(String(req.body.monthly_report || "").toLowerCase());
+  user.emailPreferences.monthlyReport = monthlyReport;
+  saveUsers(users);
+  logEvent(req, "email.preferences.update", { monthlyReport }, { success: true });
+  res.redirect("/account/preferences?saved=1");
+});
+
+// ============= email-pref related page templates =============
+
+function emailPrefStatusPage({ ok, title, message }){
+  const color = ok ? "var(--accent-active)" : "var(--danger)";
+  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>${escapeHtml(title)} &mdash; California Building Industry Research Data Explorer</title><style>${PS}.status-card{text-align:center}.status-icon{font-size:36px;color:${color};margin-bottom:12px}.status-title{font-size:22px;font-weight:700;color:var(--text);margin:0 0 12px 0}.status-body{font-size:14px;color:var(--text-sec);line-height:1.6;margin-bottom:18px}</style></head><body><div class="card status-card"><div class="status-icon">${ok ? "&#x2713;" : "&#x2715;"}</div><div class="status-title">${escapeHtml(title)}</div><div class="status-body">${escapeHtml(message)}</div><a href="/login" class="btn btn-primary" style="text-decoration:none;display:inline-block">Back to log in</a></div></body></html>`;
+}
+
+function emailPreferencesPage(email, prefs, justSaved){
+  const monthlyChecked = prefs.monthlyReport === false ? "" : "checked";
+  const savedBanner = justSaved ? '<div class="msg msg-success">Preferences saved.</div>' : '';
+  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Email Preferences &mdash; California Building Industry Research Data Explorer</title><style>${PS}.pref-row{display:flex;align-items:flex-start;gap:10px;margin:14px 0;padding:12px;background:rgba(31,25,61,.04);border-radius:6px}.pref-row input[type=checkbox]{margin-top:3px;flex-shrink:0;width:18px;height:18px;accent-color:var(--accent-active)}.pref-row-content{flex:1;text-align:left}.pref-row-title{font-weight:600;color:var(--text);font-size:14px;margin-bottom:3px}.pref-row-desc{font-size:12px;color:var(--text-sec);line-height:1.5}.always-on{opacity:.6}.always-on-badge{display:inline-block;font-size:10px;background:var(--accent-active);color:#fff;padding:2px 6px;border-radius:3px;margin-left:6px;text-transform:uppercase;letter-spacing:.03em;vertical-align:middle}</style></head><body><div class="card"><div class="logo">CB</div><h1>Email Preferences</h1><p class="sub">Manage which emails you receive at ${escapeHtml(email)}</p>${savedBanner}<form method="POST" action="/account/preferences">
+
+  <div class="pref-row">
+    <input type="checkbox" name="monthly_report" id="monthly_report" ${monthlyChecked} />
+    <div class="pref-row-content">
+      <label for="monthly_report" class="pref-row-title">Monthly data report</label>
+      <div class="pref-row-desc">A bulk chart export delivered around the start of each month, showing trends across all available data categories. Sent only while your subscription is active.</div>
+    </div>
+  </div>
+
+  <div class="pref-row always-on">
+    <input type="checkbox" checked disabled />
+    <div class="pref-row-content">
+      <span class="pref-row-title">Account &amp; billing emails<span class="always-on-badge">Required</span></span>
+      <div class="pref-row-desc">Verification, password reset, payment receipts, subscription changes. These can't be turned off while your subscription is active.</div>
+    </div>
+  </div>
+
+  <button class="btn btn-primary" style="margin-top:18px">Save preferences</button>
+</form>
+<div class="divider"><span></span></div>
+<a href="/landing">Back to app</a>
+</div></body></html>`;
+}
 app.get("/verify-sent",(req,res)=>{res.send(verifySentPage(req.query.email,req.query.resent));});
 app.get("/verify",tokenLimiter,async(req,res)=>{
   const token=(req.query.token||"").trim();
@@ -3448,6 +3912,14 @@ app.post("/register",authLimiter,async(req,res)=>{
     verifyToken:token,
     verifyExpiresAt:new Date(Date.now()+24*60*60*1000).toISOString(),
     pendingTier:"pro",
+    // Email preferences: monthlyReport defaults to true so new subscribers
+    // get the monthly bulk export sent to them. Transactional emails
+    // (verification, password reset, billing) are NOT controlled by this —
+    // those always go through regardless of preferences, per CAN-SPAM
+    // (transactional/relationship messages are exempt from opt-out rules).
+    // Existing users get this field backfilled by ensureEmailPreferences()
+    // on the first read of their record.
+    emailPreferences:existing&&existing.emailPreferences ? existing.emailPreferences : { monthlyReport: true },
   };
   saveUsers(users);
   try{await sendVerificationEmail(email,token);}
@@ -3995,6 +4467,29 @@ function adminPage(req){
     </div>
   </div>
 
+  <div class="panel">
+    <h2>Monthly Report Email</h2>
+    <p style="font-size:13px;color:var(--text-sec);margin-bottom:14px">
+      Send the Quarterly Charts document from the most recent chart export to all active paying subscribers (who have not opted out).
+      Each email includes a CAN-SPAM compliant footer with a single-click unsubscribe link.
+      <strong>Generate Charts first</strong> — the most recently completed chart job is what gets attached.
+    </p>
+    <div class="panel-row">
+      <button id="email-preview-btn" class="btn btn-primary">Preview Recipients</button>
+      <button id="email-test-btn" class="btn btn-primary" disabled>Send Test to Me</button>
+      <button id="email-send-btn" class="btn btn-danger" disabled>Send to All Subscribers</button>
+      <button id="email-cancel-btn" class="btn btn-danger hidden" style="display:none">Cancel</button>
+      <div style="flex:1"></div>
+      <span id="email-status" style="font-size:13px;color:var(--text-sec)"></span>
+    </div>
+    <div id="email-progress-wrap" class="hidden" style="margin-top:12px">
+      <div style="height:8px;background:var(--border);border-radius:4px;overflow:hidden">
+        <div id="email-progress-bar" style="height:100%;width:0%;background:var(--accent);transition:width .25s ease"></div>
+      </div>
+    </div>
+    <div id="email-recipients" style="margin-top:12px;font-size:12px;color:var(--text-sec)"></div>
+  </div>
+
   <div class="columns">
     <div class="panel">
       <h2>Top events (past 7 days)</h2>
@@ -4207,6 +4702,158 @@ $("charts-cancel-btn").onclick = async () => {
   chartsCurrentJobId = null;
   chartsSetState("idle", "Cancelled.");
 };
+
+// ─── Monthly Report Email ───────────────────────────────────────────────
+// State machine mirrors the chart-generation panel: idle / running / complete.
+// The "Send Test to Me" and "Send to All" buttons stay disabled until a
+// chart export has completed in this session (we need its job ID to attach
+// the docx).
+let emailLatestChartJobId = null; // set when a chart job completes
+let emailCurrentJobId = null;
+let emailPollTimer = null;
+
+function emailSetState(state, msg) {
+  $("email-status").textContent = msg || "";
+  const wrap = $("email-progress-wrap");
+  if (state === "running") {
+    wrap.classList.remove("hidden");
+    wrap.style.display = "";
+    $("email-cancel-btn").classList.remove("hidden");
+    $("email-cancel-btn").style.display = "";
+    $("email-preview-btn").disabled = true;
+    $("email-test-btn").disabled = true;
+    $("email-send-btn").disabled = true;
+  } else {
+    wrap.classList.add("hidden");
+    wrap.style.display = "none";
+    $("email-cancel-btn").classList.add("hidden");
+    $("email-cancel-btn").style.display = "none";
+    $("email-preview-btn").disabled = false;
+    // Enable the send buttons only if we have a chart job to attach
+    const ready = !!emailLatestChartJobId;
+    $("email-test-btn").disabled = !ready;
+    $("email-send-btn").disabled = !ready;
+  }
+}
+
+// Watch the chart-job state so we know when a chart export completes
+// and store the job ID for the email send.
+const _origChartsSetState = chartsSetState;
+chartsSetState = function(state, msg) {
+  _origChartsSetState(state, msg);
+  if (state === "complete" && chartsCurrentJobId) {
+    emailLatestChartJobId = chartsCurrentJobId;
+    emailSetState("idle", "Latest chart export ready to send.");
+  }
+};
+
+async function emailPoll() {
+  if (!emailCurrentJobId) return;
+  try {
+    const r = await fetch("/api/admin/email/job/" + emailCurrentJobId + "/status");
+    if (!r.ok) {
+      emailSetState("idle", "Failed to fetch status.");
+      emailCurrentJobId = null;
+      return;
+    }
+    const s = await r.json();
+    if (s.state === "running") {
+      const pct = s.total ? Math.round((s.progress / s.total) * 100) : 0;
+      $("email-progress-bar").style.width = pct + "%";
+      emailSetState("running", "Sending " + s.progress + " of " + s.total + " (" + pct + "%)" + (s.errors && s.errors.length ? " — " + s.errors.length + " errors" : ""));
+      emailPollTimer = setTimeout(emailPoll, 2000);
+    } else if (s.state === "complete") {
+      const successCount = s.total - (s.errors ? s.errors.length : 0);
+      const summary = "Sent " + successCount + " of " + s.total + (s.errors && s.errors.length ? " — " + s.errors.length + " failed" : "");
+      emailSetState("idle", summary);
+      if (s.errors && s.errors.length) {
+        $("email-recipients").innerHTML = "<strong>Errors:</strong><br>" +
+          s.errors.slice(0, 10).map(e => escHtml(e.recipient) + ": " + escHtml(e.error)).join("<br>") +
+          (s.errors.length > 10 ? "<br>... and " + (s.errors.length - 10) + " more" : "");
+      }
+      emailCurrentJobId = null;
+    } else if (s.state === "error") {
+      emailSetState("idle", "Failed: " + (s.error || "unknown"));
+      emailCurrentJobId = null;
+    } else if (s.state === "cancelled") {
+      emailSetState("idle", "Cancelled.");
+      emailCurrentJobId = null;
+    }
+  } catch (e) {
+    emailPollTimer = setTimeout(emailPoll, 4000);
+  }
+}
+
+$("email-preview-btn").onclick = async () => {
+  $("email-recipients").innerHTML = "Loading...";
+  try {
+    const r = await fetch("/api/admin/email/preview-recipients");
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error || r.statusText);
+    let html = "<strong>" + data.eligibleCount + "</strong> eligible recipients";
+    if (data.ineligibleCount) {
+      html += " (" + data.ineligibleCount + " ineligible: " + data.ineligible.map(i => i.reason).filter((v,i,a)=>a.indexOf(v)===i).join(", ") + ")";
+    }
+    if (data.eligible.length) {
+      const sample = data.eligible.slice(0, 5).join(", ");
+      const more = data.eligible.length > 5 ? " ... and " + (data.eligible.length - 5) + " more" : "";
+      html += "<br><span style='font-size:11px'>" + escHtml(sample) + escHtml(more) + "</span>";
+    }
+    $("email-recipients").innerHTML = html;
+  } catch (e) {
+    $("email-recipients").innerHTML = "<span style='color:var(--danger)'>" + escHtml(e.message) + "</span>";
+  }
+};
+
+async function startEmailSend(testMode) {
+  if (!emailLatestChartJobId) {
+    alert("Generate a chart export first — the latest one is what gets attached.");
+    return;
+  }
+  const subjectDefault = "CBIR Monthly Report — " + new Date().toLocaleString("en-US", { month: "long", year: "numeric" });
+  const subject = prompt("Email subject:", subjectDefault);
+  if (!subject) return;
+  const introDefault = "";
+  const intro = prompt("Optional custom intro paragraph (leave blank for default):", introDefault);
+  // intro = null means cancelled. Empty string means use default.
+  if (intro === null) return;
+  const confirmMsg = testMode
+    ? "Send a test email (to you only) with subject:\n\n" + subject + "\n\nProceed?"
+    : "Send the monthly report to ALL active subscribers with subject:\n\n" + subject + "\n\nThis cannot be undone. Proceed?";
+  if (!confirm(confirmMsg)) return;
+  emailSetState("running", testMode ? "Sending test..." : "Starting send...");
+  $("email-progress-bar").style.width = "0%";
+  try {
+    const r = await fetch("/api/admin/email/start-monthly-report", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chartJobId: emailLatestChartJobId, subject, intro, testMode }),
+    });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error || r.statusText);
+    emailCurrentJobId = data.jobId;
+    if (emailPollTimer) clearTimeout(emailPollTimer);
+    emailPoll();
+  } catch (e) {
+    emailSetState("idle", "Failed: " + e.message);
+  }
+}
+
+$("email-test-btn").onclick = () => startEmailSend(true);
+$("email-send-btn").onclick = () => startEmailSend(false);
+
+$("email-cancel-btn").onclick = async () => {
+  if (!emailCurrentJobId) return;
+  if (!confirm("Cancel the in-progress send? Emails already sent will not be recalled.")) return;
+  try {
+    await fetch("/api/admin/email/job/" + emailCurrentJobId, { method: "DELETE" });
+  } catch (e) {}
+  if (emailPollTimer) clearTimeout(emailPollTimer);
+  emailCurrentJobId = null;
+  emailSetState("idle", "Cancelled.");
+};
+
+emailSetState("idle", "Generate a chart export to enable.");
 
 loadStats();
 loadEvents();
