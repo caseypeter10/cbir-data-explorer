@@ -222,7 +222,7 @@ const PLAN_CATALOG = {
     price: 2750,
     period: "year",
     priceId: () => PRICE_ID_ANNUAL || PRICE_ID_PRO || PRICE_ID,
-    savings: "Save $250/year",
+    savings: "Save $250",
   },
 };
 const DEFAULT_PLAN = "annual";
@@ -2288,6 +2288,146 @@ async function sendPasswordResetEmail(email, token) {
   await sendEmail({ to: email, subject, html, text });
 }
 
+// Transactional email sent when a user completes their first subscription
+// signup. Welcomes them, links to the site, briefly describes what the tool
+// contains, and confirms the amount charged and renewal date. This is a
+// transactional message under CAN-SPAM (a direct response to the user's
+// signup action), so it does NOT include an unsubscribe link.
+//
+// planLabel: human-readable plan name ("Quarterly" / "Annual")
+// amountCharged: dollars charged (integer), e.g. 750 or 2500
+// renewalDate: JavaScript Date of when the next charge will occur
+async function sendWelcomeEmail(email, planLabel, amountCharged, renewalDate) {
+  const formattedDate = renewalDate.toLocaleDateString("en-US", {
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+  });
+  const amountStr = `$${Number(amountCharged).toLocaleString()}`;
+  const subject = `Welcome to the CBIR Data Explorer`;
+  const accountUrl = `${APP_URL}/account`;
+
+  const html = `<!DOCTYPE html><html><body style="font-family:Arial,sans-serif;color:#1F193D;max-width:560px;margin:0 auto;padding:24px">
+    <h2 style="color:#1F193D">Welcome to the CBIR Data Explorer</h2>
+    <p>Thanks for subscribing. Your account is active and ready to use.</p>
+    <p style="margin:24px 0"><a href="${APP_URL}" style="background:#82A467;color:#1F193D;text-decoration:none;padding:12px 24px;border-radius:8px;font-weight:600;display:inline-block">Open the Data Explorer</a></p>
+
+    <h3 style="color:#1F193D;margin-top:32px;font-size:16px">What's inside</h3>
+    <p style="font-size:14px;line-height:1.6">The CBIR Data Explorer is California's data portal for residential energy code compliance, drawing directly from CHEERS submissions. You can:</p>
+    <ul style="font-size:14px;line-height:1.7">
+      <li>Explore data regarding HVAC, fenestration, water heating, solar PV, batteries, insulation, blower door, and all-electric installations</li>
+      <li>Filter spatially by zip codes, cities, counties or climate zones</li>
+      <li>Compare trends across quarters and months</li>
+    </ul>
+    <p style="font-size:14px;line-height:1.6">All data is California-wide, refreshed monthly from authoritative sources.</p>
+
+    <h3 style="color:#1F193D;margin-top:32px;font-size:16px">Your subscription</h3>
+    <div style="background:rgba(130,164,103,.12);border-left:3px solid #82A467;padding:14px 16px;margin:14px 0;border-radius:4px">
+      <p style="margin:0;font-size:15px"><strong>Your next charge: ${amountStr} on ${formattedDate}</strong></p>
+      <p style="margin:6px 0 0 0;font-size:13px;color:#4B5563">Plan: ${escapeHtml(planLabel)}. Stripe will send you a separate official receipt for your initial payment.</p>
+    </div>
+    <p style="font-size:13px;line-height:1.6;color:#4B5563">To manage billing, update your payment method, or cancel anytime, visit <a href="${accountUrl}" style="color:#1F193D">Account &rarr; Billing &amp; Subscription</a>.</p>
+
+    <h3 style="color:#1F193D;margin-top:32px;font-size:16px">Need help?</h3>
+    <p style="font-size:14px;line-height:1.6">Just reply to this email and we'll get back to you. The Help / FAQ section inside the app also covers the most common questions about navigating the data.</p>
+
+    <hr style="border:none;border-top:1px solid #B8C3CE;margin:32px 0 16px 0"/>
+    <p style="color:#9ca3af;font-size:12px;margin:0">California Building Industry Research<br>1610 R Street, Suite 200<br>Sacramento, CA 95811</p>
+  </body></html>`;
+
+  const text = `Welcome to the CBIR Data Explorer.
+
+Thanks for subscribing. Your account is active and ready to use.
+
+Open the Data Explorer: ${APP_URL}
+
+WHAT'S INSIDE
+
+The CBIR Data Explorer is California's data portal for residential energy code compliance, drawing directly from CHEERS submissions. You can:
+
+- Explore data regarding HVAC, fenestration, water heating, solar PV, batteries, insulation, blower door, and all-electric installations
+- Filter spatially by zip codes, cities, counties or climate zones
+- Compare trends across quarters and months
+
+All data is California-wide, refreshed monthly from authoritative sources.
+
+YOUR SUBSCRIPTION
+
+Your next charge: ${amountStr} on ${formattedDate}
+Plan: ${planLabel}
+
+Stripe will send you a separate official receipt for your initial payment.
+
+To manage billing, update your payment method, or cancel anytime, visit Account → Billing & Subscription at ${accountUrl}.
+
+NEED HELP?
+
+Just reply to this email and we'll get back to you. The Help / FAQ section inside the app also covers the most common questions about navigating the data.
+
+—
+California Building Industry Research
+1610 R Street, Suite 200
+Sacramento, CA 95811`;
+
+  await sendEmail({ to: email, subject, html, text });
+}
+
+// Transactional email sent when a user cancels their subscription via the
+// Stripe Customer Portal (the only self-service cancel path). Confirms the
+// cancellation and tells the user the exact date their access will end —
+// which is the current_period_end on the cancelled subscription. Per the
+// refund policy, they retain access through that date and won't be charged
+// again. This is a transactional message under CAN-SPAM (a direct response
+// to the user's action), so it does NOT include an unsubscribe link.
+async function sendCancellationConfirmationEmail(email, periodEndDate) {
+  // periodEndDate is a Date object representing when their access ends.
+  const formatted = periodEndDate.toLocaleDateString("en-US", {
+    weekday: "long",
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+  });
+  const subject = `Your CBIR Data Explorer subscription has been cancelled`;
+  const accountUrl = `${APP_URL}/account`;
+  const html = `<!DOCTYPE html><html><body style="font-family:Arial,sans-serif;color:#1F193D;max-width:560px;margin:0 auto;padding:24px">
+    <h2 style="color:#1F193D">Your subscription has been cancelled</h2>
+    <p>Hi,</p>
+    <p>This email confirms that your California Building Industry Research Data Explorer subscription has been cancelled. You will not be charged again.</p>
+    <div style="background:rgba(130,164,103,.12);border-left:3px solid #82A467;padding:14px 16px;margin:18px 0;border-radius:4px">
+      <p style="margin:0;font-size:15px"><strong>You retain access through ${formatted}.</strong></p>
+      <p style="margin:6px 0 0 0;font-size:13px;color:#4B5563">After that date, your account will be deactivated and you'll be redirected to a "subscribe" page if you try to log in.</p>
+    </div>
+    <p style="font-size:14px"><strong>Changed your mind?</strong> You can reactivate before ${formatted} by:</p>
+    <ol style="font-size:14px;line-height:1.7">
+      <li>Logging in at <a href="${APP_URL}" style="color:#1F193D">${APP_URL.replace(/^https?:\/\//, "")}</a></li>
+      <li>Visiting <a href="${accountUrl}" style="color:#1F193D">Account &rarr; Billing &amp; Subscription</a></li>
+      <li>Clicking "Renew" in the Stripe billing portal</li>
+    </ol>
+    <p style="font-size:14px">If you cancelled by mistake or have questions, just reply to this email.</p>
+    <p style="font-size:14px;margin-top:24px">Thank you for being a subscriber.</p>
+    <hr style="border:none;border-top:1px solid #B8C3CE;margin:24px 0"/>
+    <p style="color:#9ca3af;font-size:12px">California Building Industry Research<br>1610 R Street, Suite 200<br>Sacramento, CA 95811</p>
+  </body></html>`;
+  const text = `Your CBIR Data Explorer subscription has been cancelled.
+
+You will not be charged again. You retain access through ${formatted}. After that date, your account will be deactivated.
+
+Changed your mind? You can reactivate before ${formatted}:
+1. Log in at ${APP_URL}
+2. Visit Account → Billing & Subscription (${accountUrl})
+3. Click "Renew" in the Stripe billing portal
+
+If you cancelled by mistake or have questions, just reply to this email.
+
+Thank you for being a subscriber.
+
+—
+California Building Industry Research
+1610 R Street, Suite 200
+Sacramento, CA 95811`;
+  await sendEmail({ to: email, subject, html, text });
+}
+
 // ── Middleware ───────────────────────────────────────────────
 
 // Helmet sets a suite of HTTP security headers on every response: HSTS,
@@ -2500,6 +2640,83 @@ app.post("/webhook", express.raw({type:"application/json"}), async (req,res) => 
             status:sub.status,
             cancel_at_period_end:sub.cancel_at_period_end,
           },{success:true});
+
+          // Detect "user just cancelled at period end" — Stripe sends an
+          // `updated` event where cancel_at_period_end transitions from
+          // false to true. The previous_attributes payload tells us what
+          // changed; if cancel_at_period_end was explicitly false before
+          // and is true now, this is a fresh cancellation and we send the
+          // confirmation email. We check previous_attributes specifically
+          // so we don't re-send on subsequent updates to an
+          // already-cancelling subscription (e.g., payment method change
+          // on a subscription that's pending cancellation).
+          const prev = event.data.previous_attributes || {};
+          const justCancelled = event.type==="customer.subscription.updated"
+            && sub.cancel_at_period_end === true
+            && prev.cancel_at_period_end === false;
+          if (justCancelled && sub.current_period_end) {
+            try {
+              const endDate = new Date(sub.current_period_end * 1000);
+              await sendCancellationConfirmationEmail(email, endDate);
+              console.log(`Webhook ${event.type}: sent cancellation confirmation to ${email} (access until ${endDate.toISOString()})`);
+              logEvent({user:{email}},"subscription.cancellation-email.sent",{
+                periodEnd: endDate.toISOString(),
+              },{success:true});
+            } catch (mailErr) {
+              // Email send failure shouldn't fail the webhook — Stripe
+              // would retry, and we don't want to keep re-running the
+              // whole webhook just because the email service is down.
+              console.error(`Failed to send cancellation email to ${email}:`, mailErr.message);
+              logEvent({user:{email}},"subscription.cancellation-email.sent",{
+                error: mailErr.message,
+              },{success:false});
+            }
+          }
+
+          // Detect "user just signed up" — Stripe sends `subscription.created`
+          // right after a successful first checkout. We send the welcome
+          // email here rather than in the checkout.session.completed handler
+          // because the subscription object carries the data we need (price,
+          // current_period_end). Note: if a user cancels and later starts a
+          // brand-new subscription, they'd get the welcome email again — this
+          // is fine since "your renewal date is X" is fresh information each
+          // time and the email is informational, not promotional.
+          if (event.type === "customer.subscription.created" && sub.current_period_end) {
+            try {
+              const item = sub.items && sub.items.data && sub.items.data[0];
+              const priceId = item && item.price && item.price.id;
+              // Identify which plan was purchased by matching the price ID
+              // against PLAN_CATALOG. Falls back to the price's nickname or
+              // a generic label if no match (e.g., for legacy/test prices).
+              let planLabel = "Subscription";
+              let planAmount = item && item.price && item.price.unit_amount
+                ? Math.round(item.price.unit_amount / 100) : null;
+              for (const [, p] of Object.entries(PLAN_CATALOG)) {
+                if (p.priceId() === priceId) {
+                  planLabel = p.label;
+                  // Prefer Stripe's actual charged amount, but fall back to
+                  // PLAN_CATALOG's known price if Stripe didn't expand the
+                  // price object.
+                  if (planAmount === null) planAmount = p.price;
+                  break;
+                }
+              }
+              if (planAmount === null) planAmount = 0;
+              const renewalDate = new Date(sub.current_period_end * 1000);
+              await sendWelcomeEmail(email, planLabel, planAmount, renewalDate);
+              console.log(`Webhook ${event.type}: sent welcome email to ${email} (plan=${planLabel}, amount=$${planAmount}, renews=${renewalDate.toISOString()})`);
+              logEvent({user:{email}},"subscription.welcome-email.sent",{
+                plan: planLabel,
+                amount: planAmount,
+                renewalDate: renewalDate.toISOString(),
+              },{success:true});
+            } catch (mailErr) {
+              console.error(`Failed to send welcome email to ${email}:`, mailErr.message);
+              logEvent({user:{email}},"subscription.welcome-email.sent",{
+                error: mailErr.message,
+              },{success:false});
+            }
+          }
         } else {
           console.log(`Webhook ${event.type}: no local user for email ${email}`);
         }
@@ -3693,7 +3910,7 @@ function emailPrefStatusPage({ ok, title, message }){
 function emailPreferencesPage(email, prefs, justSaved){
   const monthlyChecked = prefs.monthlyReport === false ? "" : "checked";
   const savedBanner = justSaved ? '<div class="msg msg-success">Preferences saved.</div>' : '';
-  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Email Preferences &mdash; California Building Industry Research Data Explorer</title><style>${PS}.pref-row{display:flex;align-items:flex-start;gap:10px;margin:14px 0;padding:12px;background:rgba(31,25,61,.04);border-radius:6px}.pref-row input[type=checkbox]{margin-top:3px;flex-shrink:0;width:18px;height:18px;accent-color:var(--accent-active)}.pref-row-content{flex:1;text-align:left}.pref-row-title{font-weight:600;color:var(--text);font-size:14px;margin-bottom:3px}.pref-row-desc{font-size:12px;color:var(--text-sec);line-height:1.5}.always-on{opacity:.6}.always-on-badge{display:inline-block;font-size:10px;background:var(--accent-active);color:#fff;padding:2px 6px;border-radius:3px;margin-left:6px;text-transform:uppercase;letter-spacing:.03em;vertical-align:middle}</style></head><body><div class="card"><div class="logo">CB</div><h1>Email Preferences</h1><p class="sub">Manage which emails you receive at ${escapeHtml(email)}</p>${savedBanner}<form method="POST" action="/account/preferences">
+  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Email Preferences &mdash; California Building Industry Research Data Explorer</title><style>${PS}.pref-row{display:flex;align-items:flex-start;gap:10px;margin:14px 0;padding:12px;background:rgba(31,25,61,.04);border-radius:6px}.pref-row input[type=checkbox]{margin-top:3px;flex-shrink:0;width:18px;height:18px;accent-color:var(--accent-active)}.pref-row-content{flex:1;text-align:left}.pref-row-title{font-weight:600;color:var(--text);font-size:14px;margin-bottom:3px}.pref-row-desc{font-size:12px;color:var(--text-sec);line-height:1.5}.always-on{opacity:.6}.always-on-badge{display:inline-block;font-size:10px;background:var(--accent-active);color:#fff;padding:2px 6px;border-radius:3px;margin-left:6px;text-transform:uppercase;letter-spacing:.03em;vertical-align:middle}</style></head><body><div class="card"><div class="logo"><span>C</span><span>B</span><span>I</span><span>R</span></div><h1>Email Preferences</h1><p class="sub">Manage which emails you receive at ${escapeHtml(email)}</p>${savedBanner}<form method="POST" action="/account/preferences">
 
   <div class="pref-row">
     <input type="checkbox" name="monthly_report" id="monthly_report" ${monthlyChecked} />
@@ -3718,6 +3935,100 @@ function emailPreferencesPage(email, prefs, justSaved){
 </div></body></html>`;
 }
 app.get("/verify-sent",(req,res)=>{res.send(verifySentPage(req.query.email,req.query.resent));});
+
+// =====================================================
+// /checkout-success — auto-login after Stripe Checkout
+// =====================================================
+//
+// Stripe redirects here after a successful checkout with ?session_id={ID}.
+// We verify the session with Stripe (server-to-server, so we don't trust
+// the URL alone), confirm payment succeeded, identify the customer, then
+// issue a session cookie and redirect them straight into the app.
+//
+// The verification with Stripe is what makes this safe. The session_id is
+// generated by Stripe and only valid if it corresponds to a real, paid
+// checkout. We never trust query-string data alone to grant access.
+//
+// On any failure (missing session_id, invalid session, unpaid, no matching
+// user account, etc.), we fall back gracefully to the login page with the
+// success banner, so the user can manually log in.
+app.get("/checkout-success", tokenLimiter, async (req, res) => {
+  const sessionId = (req.query.session_id || "").trim();
+  if (!sessionId) {
+    return res.redirect("/login?success=subscribed");
+  }
+
+  let session;
+  try {
+    // Retrieve the session from Stripe with customer expansion so we have
+    // their email even if the customer object hasn't been linked locally yet
+    // (e.g., the webhook hasn't processed `checkout.session.completed`).
+    session = await stripe.checkout.sessions.retrieve(sessionId, {
+      expand: ["customer"],
+    });
+  } catch (e) {
+    console.error(`/checkout-success: failed to retrieve session ${sessionId}:`, e.message);
+    return res.redirect("/login?success=subscribed");
+  }
+
+  // The session must be paid AND tied to a subscription mode. Anything else
+  // and we don't auto-login — fall back to the manual login banner.
+  if (session.payment_status !== "paid" && session.payment_status !== "no_payment_required") {
+    console.log(`/checkout-success: session ${sessionId} payment_status=${session.payment_status}; not auto-logging in`);
+    return res.redirect("/login?success=subscribed");
+  }
+
+  // Extract the email from the session. Customer-details is most reliable
+  // (set by Stripe at checkout); we also fall back to the expanded customer
+  // object's email as a secondary source.
+  const email = (
+    (session.customer_details && session.customer_details.email) ||
+    (session.customer && session.customer.email) ||
+    ""
+  ).toLowerCase().trim();
+
+  if (!email) {
+    console.error(`/checkout-success: session ${sessionId} has no email`);
+    return res.redirect("/login?success=subscribed");
+  }
+
+  const customerId = (typeof session.customer === "object" && session.customer)
+    ? session.customer.id
+    : session.customer;
+  if (!customerId) {
+    console.error(`/checkout-success: session ${sessionId} has no customer ID`);
+    return res.redirect("/login?success=subscribed");
+  }
+
+  // Find the matching local user record. The user MUST already exist
+  // because our flow requires registration + email verification BEFORE
+  // checkout. If somehow we don't find them, fail gracefully.
+  const users = loadUsers();
+  if (!users[email]) {
+    console.error(`/checkout-success: no local user for ${email} (session ${sessionId})`);
+    return res.redirect("/login?success=subscribed");
+  }
+
+  // Optimistically link stripeCustomerId to the user record so the session
+  // we issue has the right customer ID in its JWT. The webhook may also
+  // do this independently (idempotent — same value either way).
+  users[email].stripeCustomerId = customerId;
+  users[email].subscriptionUpdatedAt = new Date().toISOString();
+  saveUsers(users);
+
+  const passwordVersion = users[email].passwordVersion || 0;
+  res.cookie("session", createToken(email, customerId, passwordVersion, "pro"), sessionCookieOptions());
+
+  logEvent({ user: { email } }, "checkout.auto-login", {
+    sessionId,
+    customerId,
+  }, { success: true });
+
+  console.log(`/checkout-success: auto-logged-in ${email} after checkout session ${sessionId}`);
+  // Send them straight into the app, not to /login.
+  res.redirect("/");
+});
+
 app.get("/verify",tokenLimiter,async(req,res)=>{
   const token=(req.query.token||"").trim();
   if(!token)return res.redirect("/login?error=bad-verify-link");
@@ -3793,7 +4104,7 @@ app.post("/choose-plan",tokenLimiter,async(req,res)=>{
       payment_method_types:["card"],
       customer_email:email,
       line_items:[{price:priceId,quantity:1}],
-      success_url:`${APP_URL}/login?success=subscribed&email=${encodeURIComponent(email)}`,
+      success_url:`${APP_URL}/checkout-success?session_id={CHECKOUT_SESSION_ID}`,
       cancel_url:`${APP_URL}/login?error=checkout-cancelled&email=${encodeURIComponent(email)}`,
     };
     if(promoCode){
@@ -3944,7 +4255,7 @@ app.post("/create-checkout",tokenLimiter,async(req,res)=>{
       payment_method_types: ["card"],
       customer_email: email,
       line_items: [{ price: priceId, quantity: 1 }],
-      success_url: `${APP_URL}/login?success=subscribed&email=${encodeURIComponent(email)}`,
+      success_url: `${APP_URL}/checkout-success?session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${APP_URL}/login?error=checkout-cancelled&email=${encodeURIComponent(email)}`,
     };
     if (promoCode) {
@@ -4052,7 +4363,7 @@ try {
   THEME_CSS = `:root{--bg:#1F193D;--bg-alt:#CB631C;--border:#8A4310;--text:#FFFFFF;--text-sec:#FFF1E0;--text-on-bg:#FFFFFF;--accent:#82A467;--accent-light:rgba(130,164,103,.28);--accent-text:#1F193D;--danger:#7A1F1F;--success:#82A467;--warning:#FFE082;--surface-inset:rgba(31,25,61,.18);--bg-chart:#FFFFFF}`;
 }
 
-const PS=`${THEME_CSS}*{box-sizing:border-box;margin:0;padding:0}body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:#fff;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}.card{max-width:420px;width:100%;background:var(--bg-alt);border:2px solid var(--border);border-radius:16px;padding:40px;text-align:center;color:var(--text)}.logo{width:56px;height:56px;border-radius:14px;background:linear-gradient(135deg,#82A467,#6e8e58);display:flex;align-items:center;justify-content:center;margin:0 auto 20px;color:#fff;font-weight:700;font-size:20px}h1{font-size:22px;margin-bottom:6px;color:var(--text)}.sub{color:var(--text-sec);font-size:14px;margin-bottom:24px}label{display:block;text-align:left;font-size:13px;font-weight:600;color:var(--text-sec);margin-bottom:4px}input[type=email],input[type=password]{width:100%;padding:10px 14px;border:1px solid var(--border);border-radius:8px;font-size:15px;background:#fff;color:#1F193D;margin-bottom:16px}input:focus{outline:none;border-color:var(--accent)}.btn{display:block;width:100%;padding:12px;border:none;border-radius:8px;font-size:15px;font-weight:600;cursor:pointer}.btn-primary{background:var(--accent);color:var(--accent-text)}.btn-subscribe{background:#FFE082;color:#1F193D;margin-top:10px}.msg{padding:12px;border-radius:8px;font-size:13px;margin-bottom:20px;text-align:left}.msg-error{background:#7A1F1F;color:#fff;border:1px solid #5A1414}.msg-warn{background:#FFE082;color:#7A4E0E;border:1px solid #D8A85B}.msg-success{background:#82A467;color:#1F193D;border:1px solid #6e8e58}.divider{margin:20px 0;border-top:1px solid var(--border);position:relative}.divider span{position:absolute;top:-10px;left:50%;transform:translateX(-50%);background:var(--bg-alt);padding:0 12px;font-size:12px;color:var(--text-sec)}.footer{margin-top:24px;font-size:12px;color:var(--text-sec)}a{color:#1F193D;text-decoration:underline;font-weight:600}a:hover{color:var(--accent-active)}.pw-req{font-size:11px;color:var(--text-sec);text-align:left;margin-top:-12px;margin-bottom:16px}`;
+const PS=`${THEME_CSS}*{box-sizing:border-box;margin:0;padding:0}body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:#fff;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}.card{max-width:420px;width:100%;background:var(--bg-alt);border:2px solid var(--border);border-radius:16px;padding:40px;text-align:center;color:var(--text)}.logo{width:56px;height:56px;border-radius:14px;background:linear-gradient(135deg,#82A467,#6e8e58);display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;margin:0 auto 20px;color:#fff;font-weight:700;font-size:18px;overflow:hidden}.logo span{display:flex;align-items:center;justify-content:center}h1{font-size:22px;margin-bottom:6px;color:var(--text)}.sub{color:var(--text-sec);font-size:14px;margin-bottom:24px}label{display:block;text-align:left;font-size:13px;font-weight:600;color:var(--text-sec);margin-bottom:4px}input[type=email],input[type=password]{width:100%;padding:10px 14px;border:1px solid var(--border);border-radius:8px;font-size:15px;background:#fff;color:#1F193D;margin-bottom:16px}input:focus{outline:none;border-color:var(--accent)}.btn{display:block;width:100%;padding:12px;border:none;border-radius:8px;font-size:15px;font-weight:600;cursor:pointer}.btn-primary{background:var(--accent);color:var(--accent-text)}.btn-subscribe{background:#FFE082;color:#1F193D;margin-top:10px}.msg{padding:12px;border-radius:8px;font-size:13px;margin-bottom:20px;text-align:left}.msg-error{background:#7A1F1F;color:#fff;border:1px solid #5A1414}.msg-warn{background:#FFE082;color:#7A4E0E;border:1px solid #D8A85B}.msg-success{background:#82A467;color:#1F193D;border:1px solid #6e8e58}.divider{margin:20px 0;border-top:1px solid var(--border);position:relative}.divider span{position:absolute;top:-10px;left:50%;transform:translateX(-50%);background:var(--bg-alt);padding:0 12px;font-size:12px;color:var(--text-sec)}.footer{margin-top:24px;font-size:12px;color:var(--text-sec)}a{color:#1F193D;text-decoration:underline;font-weight:600}a:hover{color:var(--accent-active)}.pw-req{font-size:11px;color:var(--text-sec);text-align:left;margin-top:-12px;margin-bottom:16px}`;
 
 function loginPage(error,success,email){
   email=escapeHtml(email||"");let msg="";
@@ -4073,7 +4384,7 @@ function loginPage(error,success,email){
   else if(error==="already-verified")msg='<div class="msg msg-warn">Your email is already verified. Please log in.</div>';
   else if(error==="email-send-failed")msg='<div class="msg msg-error">We couldn\'t send the verification email. Please try again.</div>';
   else if(error)msg='<div class="msg msg-error">Something went wrong.</div>';
-  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>California Building Industry Research Data Explorer</title><style>${PS} .forgot-link{display:block;text-align:right;font-size:12px;margin-top:-12px;margin-bottom:16px}</style></head><body><div class="card"><div class="logo">CB</div><h1>California Building Industry Research Data Explorer</h1><p class="sub">Log in to access the dashboard</p>${msg}<form method="POST" action="/login"><label>Email</label><input type="email" name="email" placeholder="you@company.com" value="${email}" required autofocus /><label>Password</label><input type="password" name="password" placeholder="Enter password" required /><a href="/forgot-password${email?"?email="+encodeURIComponent(email):""}" class="forgot-link">Forgot password?</a><button class="btn btn-primary">Log In</button></form>${error==="no-subscription"?`<div class="divider"><span>or</span></div><form method="POST" action="/create-checkout"><input type="hidden" name="email" value="${email}"/><button class="btn btn-subscribe">Subscribe</button></form>`:""}<div class="divider"><span>new here?</span></div><a href="/register${email?"?email="+encodeURIComponent(email):""}">Create an account</a><div class="footer">Active subscription required</div></div></body></html>`;
+  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>California Building Industry Research Data Explorer</title><style>${PS} .forgot-link{display:block;text-align:right;font-size:12px;margin-top:-12px;margin-bottom:16px}</style></head><body><div class="card"><div class="logo"><span>C</span><span>B</span><span>I</span><span>R</span></div><h1>California Building Industry Research Data Explorer</h1><p class="sub">Log in to access the dashboard</p>${msg}<form method="POST" action="/login"><label>Email</label><input type="email" name="email" placeholder="you@company.com" value="${email}" required autofocus /><label>Password</label><input type="password" name="password" placeholder="Enter password" required /><a href="/forgot-password${email?"?email="+encodeURIComponent(email):""}" class="forgot-link">Forgot password?</a><button class="btn btn-primary">Log In</button></form>${error==="no-subscription"?`<div class="divider"><span>or</span></div><form method="POST" action="/create-checkout"><input type="hidden" name="email" value="${email}"/><button class="btn btn-subscribe">Subscribe</button></form>`:""}<div class="divider"><span>new here?</span></div><a href="/register${email?"?email="+encodeURIComponent(email):""}">Create an account</a><div class="footer">Active subscription required</div></div></body></html>`;
 }
 
 function registerPage(error, email){
@@ -4101,7 +4412,7 @@ function registerPage(error, email){
     .policy-reminder a{color:var(--accent);text-decoration:underline}
   `;
 
-  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Create Account &mdash; California Building Industry Research Data Explorer</title><style>${styles}</style></head><body><div class="card"><div class="logo">CB</div><h1>Create Account</h1><p class="sub">Create your account, then choose a plan</p>${msg}<form method="POST" action="/register">
+  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Create Account &mdash; California Building Industry Research Data Explorer</title><style>${styles}</style></head><body><div class="card"><div class="logo"><span>C</span><span>B</span><span>I</span><span>R</span></div><h1>Create Account</h1><p class="sub">Create your account, then choose a plan</p>${msg}<form method="POST" action="/register">
   <label>Email</label><input type="email" name="email" placeholder="${emailPlaceholder}" value="${email}" required ${email?"":"autofocus"} />
   ${allowlistInUse ? `<div class="pw-req">Must be a ${allowedText} address</div>` : ""}
   <label>Password</label><input type="password" name="password" placeholder="Create password" required />
@@ -4190,7 +4501,7 @@ function choosePlanPage(error, planParam, promoParam, token, email){
     .policy-reminder a{color:var(--accent);text-decoration:underline}
   `;
 
-  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Choose Your Plan &mdash; California Building Industry Research Data Explorer</title><style>${styles}</style></head><body><div class="card"><div class="logo">CB</div><h1>Choose Your Plan</h1><p class="sub">You're almost in — pick a subscription to complete signup</p>
+  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Choose Your Plan &mdash; California Building Industry Research Data Explorer</title><style>${styles}</style></head><body><div class="card"><div class="logo"><span>C</span><span>B</span><span>I</span><span>R</span></div><h1>Choose Your Plan</h1><p class="sub">You're almost in — pick a subscription to complete signup</p>
 ${emailDisplay ? `<div class="verified-banner">Email verified for <strong>${emailDisplay}</strong></div>` : ""}
 ${msg}
 <form method="POST" action="/choose-plan">
@@ -4272,23 +4583,23 @@ ${msg}
 function verifySentPage(email,resent){
   email=escapeHtml(email||"");
   const resentMsg=resent?'<div class="msg msg-success">Verification email resent.</div>':'';
-  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Check Your Email - California Building Industry Research Data Explorer</title><style>${PS}</style></head><body><div class="card"><div class="logo">CB</div><h1>Check your email</h1><p class="sub">We sent a verification link to<br><strong style="color:var(--text)">${email||"your inbox"}</strong></p>${resentMsg}<p style="font-size:13px;color:var(--text-sec);line-height:1.6;margin-bottom:20px">Click the link in the email to verify your address. After verification, you'll be directed to complete your subscription. The link will expire in 24 hours.</p><p style="font-size:13px;color:var(--text-sec);margin-bottom:20px">Didn't receive it? Check your spam folder, or:</p><form method="POST" action="/resend-verification"><input type="hidden" name="email" value="${email}"/><button class="btn btn-primary">Resend Verification Email</button></form><div class="divider"><span>or</span></div><a href="/login">Back to log in</a></div></body></html>`;
+  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Check Your Email - California Building Industry Research Data Explorer</title><style>${PS}</style></head><body><div class="card"><div class="logo"><span>C</span><span>B</span><span>I</span><span>R</span></div><h1>Check your email</h1><p class="sub">We sent a verification link to<br><strong style="color:var(--text)">${email||"your inbox"}</strong></p>${resentMsg}<p style="font-size:13px;color:var(--text-sec);line-height:1.6;margin-bottom:20px">Click the link in the email to verify your address. After verification, you'll be directed to complete your subscription. The link will expire in 24 hours.</p><p style="font-size:13px;color:var(--text-sec);margin-bottom:20px">Didn't receive it? Check your spam folder, or:</p><form method="POST" action="/resend-verification"><input type="hidden" name="email" value="${email}"/><button class="btn btn-primary">Resend Verification Email</button></form><div class="divider"><span>or</span></div><a href="/login">Back to log in</a></div></body></html>`;
 }
 
 function verifyExpiredPage(email){
   email=escapeHtml(email||"");
-  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Link Expired - California Building Industry Research Data Explorer</title><style>${PS}</style></head><body><div class="card"><div class="logo">CB</div><h1>Link expired</h1><p class="sub">This verification link has expired.</p><p style="font-size:13px;color:var(--text-sec);line-height:1.6;margin-bottom:20px">Verification links are valid for 24 hours. Click below to request a new one.</p><form method="POST" action="/resend-verification"><input type="hidden" name="email" value="${email}"/><button class="btn btn-primary">Send New Verification Email</button></form><div class="divider"><span>or</span></div><a href="/login">Back to log in</a></div></body></html>`;
+  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Link Expired - California Building Industry Research Data Explorer</title><style>${PS}</style></head><body><div class="card"><div class="logo"><span>C</span><span>B</span><span>I</span><span>R</span></div><h1>Link expired</h1><p class="sub">This verification link has expired.</p><p style="font-size:13px;color:var(--text-sec);line-height:1.6;margin-bottom:20px">Verification links are valid for 24 hours. Click below to request a new one.</p><form method="POST" action="/resend-verification"><input type="hidden" name="email" value="${email}"/><button class="btn btn-primary">Send New Verification Email</button></form><div class="divider"><span>or</span></div><a href="/login">Back to log in</a></div></body></html>`;
 }
 
 function forgotPasswordPage(error,sent,email){
   email=escapeHtml(email||"");
   if(sent==="1"){
-    return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Check Your Email - California Building Industry Research Data Explorer</title><style>${PS}</style></head><body><div class="card"><div class="logo">CB</div><h1>Check your email</h1><p class="sub">If an account exists for<br><strong style="color:var(--text)">${email||"that address"}</strong>,<br>we've sent a password reset link.</p><p style="font-size:13px;color:var(--text-sec);line-height:1.6;margin-bottom:20px">Click the link in the email to choose a new password. The link will expire in 1 hour. If you don't see the email, check your spam folder.</p><div class="divider"><span></span></div><a href="/login">Back to log in</a></div></body></html>`;
+    return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Check Your Email - California Building Industry Research Data Explorer</title><style>${PS}</style></head><body><div class="card"><div class="logo"><span>C</span><span>B</span><span>I</span><span>R</span></div><h1>Check your email</h1><p class="sub">If an account exists for<br><strong style="color:var(--text)">${email||"that address"}</strong>,<br>we've sent a password reset link.</p><p style="font-size:13px;color:var(--text-sec);line-height:1.6;margin-bottom:20px">Click the link in the email to choose a new password. The link will expire in 1 hour. If you don't see the email, check your spam folder.</p><div class="divider"><span></span></div><a href="/login">Back to log in</a></div></body></html>`;
   }
   let msg="";
   if(error==="invalid-email")msg='<div class="msg msg-error">Enter a valid email.</div>';
   else if(error==="expired")msg='<div class="msg msg-warn">That reset link has expired. Request a new one below.</div>';
-  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Forgot Password - California Building Industry Research Data Explorer</title><style>${PS}</style></head><body><div class="card"><div class="logo">CB</div><h1>Forgot password?</h1><p class="sub">Enter your email and we'll send you a reset link</p>${msg}<form method="POST" action="/forgot-password"><label>Email</label><input type="email" name="email" placeholder="you@company.com" value="${email}" required autofocus /><button class="btn btn-primary">Send Reset Link</button></form><div class="divider"><span>or</span></div><a href="/login">Back to log in</a></div></body></html>`;
+  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Forgot Password - California Building Industry Research Data Explorer</title><style>${PS}</style></head><body><div class="card"><div class="logo"><span>C</span><span>B</span><span>I</span><span>R</span></div><h1>Forgot password?</h1><p class="sub">Enter your email and we'll send you a reset link</p>${msg}<form method="POST" action="/forgot-password"><label>Email</label><input type="email" name="email" placeholder="you@company.com" value="${email}" required autofocus /><button class="btn btn-primary">Send Reset Link</button></form><div class="divider"><span>or</span></div><a href="/login">Back to log in</a></div></body></html>`;
 }
 
 function resetPasswordPage(token,error){
@@ -4296,11 +4607,11 @@ function resetPasswordPage(token,error){
   let msg="";
   if(error==="short-password")msg='<div class="msg msg-error">Password must be 8+ characters.</div>';
   else if(error==="mismatch")msg='<div class="msg msg-error">Passwords don\'t match.</div>';
-  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Reset Password - California Building Industry Research Data Explorer</title><style>${PS}</style></head><body><div class="card"><div class="logo">CB</div><h1>Choose a new password</h1><p class="sub">Enter your new password below</p>${msg}<form method="POST" action="/reset-password"><input type="hidden" name="token" value="${safeToken}"/><label>New password</label><input type="password" name="password" placeholder="Create new password" required autofocus /><div class="pw-req">At least 8 characters</div><label>Confirm</label><input type="password" name="confirm" placeholder="Confirm new password" required /><button class="btn btn-primary">Update Password</button></form><p style="font-size:12px;color:var(--text-sec);margin-top:16px;text-align:center">Updating your password will sign you out of all sessions.</p></div></body></html>`;
+  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Reset Password - California Building Industry Research Data Explorer</title><style>${PS}</style></head><body><div class="card"><div class="logo"><span>C</span><span>B</span><span>I</span><span>R</span></div><h1>Choose a new password</h1><p class="sub">Enter your new password below</p>${msg}<form method="POST" action="/reset-password"><input type="hidden" name="token" value="${safeToken}"/><label>New password</label><input type="password" name="password" placeholder="Create new password" required autofocus /><div class="pw-req">At least 8 characters</div><label>Confirm</label><input type="password" name="confirm" placeholder="Confirm new password" required /><button class="btn btn-primary">Update Password</button></form><p style="font-size:12px;color:var(--text-sec);margin-top:16px;text-align:center">Updating your password will sign you out of all sessions.</p></div></body></html>`;
 }
 
 function tosPage(){
-  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Terms of Service - California Building Industry Research Data Explorer</title><style>${PS} body{display:block;padding:0} .tos-wrap{max-width:760px;margin:0 auto;padding:40px 24px 60px} .tos-wrap h1{font-size:26px;margin-bottom:4px;text-align:center} .tos-wrap .eff{font-size:13px;color:var(--text-sec);text-align:center;margin-bottom:32px} .tos-wrap h2{font-size:18px;margin-top:28px;margin-bottom:10px;color:var(--accent)} .tos-wrap h3{font-size:15px;margin-top:20px;margin-bottom:8px} .tos-wrap p{font-size:14px;color:var(--text-sec);line-height:1.7;margin-bottom:12px} .tos-wrap ul{margin:0 0 12px 20px;padding:0} .tos-wrap li{font-size:14px;color:var(--text-sec);line-height:1.7;margin-bottom:6px} .tos-wrap .back{display:inline-block;margin-bottom:20px;font-size:13px;color:var(--accent);text-decoration:none}</style></head><body><div class="tos-wrap"><a href="javascript:history.back()" class="back">&larr; Back</a><h1>California Building Industry Research Data Explorer — Terms of Service</h1><div class="eff">Effective Date: ${TOS_VERSION}</div><h2>1. Acceptance of Terms</h2><p>By accessing or using the California Building Industry Research Data Explorer web application (the &ldquo;Service&rdquo;), operated by the California Building Industry Research organization (&ldquo;consol.org,&rdquo; &ldquo;we,&rdquo; &ldquo;us,&rdquo; or &ldquo;our&rdquo;), you agree to be bound by these Terms of Service (&ldquo;Terms&rdquo;). If you do not agree to these Terms, you may not access or use the Service.</p><p>We reserve the right to modify these Terms at any time. Changes will be posted on this page with an updated effective date. Your continued use of the Service after any changes constitutes acceptance of the revised Terms.</p><h2>2. Description of Service</h2><p>The California Building Industry Research Data Explorer is a web-based platform that provides aggregated analysis and visualization of California CHEERS CF2R building energy compliance data. The Service covers domains including HVAC, fenestration, insulation, water heating, solar PV, battery storage, and all-electric analysis.</p><p>The Service is designed for building industry research purposes and presents only aggregated, server-side computed data. No raw or record-level compliance data is exposed to end users.</p><h2>3. Eligibility</h2><p>You must be at least 18 years of age to use this Service. By using the Service, you represent and warrant that you meet this age requirement and have the legal capacity to enter into these Terms.</p><h2>4. Account Registration and Security</h2><p>Access to the Service requires a registered account. You agree to:</p><ul><li>Provide accurate and complete registration information</li><li>Maintain the confidentiality of your account credentials</li><li>Accept responsibility for all activity under your account</li><li>Notify us promptly of any unauthorized use of your account</li></ul><p>We reserve the right to suspend or terminate accounts that violate these Terms or that we reasonably believe have been compromised.</p><h2>5. Subscription, Cancellation, and Refunds</h2><p>The Service operates on a subscription basis. Payments are processed through Stripe.</p><h3>5.1 Billing</h3><ul><li>Subscription fees are billed in advance on a recurring basis according to the plan you select (Quarterly or Annual).</li><li>You authorize us to charge your designated payment method for all applicable fees.</li><li>Subscriptions renew automatically at the end of each billing period unless cancelled.</li><li>We reserve the right to change subscription pricing with at least 30 days&rsquo; notice. Price changes will take effect at the start of your next billing cycle following the notice period.</li></ul><h3>5.2 Cancellation</h3><ul><li>You may cancel your subscription at any time through the &ldquo;Manage Subscription&rdquo; page within your account.</li><li>Cancellation takes effect at the end of your current billing period. You will retain access to the Service through that date.</li><li>Your subscription will not renew, and you will not be charged for any subsequent billing period.</li><li>We do not offer immediate cancellation with refund of unused time.</li></ul><h3>5.3 Refunds</h3><ul><li>All subscription fees are non-refundable.</li><li>We do not provide pro-rated refunds for unused portions of a billing period, refunds for early cancellation, or refunds for unused features.</li><li>Exceptions may be made at our sole discretion in cases of significant technical issues that prevented you from accessing the Service.</li><li>For questions about your subscription or to request consideration of an exception, contact cbir@consol.org.</li></ul><h2>6. Acceptable Use</h2><p>You agree to use the Service only for lawful purposes and in accordance with these Terms. You shall not:</p><ul><li>Attempt to access, extract, scrape, or reverse-engineer raw or record-level compliance data from the Service</li><li>Use automated tools, bots, or scripts to access the Service without our prior written consent</li><li>Interfere with or disrupt the Service, servers, or networks connected to the Service</li><li>Attempt to circumvent any security features or access controls</li><li>Share your account credentials with third parties or allow multiple individuals to use a single account</li><li>Use the Service to develop a competing product or service</li><li>Reproduce, redistribute, or commercially exploit any data, analysis, or visualizations from the Service without our prior written consent</li></ul><h2>7. Intellectual Property</h2><h3>7.1 Our Intellectual Property</h3><p>The Service, including its design, functionality, aggregation methodology, software, charts, visualizations, and all associated content, is owned by consol.org and protected by copyright, trade secret, and other intellectual property laws. These Terms do not grant you any ownership interest in the Service.</p><h3>7.2 Underlying Data</h3><p>The California CHEERS CF2R compliance data processed by the Service is derived from publicly regulated compliance records. Our proprietary interest lies in our extraction methodology, data processing pipeline, aggregation logic, and analytical presentation&mdash;not in the underlying public compliance data itself.</p><h3>7.3 Limited License</h3><p>Subject to your compliance with these Terms, we grant you a limited, non-exclusive, non-transferable, revocable license to access and use the Service for your internal research and business purposes. This license does not include the right to sublicense, resell, or distribute the Service or its outputs.</p><h2>8. Data Protection and Privacy</h2><p>We collect and process personal information in accordance with our Privacy Policy, which is incorporated into these Terms by reference. By using the Service, you consent to the collection and use of your information as described in the Privacy Policy.</p><p>We implement commercially reasonable security measures to protect your account information. However, no method of electronic transmission or storage is 100% secure, and we cannot guarantee absolute security.</p><h2>9. Disclaimer of Warranties</h2><p>THE SERVICE IS PROVIDED &ldquo;AS IS&rdquo; AND &ldquo;AS AVAILABLE&rdquo; WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO IMPLIED WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, ACCURACY, AND NON-INFRINGEMENT.</p><p>We do not warrant that:</p><ul><li>The Service will be uninterrupted, timely, secure, or error-free</li><li>The data, analyses, or visualizations will be accurate, complete, or current</li><li>Any defects in the Service will be corrected</li></ul><p>The data presented through the Service is derived from third-party compliance records and is provided for informational and research purposes only. It should not be relied upon as the sole basis for building code compliance decisions.</p><h2>10. Limitation of Liability</h2><p>TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, IN NO EVENT SHALL CONSOL.ORG, ITS DIRECTORS, EMPLOYEES, PARTNERS, OR AFFILIATES BE LIABLE FOR ANY INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL, OR PUNITIVE DAMAGES, INCLUDING WITHOUT LIMITATION LOSS OF PROFITS, DATA, USE, OR GOODWILL, ARISING OUT OF OR IN CONNECTION WITH YOUR ACCESS TO OR USE OF (OR INABILITY TO USE) THE SERVICE.</p><p>OUR TOTAL AGGREGATE LIABILITY FOR ALL CLAIMS ARISING OUT OF OR RELATING TO THESE TERMS OR THE SERVICE SHALL NOT EXCEED THE AMOUNT YOU PAID TO US IN THE TWELVE (12) MONTHS PRECEDING THE EVENT GIVING RISE TO THE CLAIM.</p><h2>11. Indemnification</h2><p>You agree to indemnify, defend, and hold harmless consol.org and its officers, directors, employees, and agents from and against any and all claims, liabilities, damages, losses, costs, and expenses (including reasonable attorneys&rsquo; fees) arising out of or related to:</p><ul><li>Your use of or access to the Service</li><li>Your violation of these Terms</li><li>Your violation of any third-party rights</li><li>Any unauthorized use of your account</li></ul><h2>12. Termination</h2><p>We may suspend or terminate your access to the Service at any time, with or without cause, and with or without notice. Upon termination:</p><ul><li>Your license to use the Service will immediately cease</li><li>You must discontinue all use of the Service</li><li>We may delete your account and associated data after a reasonable retention period</li></ul><p>Sections 6 through 14 of these Terms shall survive termination.</p><h2>13. Governing Law and Dispute Resolution</h2><p>These Terms shall be governed by and construed in accordance with the laws of the State of California, without regard to its conflict-of-law principles.</p><p>Any dispute arising out of or relating to these Terms or the Service shall first be submitted to good-faith mediation. If mediation is unsuccessful, the dispute shall be resolved by binding arbitration administered in Sacramento County, California, in accordance with the rules of the American Arbitration Association. Each party shall bear its own costs of arbitration.</p><h2>14. General Provisions</h2><p><strong>Entire Agreement.</strong> These Terms, together with the Privacy Policy, constitute the entire agreement between you and consol.org regarding the Service and supersede all prior agreements and understandings.</p><p><strong>Severability.</strong> If any provision of these Terms is found to be unenforceable, the remaining provisions shall continue in full force and effect.</p><p><strong>Waiver.</strong> Our failure to enforce any provision of these Terms shall not constitute a waiver of that provision or any other provision.</p><p><strong>Assignment.</strong> You may not assign or transfer these Terms or any rights hereunder without our prior written consent. We may assign these Terms without restriction.</p><p><strong>Force Majeure.</strong> We shall not be liable for any failure or delay in performing our obligations where such failure or delay results from circumstances beyond our reasonable control.</p><h2>15. Contact Information</h2><p>If you have any questions about these Terms, please contact us at:</p><p><strong>California Building Industry Research (consol.org)</strong><br>Email: cbir@consol.org</p></div></body></html>`;
+  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Terms of Service - California Building Industry Research Data Explorer</title><style>${PS} body{display:block;padding:0} .tos-wrap{max-width:760px;margin:0 auto;padding:40px 24px 60px;color:#fff} .tos-wrap h1{font-size:26px;margin-bottom:4px;text-align:center;color:#fff} .tos-wrap .eff{font-size:13px;color:#cfd3da;text-align:center;margin-bottom:32px} .tos-wrap h2{font-size:18px;margin-top:28px;margin-bottom:10px;color:var(--accent)} .tos-wrap h3{font-size:15px;margin-top:20px;margin-bottom:8px;color:#fff} .tos-wrap p{font-size:14px;color:#fff;line-height:1.7;margin-bottom:12px} .tos-wrap ul{margin:0 0 12px 20px;padding:0} .tos-wrap li{font-size:14px;color:#fff;line-height:1.7;margin-bottom:6px} .tos-wrap .back{display:inline-block;margin-bottom:20px;font-size:13px;color:var(--accent);text-decoration:none} .tos-wrap a{color:#FFE082;font-weight:600}</style></head><body><div class="tos-wrap"><a href="/" class="back" onclick="if(window.history.length>1){window.history.back();return false;}">&larr; Back</a><h1>California Building Industry Research Data Explorer — Terms of Service</h1><div class="eff">Effective Date: ${TOS_VERSION}</div><h2>1. Acceptance of Terms</h2><p>By accessing or using the California Building Industry Research Data Explorer web application (the &ldquo;Service&rdquo;), operated by the California Building Industry Research organization (&ldquo;consol.org,&rdquo; &ldquo;we,&rdquo; &ldquo;us,&rdquo; or &ldquo;our&rdquo;), you agree to be bound by these Terms of Service (&ldquo;Terms&rdquo;). If you do not agree to these Terms, you may not access or use the Service.</p><p>We reserve the right to modify these Terms at any time. Changes will be posted on this page with an updated effective date. Your continued use of the Service after any changes constitutes acceptance of the revised Terms.</p><h2>2. Description of Service</h2><p>The California Building Industry Research Data Explorer is a web-based platform that provides aggregated analysis and visualization of California CHEERS CF2R building energy compliance data. The Service covers domains including HVAC, fenestration, insulation, water heating, solar PV, battery storage, and all-electric analysis.</p><p>The Service is designed for building industry research purposes and presents only aggregated, server-side computed data. No raw or record-level compliance data is exposed to end users.</p><h2>3. Eligibility</h2><p>You must be at least 18 years of age to use this Service. By using the Service, you represent and warrant that you meet this age requirement and have the legal capacity to enter into these Terms.</p><h2>4. Account Registration and Security</h2><p>Access to the Service requires a registered account. You agree to:</p><ul><li>Provide accurate and complete registration information</li><li>Maintain the confidentiality of your account credentials</li><li>Accept responsibility for all activity under your account</li><li>Notify us promptly of any unauthorized use of your account</li></ul><p>We reserve the right to suspend or terminate accounts that violate these Terms or that we reasonably believe have been compromised.</p><h2>5. Subscription, Cancellation, and Refunds</h2><p>The Service operates on a subscription basis. Payments are processed through Stripe.</p><h3>5.1 Billing</h3><ul><li>Subscription fees are billed in advance on a recurring basis according to the plan you select (Quarterly or Annual).</li><li>You authorize us to charge your designated payment method for all applicable fees.</li><li>Subscriptions renew automatically at the end of each billing period unless cancelled.</li><li>We reserve the right to change subscription pricing with at least 30 days&rsquo; notice. Price changes will take effect at the start of your next billing cycle following the notice period.</li></ul><h3>5.2 Cancellation</h3><ul><li>You may cancel your subscription at any time through the &ldquo;Manage Subscription&rdquo; page within your account.</li><li>Cancellation takes effect at the end of your current billing period. You will retain access to the Service through that date.</li><li>Your subscription will not renew, and you will not be charged for any subsequent billing period.</li><li>We do not offer immediate cancellation with refund of unused time.</li></ul><h3>5.3 Refunds</h3><ul><li>All subscription fees are non-refundable.</li><li>We do not provide pro-rated refunds for unused portions of a billing period, refunds for early cancellation, or refunds for unused features.</li><li>Exceptions may be made at our sole discretion in cases of significant technical issues that prevented you from accessing the Service.</li><li>For questions about your subscription or to request consideration of an exception, contact cbir@consol.org.</li></ul><h2>6. Acceptable Use</h2><p>You agree to use the Service only for lawful purposes and in accordance with these Terms. You shall not:</p><ul><li>Attempt to access, extract, scrape, or reverse-engineer raw or record-level compliance data from the Service</li><li>Use automated tools, bots, or scripts to access the Service without our prior written consent</li><li>Interfere with or disrupt the Service, servers, or networks connected to the Service</li><li>Attempt to circumvent any security features or access controls</li><li>Share your account credentials with third parties or allow multiple individuals to use a single account</li><li>Use the Service to develop a competing product or service</li><li>Reproduce, redistribute, or commercially exploit any data, analysis, or visualizations from the Service without our prior written consent</li></ul><h2>7. Intellectual Property</h2><h3>7.1 Our Intellectual Property</h3><p>The Service, including its design, functionality, aggregation methodology, software, charts, visualizations, and all associated content, is owned by consol.org and protected by copyright, trade secret, and other intellectual property laws. These Terms do not grant you any ownership interest in the Service.</p><h3>7.2 Underlying Data</h3><p>The California CHEERS CF2R compliance data processed by the Service is derived from publicly regulated compliance records. Our proprietary interest lies in our extraction methodology, data processing pipeline, aggregation logic, and analytical presentation&mdash;not in the underlying public compliance data itself.</p><h3>7.3 Limited License</h3><p>Subject to your compliance with these Terms, we grant you a limited, non-exclusive, non-transferable, revocable license to access and use the Service for your internal research and business purposes. This license does not include the right to sublicense, resell, or distribute the Service or its outputs.</p><h2>8. Data Protection and Privacy</h2><p>We collect and process personal information in accordance with our Privacy Policy, which is incorporated into these Terms by reference. By using the Service, you consent to the collection and use of your information as described in the Privacy Policy.</p><p>We implement commercially reasonable security measures to protect your account information. However, no method of electronic transmission or storage is 100% secure, and we cannot guarantee absolute security.</p><h2>9. Disclaimer of Warranties</h2><p>THE SERVICE IS PROVIDED &ldquo;AS IS&rdquo; AND &ldquo;AS AVAILABLE&rdquo; WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO IMPLIED WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, ACCURACY, AND NON-INFRINGEMENT.</p><p>We do not warrant that:</p><ul><li>The Service will be uninterrupted, timely, secure, or error-free</li><li>The data, analyses, or visualizations will be accurate, complete, or current</li><li>Any defects in the Service will be corrected</li></ul><p>The data presented through the Service is derived from third-party compliance records and is provided for informational and research purposes only. It should not be relied upon as the sole basis for building code compliance decisions.</p><h2>10. Limitation of Liability</h2><p>TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, IN NO EVENT SHALL CONSOL.ORG, ITS DIRECTORS, EMPLOYEES, PARTNERS, OR AFFILIATES BE LIABLE FOR ANY INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL, OR PUNITIVE DAMAGES, INCLUDING WITHOUT LIMITATION LOSS OF PROFITS, DATA, USE, OR GOODWILL, ARISING OUT OF OR IN CONNECTION WITH YOUR ACCESS TO OR USE OF (OR INABILITY TO USE) THE SERVICE.</p><p>OUR TOTAL AGGREGATE LIABILITY FOR ALL CLAIMS ARISING OUT OF OR RELATING TO THESE TERMS OR THE SERVICE SHALL NOT EXCEED THE AMOUNT YOU PAID TO US IN THE TWELVE (12) MONTHS PRECEDING THE EVENT GIVING RISE TO THE CLAIM.</p><h2>11. Indemnification</h2><p>You agree to indemnify, defend, and hold harmless consol.org and its officers, directors, employees, and agents from and against any and all claims, liabilities, damages, losses, costs, and expenses (including reasonable attorneys&rsquo; fees) arising out of or related to:</p><ul><li>Your use of or access to the Service</li><li>Your violation of these Terms</li><li>Your violation of any third-party rights</li><li>Any unauthorized use of your account</li></ul><h2>12. Termination</h2><p>We may suspend or terminate your access to the Service at any time, with or without cause, and with or without notice. Upon termination:</p><ul><li>Your license to use the Service will immediately cease</li><li>You must discontinue all use of the Service</li><li>We may delete your account and associated data after a reasonable retention period</li></ul><p>Sections 6 through 14 of these Terms shall survive termination.</p><h2>13. Governing Law and Dispute Resolution</h2><p>These Terms shall be governed by and construed in accordance with the laws of the State of California, without regard to its conflict-of-law principles.</p><p>Any dispute arising out of or relating to these Terms or the Service shall first be submitted to good-faith mediation. If mediation is unsuccessful, the dispute shall be resolved by binding arbitration administered in Sacramento County, California, in accordance with the rules of the American Arbitration Association. Each party shall bear its own costs of arbitration.</p><h2>14. General Provisions</h2><p><strong>Entire Agreement.</strong> These Terms, together with the Privacy Policy, constitute the entire agreement between you and consol.org regarding the Service and supersede all prior agreements and understandings.</p><p><strong>Severability.</strong> If any provision of these Terms is found to be unenforceable, the remaining provisions shall continue in full force and effect.</p><p><strong>Waiver.</strong> Our failure to enforce any provision of these Terms shall not constitute a waiver of that provision or any other provision.</p><p><strong>Assignment.</strong> You may not assign or transfer these Terms or any rights hereunder without our prior written consent. We may assign these Terms without restriction.</p><p><strong>Force Majeure.</strong> We shall not be liable for any failure or delay in performing our obligations where such failure or delay results from circumstances beyond our reasonable control.</p><h2>15. Contact Information</h2><p>If you have any questions about these Terms, please contact us at:</p><p><strong>California Building Industry Research (consol.org)</strong><br>Email: cbir@consol.org</p></div></body></html>`;
 }
 
 function refundPolicyPage(){
@@ -4308,7 +4619,7 @@ function refundPolicyPage(){
   // footers and the registration page so customers can read the policy
   // without scrolling through the full TOS. The full TOS at /tos remains
   // authoritative.
-  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Cancellation and Refund Policy &mdash; California Building Industry Research Data Explorer</title><style>${PS} body{display:block;padding:0} .tos-wrap{max-width:760px;margin:0 auto;padding:40px 24px 60px} .tos-wrap h1{font-size:26px;margin-bottom:4px;text-align:center} .tos-wrap .eff{font-size:13px;color:var(--text-sec);text-align:center;margin-bottom:32px} .tos-wrap h2{font-size:18px;margin-top:28px;margin-bottom:10px;color:var(--accent)} .tos-wrap p{font-size:14px;color:var(--text-sec);line-height:1.7;margin-bottom:12px} .tos-wrap ul{margin:0 0 12px 20px;padding:0} .tos-wrap li{font-size:14px;color:var(--text-sec);line-height:1.7;margin-bottom:6px} .tos-wrap .back{display:inline-block;margin-bottom:20px;font-size:13px;color:var(--accent);text-decoration:none}</style></head><body><div class="tos-wrap"><a href="javascript:history.back()" class="back">&larr; Back</a><h1>Cancellation and Refund Policy</h1><div class="eff">Effective: ${TOS_VERSION}</div><h2>Cancellation</h2><ul><li>You may cancel your subscription at any time through the &ldquo;Manage Subscription&rdquo; page within your account.</li><li>Cancellation takes effect at the end of your current billing period. You will retain access to the Service through that date.</li><li>Your subscription will not renew, and you will not be charged for any subsequent billing period.</li><li>We do not offer immediate cancellation with refund of unused time.</li></ul><h2>Refunds</h2><ul><li>All subscription fees are non-refundable.</li><li>We do not provide pro-rated refunds for unused portions of a billing period, refunds for early cancellation, or refunds for unused features.</li><li>Exceptions may be made at our sole discretion in cases of significant technical issues that prevented you from accessing the Service.</li></ul><h2>Contact</h2><p>For questions about your subscription or to request consideration of an exception, contact <a href="mailto:cbir@consol.org">cbir@consol.org</a>.</p><p>For the complete Terms of Service, see the <a href="/tos">Terms of Service</a> page.</p></div></body></html>`;
+  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Cancellation and Refund Policy &mdash; California Building Industry Research Data Explorer</title><style>${PS} body{display:block;padding:0} .tos-wrap{max-width:760px;margin:0 auto;padding:40px 24px 60px;color:#fff} .tos-wrap h1{font-size:26px;margin-bottom:4px;text-align:center;color:#fff} .tos-wrap .eff{font-size:13px;color:#cfd3da;text-align:center;margin-bottom:32px} .tos-wrap h2{font-size:18px;margin-top:28px;margin-bottom:10px;color:var(--accent)} .tos-wrap p{font-size:14px;color:#fff;line-height:1.7;margin-bottom:12px} .tos-wrap ul{margin:0 0 12px 20px;padding:0} .tos-wrap li{font-size:14px;color:#fff;line-height:1.7;margin-bottom:6px} .tos-wrap .back{display:inline-block;margin-bottom:20px;font-size:13px;color:var(--accent);text-decoration:none} .tos-wrap a{color:#FFE082;font-weight:600}</style></head><body><div class="tos-wrap"><a href="/" class="back" onclick="if(window.history.length>1){window.history.back();return false;}">&larr; Back</a><h1>Cancellation and Refund Policy</h1><div class="eff">Effective: ${TOS_VERSION}</div><h2>Cancellation</h2><ul><li>You may cancel your subscription at any time through the &ldquo;Manage Subscription&rdquo; page within your account.</li><li>Cancellation takes effect at the end of your current billing period. You will retain access to the Service through that date.</li><li>Your subscription will not renew, and you will not be charged for any subsequent billing period.</li><li>We do not offer immediate cancellation with refund of unused time.</li></ul><h2>Refunds</h2><ul><li>All subscription fees are non-refundable.</li><li>We do not provide pro-rated refunds for unused portions of a billing period, refunds for early cancellation, or refunds for unused features.</li><li>Exceptions may be made at our sole discretion in cases of significant technical issues that prevented you from accessing the Service.</li></ul><h2>Contact</h2><p>For questions about your subscription or to request consideration of an exception, contact <a href="mailto:cbir@consol.org">cbir@consol.org</a>.</p><p>For the complete Terms of Service, see the <a href="/tos">Terms of Service</a> page.</p></div></body></html>`;
 }
 
 function accountHubPage(email, prefs, hasBilling){
@@ -4323,7 +4634,7 @@ function accountHubPage(email, prefs, hasBilling){
   const billingBody = hasBilling
     ? `<div class="acct-card-desc">Update your payment method, view past invoices, or cancel your subscription. Opens the secure Stripe billing portal.</div><a href="/account/billing" class="acct-card-action">Manage Billing &rarr;</a>`
     : `<div class="acct-card-desc">Billing isn't available for this account because it has no associated Stripe customer (e.g., admin or test account).</div><span class="acct-card-action acct-card-action-disabled">Manage Billing (unavailable)</span>`;
-  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Account &mdash; California Building Industry Research Data Explorer</title><style>${PS}.card{max-width:560px}.acct-email{font-size:13px;color:var(--text-sec);text-align:center;margin:0 0 20px 0}.acct-email strong{color:var(--text)}.acct-card{background:rgba(31,25,61,.04);border:1px solid var(--border);border-radius:8px;padding:18px;margin-bottom:14px;text-align:left;transition:border-color .15s}.acct-card:hover{border-color:var(--accent)}.acct-card-title{font-size:16px;font-weight:600;color:var(--text);margin:0 0 6px 0;display:flex;align-items:center;justify-content:space-between}.acct-card-desc{font-size:13px;color:var(--text-sec);line-height:1.5;margin-bottom:12px}.acct-card-action{display:inline-block;font-size:14px;font-weight:600;color:var(--accent-active);text-decoration:none}.acct-card-action:hover{text-decoration:underline}.acct-card-action-disabled{color:var(--text-sec);font-style:italic;font-weight:400;cursor:not-allowed}.acct-status{display:inline-block;font-size:11px;font-weight:600;padding:3px 8px;border-radius:10px;text-transform:uppercase;letter-spacing:.04em}.acct-status-on{background:rgba(130,164,103,.20);color:#5a7644}.acct-status-off{background:rgba(31,25,61,.08);color:var(--text-sec)}.back-link{display:block;text-align:center;margin-top:18px;font-size:13px}</style></head><body><div class="card"><div class="logo">CB</div><h1>Account</h1><div class="acct-email">Signed in as <strong>${escapeHtml(email)}</strong></div>
+  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Account &mdash; California Building Industry Research Data Explorer</title><style>${PS}.card{max-width:560px}.acct-email{font-size:13px;color:var(--text-sec);text-align:center;margin:0 0 20px 0}.acct-email strong{color:var(--text)}.acct-card{background:rgba(31,25,61,.04);border:1px solid var(--border);border-radius:8px;padding:18px;margin-bottom:14px;text-align:left;transition:border-color .15s}.acct-card:hover{border-color:var(--accent)}.acct-card-title{font-size:16px;font-weight:600;color:var(--text);margin:0 0 6px 0;display:flex;align-items:center;justify-content:space-between}.acct-card-desc{font-size:13px;color:var(--text-sec);line-height:1.5;margin-bottom:12px}.acct-card-action{display:inline-block;font-size:14px;font-weight:600;color:var(--accent-active);text-decoration:none}.acct-card-action:hover{text-decoration:underline}.acct-card-action-disabled{color:var(--text-sec);font-style:italic;font-weight:400;cursor:not-allowed}.acct-status{display:inline-block;font-size:11px;font-weight:600;padding:3px 8px;border-radius:10px;text-transform:uppercase;letter-spacing:.04em}.acct-status-on{background:rgba(130,164,103,.20);color:#5a7644}.acct-status-off{background:rgba(31,25,61,.08);color:var(--text-sec)}.back-link{display:block;text-align:center;margin-top:18px;font-size:13px}</style></head><body><div class="card"><div class="logo"><span>C</span><span>B</span><span>I</span><span>R</span></div><h1>Account</h1><div class="acct-email">Signed in as <strong>${escapeHtml(email)}</strong></div>
 
 <div class="acct-card">
   <div class="acct-card-title">Billing &amp; Subscription</div>
@@ -4341,10 +4652,10 @@ function accountHubPage(email, prefs, hasBilling){
 }
 
 function landingPage(){
-  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>California Building Industry Research Data Explorer</title><style>${PS} .landing{max-width:600px;text-align:center} .landing h1{font-size:32px;margin-bottom:12px} .landing .sub{font-size:16px;margin-bottom:40px} .btn-explore{display:inline-block;padding:16px 40px;background:var(--accent);color:#fff;border-radius:10px;font-size:17px;font-weight:600;text-decoration:none;transition:opacity .15s} .btn-explore:hover{opacity:.9} .landing-links{margin-top:32px;display:flex;gap:16px;justify-content:center} .landing-links a{font-size:13px;color:var(--text-sec);text-decoration:none} .landing-links a:hover{color:var(--accent)}</style></head><body><div class="card landing"><div class="logo" style="width:72px;height:72px;border-radius:18px;font-size:26px;margin-bottom:28px">CB</div><h1>California Building Industry Research Data Explorer</h1><p class="sub">California Building Industry Research<br>Single Family Residential New Construction Energy Code Data</p><a href="/explorer" class="btn-explore">Begin Exploring Data</a><div class="landing-links"><a href="/account">Account</a><a href="/logout" style="color:var(--danger)">Log Out</a></div></div></body></html>`;
+  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>California Building Industry Research Data Explorer</title><style>${PS} .landing{max-width:600px;text-align:center} .landing h1{font-size:32px;margin-bottom:12px} .landing .sub{font-size:16px;margin-bottom:40px} .btn-explore{display:inline-block;padding:16px 40px;background:var(--accent);color:#fff;border-radius:10px;font-size:17px;font-weight:600;text-decoration:none;transition:opacity .15s} .btn-explore:hover{opacity:.9} .landing-links{margin-top:32px;display:flex;gap:16px;justify-content:center} .landing-links a{font-size:13px;color:var(--text-sec);text-decoration:none} .landing-links a:hover{color:var(--accent)}</style></head><body><div class="card landing"><div class="logo" style="width:72px;height:72px;border-radius:18px;font-size:22px;margin-bottom:28px"><span>C</span><span>B</span><span>I</span><span>R</span></div><h1>California Building Industry Research Data Explorer</h1><p class="sub">California Building Industry Research<br>Single Family Residential New Construction Energy Code Data</p><a href="/explorer" class="btn-explore">Begin Exploring Data</a><div class="landing-links"><a href="/account">Account</a><a href="/logout" style="color:var(--danger)">Log Out</a></div></div></body></html>`;
 }
 
-const NAV_STYLES = `.nav{max-width:1200px;margin:0 auto;padding:16px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;color:#fff} .nav-left{display:flex;align-items:center;gap:12px} .nav-logo{width:36px;height:36px;border-radius:10px;background:linear-gradient(135deg,#82A467,#6e8e58);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:14px} .nav-title{font-size:16px;font-weight:700;color:#fff} .nav-btn{padding:8px 16px;border-radius:8px;border:1.5px solid var(--accent-active);background:var(--accent);color:var(--accent-text);font-size:13px;font-weight:600;text-decoration:none;display:inline-flex;align-items:center;gap:4px;transition:background .15s,color .15s} .nav-btn:hover{background:var(--accent-active);color:var(--accent-active-text)} .nav-btn-danger{background:#7A1F1F;border-color:#5A1414;color:#fff} .nav-btn-danger:hover{background:#5A1414;color:#fff} .nav-btn-admin{background:var(--accent-active);border-color:var(--accent-active);color:var(--accent-active-text)}`;
+const NAV_STYLES = `.nav{max-width:1200px;margin:0 auto;padding:16px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;color:#fff} .nav-left{display:flex;align-items:center;gap:12px} .nav-logo{width:36px;height:36px;border-radius:10px;background:linear-gradient(135deg,#82A467,#6e8e58);display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;color:#fff;font-weight:700;font-size:11px;overflow:hidden} .nav-logo span{display:flex;align-items:center;justify-content:center} .nav-title{font-size:16px;font-weight:700;color:#fff} .nav-btn{padding:8px 16px;border-radius:8px;border:1.5px solid var(--accent-active);background:var(--accent);color:var(--accent-text);font-size:13px;font-weight:600;text-decoration:none;display:inline-flex;align-items:center;gap:4px;transition:background .15s,color .15s} .nav-btn:hover{background:var(--accent-active);color:var(--accent-active-text)} .nav-btn-danger{background:#7A1F1F;border-color:#5A1414;color:#fff} .nav-btn-danger:hover{background:#5A1414;color:#fff} .nav-btn-admin{background:var(--accent-active);border-color:var(--accent-active);color:var(--accent-active-text)}`;
 
 // Generates the top nav HTML. The Admin link is only included if the
 // current user is in ADMIN_EMAILS — non-admin users never see the link.
@@ -4352,7 +4663,7 @@ function navHtml(req) {
   const adminLink = isAdmin(req)
     ? `<a href="/admin" class="nav-btn nav-btn-admin">Admin</a>`
     : "";
-  return `<div class="nav"><div class="nav-left"><div class="nav-logo">CB</div><div class="nav-title">California Building Industry Research Data Explorer</div></div><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><a href="/" class="nav-btn">Home</a><a href="/explorer" class="nav-btn">Explorer</a><a href="/terms" class="nav-btn">Key Terms</a><a href="/help" class="nav-btn">Help / FAQ</a>${adminLink}<a href="/account" class="nav-btn">Account</a><a href="/logout" class="nav-btn nav-btn-danger">Log Out</a></div></div>`;
+  return `<div class="nav"><div class="nav-left"><div class="nav-logo"><span>C</span><span>B</span><span>I</span><span>R</span></div><div class="nav-title">California Building Industry Research Data Explorer</div></div><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><a href="/" class="nav-btn">Home</a><a href="/explorer" class="nav-btn">Explorer</a><a href="/terms" class="nav-btn">Key Terms</a><a href="/help" class="nav-btn">Help / FAQ</a>${adminLink}<a href="/account" class="nav-btn">Account</a><a href="/logout" class="nav-btn nav-btn-danger">Log Out</a></div></div>`;
 }
 
 // Backward-compat alias for any code paths that referenced the old constant.
