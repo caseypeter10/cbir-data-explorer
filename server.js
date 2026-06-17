@@ -4818,8 +4818,8 @@ async function startEmailSend(testMode) {
   // intro = null means cancelled. Empty string means use default.
   if (intro === null) return;
   const confirmMsg = testMode
-    ? "Send a test email (to you only) with subject:\n\n" + subject + "\n\nProceed?"
-    : "Send the monthly report to ALL active subscribers with subject:\n\n" + subject + "\n\nThis cannot be undone. Proceed?";
+    ? "Send a test email (to you only) with subject:\\n\\n" + subject + "\\n\\nProceed?"
+    : "Send the monthly report to ALL active subscribers with subject:\\n\\n" + subject + "\\n\\nThis cannot be undone. Proceed?";
   if (!confirm(confirmMsg)) return;
   emailSetState("running", testMode ? "Sending test..." : "Starting send...");
   $("email-progress-bar").style.width = "0%";
