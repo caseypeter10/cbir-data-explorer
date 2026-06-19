@@ -1241,6 +1241,26 @@ async function buildChartsDocx(documentTitle, entries) {
     console.warn("Could not load header logo:", e.message);
   }
 
+  // Load the California climate zone map. Same fallback behavior — if the
+  // image is missing, we skip the section rather than fail the whole build.
+  // The map is 732x745 px (essentially square). Display at 5.5" wide
+  // centered on the page; with 0.75" margins on each side of a portrait
+  // 8.5" page, that leaves room and reads comfortably.
+  let climateZoneMapPng = null;
+  let climateZoneMapSize = null;
+  try {
+    const mapPath = path.join(__dirname, "public", "assets", "climate_zone_map.png");
+    climateZoneMapPng = fs.readFileSync(mapPath);
+    const mapWidthInches = 5.5;
+    const mapHeightInches = mapWidthInches * (745 / 732);
+    climateZoneMapSize = {
+      widthEmu: Math.round(EMU_PER_INCH * mapWidthInches),
+      heightEmu: Math.round(EMU_PER_INCH * mapHeightInches),
+    };
+  } catch (e) {
+    console.warn("Could not load climate zone map:", e.message);
+  }
+
   // Build the document.xml body. Each chart is wrapped in a <w:drawing>
   // and references its own image relationship (rId).
   let bodyXml = "";
@@ -1264,6 +1284,40 @@ async function buildChartsDocx(documentTitle, entries) {
   bodyXml += `<w:p><w:pPr><w:pStyle w:val="Heading1"/><w:spacing w:before="0" w:after="120"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="48"/><w:color w:val="000000"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>Introduction</w:t></w:r></w:p>`;
   bodyXml += `<w:p><w:pPr><w:spacing w:after="240"/></w:pPr><w:r><w:rPr><w:sz w:val="24"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>This report contains charts based on data extracted from California&#x2019;s Title 24 Building Energy Efficiency Standards compliance documents housed by a California Energy Commission approved energy code registry. The data contains key attributes of residential single family home construction covering the building envelope, mechanical equipment, windows, solar panels, and batteries.</w:t></w:r></w:p>`;
   bodyXml += `<w:p><w:pPr><w:spacing w:after="240"/></w:pPr><w:r><w:rPr><w:sz w:val="24"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>The charts provide insight on the volume of new construction of single family homes within California and each of California&#x2019;s 16 climate zones. Figures are organized by data category, with each category prefaced by a brief description of what the data represents.</w:t></w:r></w:p>`;
+
+  // === Climate Zone Map ===
+  // Reference map of California's 16 climate zones. Several charts in
+  // this report split data by climate zone, so a visual reference is
+  // useful for interpreting the results. Only renders if the image
+  // asset loaded successfully.
+  if (climateZoneMapPng) {
+    // Start on a fresh page so the heading, description, and map all
+    // appear together. Without this, the heading often gets stranded at
+    // the bottom of the Introduction page with the map pushed to the next.
+    bodyXml += `<w:p><w:r><w:br w:type="page"/></w:r></w:p>`;
+    bodyXml += `<w:p><w:pPr><w:pStyle w:val="Heading1"/><w:keepNext/><w:spacing w:before="0" w:after="120"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="48"/><w:color w:val="000000"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>Climate Zone Map</w:t></w:r></w:p>`;
+    bodyXml += `<w:p><w:pPr><w:spacing w:after="200"/></w:pPr><w:r><w:rPr><w:sz w:val="24"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>The following map shows California&#x2019;s 16 climate zones as defined by the California Energy Commission. Several charts in this report split data by climate zone.</w:t></w:r></w:p>`;
+    // Centered map image. Uses its own relationship ID (rIdClimateMap).
+    bodyXml += `<w:p><w:pPr><w:spacing w:before="0" w:after="240"/><w:jc w:val="center"/></w:pPr><w:r><w:drawing>
+      <wp:inline distT="0" distB="0" distL="0" distR="0">
+        <wp:extent cx="${climateZoneMapSize.widthEmu}" cy="${climateZoneMapSize.heightEmu}"/>
+        <wp:effectExtent l="0" t="0" r="0" b="0"/>
+        <wp:docPr id="9100" name="Climate Zone Map" descr="California climate zones 1-16 map"/>
+        <wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr>
+        <a:graphic>
+          <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+            <pic:pic>
+              <pic:nvPicPr><pic:cNvPr id="9100" name="Climate Zone Map" descr="California climate zones 1-16 map"/><pic:cNvPicPr/></pic:nvPicPr>
+              <pic:blipFill><a:blip r:embed="rIdClimateMap"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>
+              <pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${climateZoneMapSize.widthEmu}" cy="${climateZoneMapSize.heightEmu}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>
+            </pic:pic>
+          </a:graphicData>
+        </a:graphic>
+      </wp:inline>
+    </w:drawing></w:r></w:p>`;
+    // Page break before TOC
+    bodyXml += `<w:p><w:r><w:br w:type="page"/></w:r></w:p>`;
+  }
 
   // === Table of Contents (hyperlinked) ===
   // Heading 1 for the TOC. Each entry is wrapped in <w:hyperlink w:anchor="figN">
@@ -1412,11 +1466,12 @@ ${sectPrXml}
 </Relationships>` : null;
 
   // word/_rels/document.xml.rels — references styles.xml, the header
-  // (if any), and each chart image
+  // (if any), the climate zone map (if any), and each chart image
   const docRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
 <Relationship Id="rIdStyles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>${headerLogoPng ? `
-<Relationship Id="rIdHeader1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/>` : ""}
+<Relationship Id="rIdHeader1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/>` : ""}${climateZoneMapPng ? `
+<Relationship Id="rIdClimateMap" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/climate_zone_map.png"/>` : ""}
 ${relsXml.join("\n")}
 </Relationships>`;
 
@@ -1475,6 +1530,9 @@ ${relsXml.join("\n")}
       archive.append(headerXml,     { name: "word/header1.xml" });
       archive.append(headerRelsXml, { name: "word/_rels/header1.xml.rels" });
       archive.append(headerLogoPng, { name: "word/media/header_logo.png" });
+    }
+    if (climateZoneMapPng) {
+      archive.append(climateZoneMapPng, { name: "word/media/climate_zone_map.png" });
     }
     for (const m of mediaFiles) archive.append(m.content, { name: m.name });
 
