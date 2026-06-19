@@ -288,7 +288,7 @@ const TABLE_DISPLAY_NAMES = {
   water_heating_combined: "Water Heating",
   solar_pv: "Solar",
   battery: "Battery",
-  all_electric: "Hot Water & HVAC",
+  all_electric: "Water Heating & HVAC",
 };
 
 const TABLE_DESCRIPTIONS = {
@@ -299,7 +299,7 @@ const TABLE_DESCRIPTIONS = {
   water_heating_combined: "Water heaters are divided into 4 top level categories (heat pump, natural gas, other electric, and propane). The \"other electric\" category represents non-heat pump electric water heating solutions, such as electric resistance.",
   solar_pv: "Solar photovoltaic (PV) array data with system output in kW. Each size band in the distribution represents a 1 kW range.",
   battery: "Battery storage system data with capacity in kWh. Not all climate zones have every size of battery represented.",
-  all_electric: "The following data features counts of homes in which both the HVAC and hot water systems were installed. Mixed fuel homes have one major appliance (HVAC or water heating) fueled by gas and one powered by electricity.",
+  all_electric: "The following data features counts of homes in which both the HVAC and water heating systems were installed. Mixed fuel homes have one major appliance (HVAC or water heating) fueled by gas and one powered by electricity.",
 };
 
 // VISIBLE_TABLES is the source of truth for which tables the user is allowed
@@ -379,7 +379,7 @@ const COLUMN_DISPLAY_NAMES = {
   battery_capacity_kwh__installed: "Capacity - Installed (kWh)",
   battery_capacity_kwh_design: "Capacity - Design (kWh)",
   battery_control_installed: "Battery Control Type",
-  all_electric: "Hot Water & HVAC",
+  all_electric: "Water Heating & HVAC",
 };
 
 // COLUMN_VALUE_OVERRIDES collapses messy raw values into a clean display set.
@@ -1200,6 +1200,21 @@ async function buildChartsDocx(documentTitle, entries) {
     byCategory.get(e.categoryTitle).push(e);
   }
 
+  // Assign figure numbers in render order. We need these for both the
+  // table of contents (which lists every figure with its number) and the
+  // caption above each chart ("Figure N. {chartTitle}"). The figure number
+  // is global (sequential across all categories) so it matches the
+  // numbering style in the Q1 2026 CBIR report.
+  const figureMap = new Map(); // key: ref to entry; value: { number, categoryTitle, chartTitle }
+  let figureCounter = 0;
+  for (const [categoryTitle, items] of byCategory) {
+    for (const item of items) {
+      figureCounter++;
+      figureMap.set(item, { number: figureCounter, categoryTitle, chartTitle: item.chartTitle });
+    }
+  }
+  const totalFigures = figureCounter;
+
   // EMUs (English Metric Units) — Word's internal length unit.
   // 914400 EMU per inch. The SVG is 1200x700 pixels (12:7 ratio).
   // Two charts per page means each can be much larger. With 0.5"
@@ -1212,15 +1227,43 @@ async function buildChartsDocx(documentTitle, entries) {
   // Build the document.xml body. Each chart is wrapped in a <w:drawing>
   // and references its own image relationship (rId).
   let bodyXml = "";
-  // Document title
-  bodyXml += `<w:p><w:pPr><w:pStyle w:val="Title"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="44"/></w:rPr><w:t>${xmlEscape(documentTitle)}</w:t></w:r></w:p>`;
 
-  // For each category, add a heading and a flow of caption + chart pairs.
-  // After every 2 charts (regardless of category), insert an explicit page
-  // break so the layout stays tight and predictable. Category headings
-  // appear inline; if a category boundary falls in the middle of a page,
-  // the next category's heading will appear under the second chart
-  // (acceptable given the trade-off of forcing extra blank pages).
+  // === Title block ===
+  // Document title — large, bold, centered. Matches the source report's
+  // "Q1 2026 California Building Industry Report (CBIR)" hero style.
+  bodyXml += `<w:p><w:pPr><w:pStyle w:val="Title"/><w:jc w:val="center"/><w:spacing w:before="0" w:after="240"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="48"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>${xmlEscape(documentTitle)}</w:t></w:r></w:p>`;
+
+  // Subtitle / generation date — small, centered, dim.
+  const todayStr = new Date().toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" });
+  bodyXml += `<w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="480"/></w:pPr><w:r><w:rPr><w:sz w:val="22"/><w:color w:val="666666"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>Generated ${xmlEscape(todayStr)} &#x2014; ${totalFigures} figures across ${byCategory.size} categories</w:t></w:r></w:p>`;
+
+  // === Introduction ===
+  // Adapted from the Q1 2026 CBIR report's introduction, but with all
+  // date-range references stripped so it stays accurate regardless of
+  // when the report is generated.
+  bodyXml += `<w:p><w:pPr><w:pStyle w:val="Heading1"/><w:spacing w:before="0" w:after="120"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="48"/><w:color w:val="000000"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>Introduction</w:t></w:r></w:p>`;
+  bodyXml += `<w:p><w:pPr><w:spacing w:after="240"/></w:pPr><w:r><w:rPr><w:sz w:val="24"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>This report contains charts based on data extracted from California&#x2019;s Title 24 Building Energy Efficiency Standards compliance documents housed by a California Energy Commission approved energy code registry. The data contains key attributes of residential single family home construction covering the building envelope, mechanical equipment, windows, solar panels, and batteries.</w:t></w:r></w:p>`;
+  bodyXml += `<w:p><w:pPr><w:spacing w:after="240"/></w:pPr><w:r><w:rPr><w:sz w:val="24"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>The charts provide insight on the volume of new construction of single family homes within California and each of California&#x2019;s 16 climate zones. Figures are organized by data category, with each category prefaced by a brief description of what the data represents.</w:t></w:r></w:p>`;
+
+  // === Table of Contents ===
+  // Heading 1 "Table of Contents" using the same style as section
+  // headings. Lists every figure grouped by its category section, mirroring
+  // the structure of the source CBIR report.
+  bodyXml += `<w:p><w:pPr><w:pStyle w:val="Heading1"/><w:spacing w:before="0" w:after="200"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="48"/><w:color w:val="000000"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>Table of Contents</w:t></w:r></w:p>`;
+
+  for (const [categoryTitle, items] of byCategory) {
+    // Category subheading inside the TOC — Heading 2 style, smaller teal
+    bodyXml += `<w:p><w:pPr><w:pStyle w:val="Heading2"/><w:spacing w:before="240" w:after="100"/></w:pPr><w:r><w:rPr><w:sz w:val="32"/><w:color w:val="5CA9A1"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>${xmlEscape(categoryTitle)}</w:t></w:r></w:p>`;
+    for (const item of items) {
+      const fig = figureMap.get(item);
+      bodyXml += `<w:p><w:pPr><w:spacing w:after="60"/><w:ind w:left="360"/></w:pPr><w:r><w:rPr><w:sz w:val="22"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>Figure ${fig.number}. ${xmlEscape(item.chartTitle)}</w:t></w:r></w:p>`;
+    }
+  }
+
+  // Page break between TOC and content
+  bodyXml += `<w:p><w:r><w:br w:type="page"/></w:r></w:p>`;
+
+  // === Content: charts grouped by category ===
   const relsXml = [];   // <Relationship> entries for image references
   let imageCounter = 0;
   const mediaFiles = []; // { name, content }
@@ -1228,10 +1271,24 @@ async function buildChartsDocx(documentTitle, entries) {
 
   for (const [categoryTitle, items] of byCategory) {
     // Category heading. <w:keepNext/> keeps it attached to the next
-    // chart so the heading never gets stranded at the bottom of a page.
-    bodyXml += `<w:p><w:pPr><w:pStyle w:val="Heading1"/><w:keepNext/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="32"/><w:color w:val="1A1A2E"/></w:rPr><w:t>${xmlEscape(categoryTitle)}</w:t></w:r></w:p>`;
+    // paragraph (the description) so the heading never gets stranded at
+    // the bottom of a page.
+    bodyXml += `<w:p><w:pPr><w:pStyle w:val="Heading1"/><w:keepNext/><w:spacing w:before="360" w:after="120"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="48"/><w:color w:val="000000"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>${xmlEscape(categoryTitle)}</w:t></w:r></w:p>`;
+
+    // Category description paragraph (from TABLE_DESCRIPTIONS). Looked up
+    // from the first item in the category; all items in a category share
+    // the same categoryDescription. Skip if empty so we don't render a
+    // blank paragraph.
+    const description = items[0] && items[0].categoryDescription;
+    if (description) {
+      bodyXml += `<w:p><w:pPr><w:keepNext/><w:spacing w:before="0" w:after="240"/></w:pPr><w:r><w:rPr><w:sz w:val="24"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>${xmlEscape(description)}</w:t></w:r></w:p>`;
+    }
+    // Reset the chart-on-page counter at each category so the first chart
+    // of the new section starts under its heading on a fresh page.
+    chartsOnCurrentPage = 0;
 
     for (const item of items) {
+      const fig = figureMap.get(item);
       // Embed the PNG when available, otherwise fall back to SVG. We
       // intentionally don't embed BOTH: Word Online (which Teams uses for
       // previews) ignores the PNG primary blip when an svgBlip extension
@@ -1247,9 +1304,6 @@ async function buildChartsDocx(documentTitle, entries) {
         mediaFiles.push({ name: `word/media/${pngFilename}`, content: item.pngBuffer });
         relsXml.push(`<Relationship Id="${pngRId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${pngFilename}"/>`);
       } else {
-        // No PNG — embed the SVG directly. Word desktop will render it
-        // correctly; Word Online may produce tofu, but we have no other
-        // option without a PNG.
         imageCounter++;
         svgRId = `rIdImg${imageCounter}`;
         const svgFilename = `image${imageCounter}.svg`;
@@ -1259,9 +1313,10 @@ async function buildChartsDocx(documentTitle, entries) {
 
       const drawing = buildSvgDrawingXml(pngRId, svgRId, imageCounter, chartWidthEmu, chartHeightEmu, item.chartTitle);
 
-      // Caption (the chart title, in bold) — keepNext keeps it attached
-      // to the chart drawing below it, so they're never split across pages.
-      bodyXml += `<w:p><w:pPr><w:keepNext/><w:spacing w:before="120" w:after="60"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="22"/></w:rPr><w:t>${xmlEscape(item.chartTitle)}</w:t></w:r></w:p>`;
+      // Figure caption — bold, in DM Sans, with "Figure N." prefix.
+      // keepNext keeps it attached to the chart drawing below it, so
+      // they're never split across pages.
+      bodyXml += `<w:p><w:pPr><w:keepNext/><w:spacing w:before="120" w:after="60"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="24"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>Figure ${fig.number}. ${xmlEscape(item.chartTitle)}</w:t></w:r></w:p>`;
       // Chart drawing — its own paragraph
       bodyXml += `<w:p><w:pPr><w:spacing w:before="0" w:after="240"/></w:pPr><w:r>${drawing}</w:r></w:p>`;
 
@@ -1318,11 +1373,25 @@ ${relsXml.join("\n")}
 <Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>
 </Types>`;
 
-  // Minimal styles.xml so heading and title styles render correctly
+  // styles.xml — matches the Q1 2026 CBIR report aesthetic:
+  // - DM Sans as the default font everywhere
+  // - Heading 1: 24pt bold black (sz val 48 = 24 half-points)
+  // - Heading 2: 16pt teal #5CA9A1 (sz val 32)
+  // - Normal body: 12pt (sz val 24)
+  // - Title style for the cover heading
+  // If DM Sans isn't installed on the reader's system, Word will
+  // substitute the closest sans-serif (typically Calibri or similar),
+  // so the document remains readable everywhere.
   const stylesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
-<w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:pPr><w:spacing w:before="240" w:after="240"/></w:pPr><w:rPr><w:b/><w:sz w:val="44"/></w:rPr></w:style>
-<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:pPr><w:spacing w:before="360" w:after="120"/></w:pPr><w:rPr><w:b/><w:sz w:val="32"/></w:rPr></w:style>
+<w:docDefaults>
+  <w:rPrDefault><w:rPr><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans" w:cs="DM Sans"/><w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr></w:rPrDefault>
+  <w:pPrDefault><w:pPr><w:spacing w:after="120" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault>
+</w:docDefaults>
+<w:style w:type="paragraph" w:styleId="Normal" w:default="1"><w:name w:val="Normal"/><w:qFormat/></w:style>
+<w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:before="240" w:after="240"/></w:pPr><w:rPr><w:b/><w:sz w:val="48"/><w:szCs w:val="48"/><w:color w:val="000000"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:before="480" w:after="120"/><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:bCs/><w:color w:val="000000"/><w:sz w:val="48"/><w:szCs w:val="48"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:before="240" w:after="100"/><w:outlineLvl w:val="1"/></w:pPr><w:rPr><w:color w:val="5CA9A1"/><w:sz w:val="32"/><w:szCs w:val="32"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr></w:style>
 </w:styles>`;
 
   // Build the .docx ZIP archive in memory using archiver.
@@ -1523,9 +1592,12 @@ async function runChartGenerationJob(jobId, req) {
       // Push the entry into the appropriate docx accumulator. The category
       // title is the residential attribute category (HVAC, Water Heating,
       // etc.); buildChartsDocx() groups consecutive entries with the same
-      // category title under a heading.
+      // category title under a heading. categoryDescription is the
+      // descriptive paragraph for that category from TABLE_DESCRIPTIONS,
+      // rendered once under each category heading in the output document.
       const entry = {
         categoryTitle: tableTitle,
+        categoryDescription: TABLE_DESCRIPTIONS[w.table] || "",
         chartTitle: `${tableTitle} — ${attrTitle}`,
         chartSubtitle: subtitle,
         svg,
