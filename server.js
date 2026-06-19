@@ -1200,63 +1200,86 @@ async function buildChartsDocx(documentTitle, entries) {
     byCategory.get(e.categoryTitle).push(e);
   }
 
-  // Assign figure numbers in render order. We need these for both the
-  // table of contents (which lists every figure with its number) and the
-  // caption above each chart ("Figure N. {chartTitle}"). The figure number
-  // is global (sequential across all categories) so it matches the
-  // numbering style in the Q1 2026 CBIR report.
-  const figureMap = new Map(); // key: ref to entry; value: { number, categoryTitle, chartTitle }
+  // Assign figure numbers in render order. We need these for the TOC,
+  // the figure captions, AND the bookmark anchors used by the hyperlinked
+  // TOC. Each figure gets a unique bookmark name like "fig1", "fig2", etc.
+  const figureMap = new Map(); // entry → { number, bookmarkName }
   let figureCounter = 0;
-  for (const [categoryTitle, items] of byCategory) {
+  for (const [, items] of byCategory) {
     for (const item of items) {
       figureCounter++;
-      figureMap.set(item, { number: figureCounter, categoryTitle, chartTitle: item.chartTitle });
+      figureMap.set(item, { number: figureCounter, bookmarkName: `fig${figureCounter}` });
     }
   }
   const totalFigures = figureCounter;
 
   // EMUs (English Metric Units) — Word's internal length unit.
-  // 914400 EMU per inch. The SVG is 1200x700 pixels (12:7 ratio).
-  // Two charts per page means each can be much larger. With 0.5"
-  // margins, the printable area is 7.5" wide × 10" tall. We size
-  // each chart at 7.0" × ~4.08" to preserve the 12:7 aspect ratio.
+  // 914400 EMU per inch.
   const EMU_PER_INCH = 914400;
   const chartWidthEmu = Math.round(EMU_PER_INCH * 7.0);
   const chartHeightEmu = Math.round(EMU_PER_INCH * 7.0 * 7 / 12); // ≈ 4.083"
+
+  // Load the CBIR/ConSol header logo. The file is bundled in
+  // public/assets/cbir_header_logo.png — same logo used in the Q1 2026
+  // CBIR source report. If it's missing for some reason (e.g., file
+  // permissions on a fresh deploy), we degrade gracefully by skipping
+  // the header rather than failing the whole docx build.
+  let headerLogoPng = null;
+  let headerLogoSize = null; // { widthEmu, heightEmu }
+  try {
+    const logoPath = path.join(__dirname, "public", "assets", "cbir_header_logo.png");
+    headerLogoPng = fs.readFileSync(logoPath);
+    // Logo is 903x200 px. Display in header at ~2.25" wide, preserving
+    // aspect ratio. This matches roughly what the source report uses.
+    const logoWidthInches = 2.25;
+    const logoHeightInches = logoWidthInches * (200 / 903);
+    headerLogoSize = {
+      widthEmu: Math.round(EMU_PER_INCH * logoWidthInches),
+      heightEmu: Math.round(EMU_PER_INCH * logoHeightInches),
+    };
+  } catch (e) {
+    console.warn("Could not load header logo:", e.message);
+  }
 
   // Build the document.xml body. Each chart is wrapped in a <w:drawing>
   // and references its own image relationship (rId).
   let bodyXml = "";
 
-  // === Title block ===
-  // Document title — large, bold, centered. Matches the source report's
-  // "Q1 2026 California Building Industry Report (CBIR)" hero style.
-  bodyXml += `<w:p><w:pPr><w:pStyle w:val="Title"/><w:jc w:val="center"/><w:spacing w:before="0" w:after="240"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="48"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>${xmlEscape(documentTitle)}</w:t></w:r></w:p>`;
-
-  // Subtitle / generation date — small, centered, dim.
+  // === Cover page ===
+  // Dedicated first page: large title, generation date, author/contact.
+  // The header logo appears on every page (including this one) via
+  // header1.xml, so we don't need to add it inline here.
+  // Lots of vertical space pushed before the title to center it visually
+  // on the page.
+  bodyXml += `<w:p><w:pPr><w:spacing w:before="3600" w:after="0"/></w:pPr></w:p>`;
+  bodyXml += `<w:p><w:pPr><w:spacing w:before="0" w:after="240"/><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="72"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>${xmlEscape(documentTitle)}</w:t></w:r></w:p>`;
+  bodyXml += `<w:p><w:pPr><w:spacing w:before="0" w:after="120"/><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:sz w:val="32"/><w:color w:val="5CA9A1"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>California Building Industry Research</w:t></w:r></w:p>`;
   const todayStr = new Date().toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" });
-  bodyXml += `<w:p><w:pPr><w:jc w:val="center"/><w:spacing w:after="480"/></w:pPr><w:r><w:rPr><w:sz w:val="22"/><w:color w:val="666666"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>Generated ${xmlEscape(todayStr)} &#x2014; ${totalFigures} figures across ${byCategory.size} categories</w:t></w:r></w:p>`;
+  bodyXml += `<w:p><w:pPr><w:spacing w:before="0" w:after="480"/><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:sz w:val="24"/><w:color w:val="666666"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>Generated ${xmlEscape(todayStr)}</w:t></w:r></w:p>`;
+  bodyXml += `<w:p><w:pPr><w:spacing w:before="2400" w:after="0"/><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:sz w:val="22"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>${totalFigures} figures across ${byCategory.size} categories</w:t></w:r></w:p>`;
+  bodyXml += `<w:p><w:pPr><w:spacing w:before="60" w:after="0"/><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:sz w:val="22"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>cbir@consol.org</w:t></w:r></w:p>`;
+  bodyXml += `<w:p><w:r><w:br w:type="page"/></w:r></w:p>`;
 
   // === Introduction ===
-  // Adapted from the Q1 2026 CBIR report's introduction, but with all
-  // date-range references stripped so it stays accurate regardless of
-  // when the report is generated.
   bodyXml += `<w:p><w:pPr><w:pStyle w:val="Heading1"/><w:spacing w:before="0" w:after="120"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="48"/><w:color w:val="000000"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>Introduction</w:t></w:r></w:p>`;
   bodyXml += `<w:p><w:pPr><w:spacing w:after="240"/></w:pPr><w:r><w:rPr><w:sz w:val="24"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>This report contains charts based on data extracted from California&#x2019;s Title 24 Building Energy Efficiency Standards compliance documents housed by a California Energy Commission approved energy code registry. The data contains key attributes of residential single family home construction covering the building envelope, mechanical equipment, windows, solar panels, and batteries.</w:t></w:r></w:p>`;
   bodyXml += `<w:p><w:pPr><w:spacing w:after="240"/></w:pPr><w:r><w:rPr><w:sz w:val="24"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>The charts provide insight on the volume of new construction of single family homes within California and each of California&#x2019;s 16 climate zones. Figures are organized by data category, with each category prefaced by a brief description of what the data represents.</w:t></w:r></w:p>`;
 
-  // === Table of Contents ===
-  // Heading 1 "Table of Contents" using the same style as section
-  // headings. Lists every figure grouped by its category section, mirroring
-  // the structure of the source CBIR report.
-  bodyXml += `<w:p><w:pPr><w:pStyle w:val="Heading1"/><w:spacing w:before="0" w:after="200"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="48"/><w:color w:val="000000"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>Table of Contents</w:t></w:r></w:p>`;
+  // === Table of Contents (hyperlinked) ===
+  // Heading 1 for the TOC. Each entry is wrapped in <w:hyperlink w:anchor="figN">
+  // pointing to the bookmark at the matching figure's caption. Clicking
+  // an entry in Word jumps to that figure (Ctrl+click in Word desktop,
+  // click in Word Online and most other viewers).
+  bodyXml += `<w:p><w:pPr><w:pStyle w:val="Heading1"/><w:spacing w:before="240" w:after="200"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="48"/><w:color w:val="000000"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>Table of Contents</w:t></w:r></w:p>`;
 
   for (const [categoryTitle, items] of byCategory) {
-    // Category subheading inside the TOC — Heading 2 style, smaller teal
     bodyXml += `<w:p><w:pPr><w:pStyle w:val="Heading2"/><w:spacing w:before="240" w:after="100"/></w:pPr><w:r><w:rPr><w:sz w:val="32"/><w:color w:val="5CA9A1"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>${xmlEscape(categoryTitle)}</w:t></w:r></w:p>`;
     for (const item of items) {
       const fig = figureMap.get(item);
-      bodyXml += `<w:p><w:pPr><w:spacing w:after="60"/><w:ind w:left="360"/></w:pPr><w:r><w:rPr><w:sz w:val="22"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>Figure ${fig.number}. ${xmlEscape(item.chartTitle)}</w:t></w:r></w:p>`;
+      // Hyperlink to internal anchor. Uses w:anchor (not w:id with relationship)
+      // because it points within the same document. <w:rStyle val="Hyperlink"/>
+      // applies the blue-underlined hyperlink appearance.
+      bodyXml += `<w:p><w:pPr><w:spacing w:after="60"/><w:ind w:left="360"/></w:pPr><w:hyperlink w:anchor="${fig.bookmarkName}" w:history="1"><w:r><w:rPr><w:rStyle w:val="Hyperlink"/><w:sz w:val="22"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>Figure ${fig.number}. ${xmlEscape(item.chartTitle)}</w:t></w:r></w:hyperlink></w:p>`;
     }
   }
 
@@ -1264,37 +1287,24 @@ async function buildChartsDocx(documentTitle, entries) {
   bodyXml += `<w:p><w:r><w:br w:type="page"/></w:r></w:p>`;
 
   // === Content: charts grouped by category ===
-  const relsXml = [];   // <Relationship> entries for image references
+  const relsXml = [];   // <Relationship> entries for image references in document.xml.rels
   let imageCounter = 0;
   const mediaFiles = []; // { name, content }
   let chartsOnCurrentPage = 0;
+  // Bookmarks need unique numeric IDs (w:id), separate from name attribute
+  let bookmarkIdCounter = 1000;
 
   for (const [categoryTitle, items] of byCategory) {
-    // Category heading. <w:keepNext/> keeps it attached to the next
-    // paragraph (the description) so the heading never gets stranded at
-    // the bottom of a page.
     bodyXml += `<w:p><w:pPr><w:pStyle w:val="Heading1"/><w:keepNext/><w:spacing w:before="360" w:after="120"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="48"/><w:color w:val="000000"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>${xmlEscape(categoryTitle)}</w:t></w:r></w:p>`;
 
-    // Category description paragraph (from TABLE_DESCRIPTIONS). Looked up
-    // from the first item in the category; all items in a category share
-    // the same categoryDescription. Skip if empty so we don't render a
-    // blank paragraph.
     const description = items[0] && items[0].categoryDescription;
     if (description) {
       bodyXml += `<w:p><w:pPr><w:keepNext/><w:spacing w:before="0" w:after="240"/></w:pPr><w:r><w:rPr><w:sz w:val="24"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>${xmlEscape(description)}</w:t></w:r></w:p>`;
     }
-    // Reset the chart-on-page counter at each category so the first chart
-    // of the new section starts under its heading on a fresh page.
     chartsOnCurrentPage = 0;
 
     for (const item of items) {
       const fig = figureMap.get(item);
-      // Embed the PNG when available, otherwise fall back to SVG. We
-      // intentionally don't embed BOTH: Word Online (which Teams uses for
-      // previews) ignores the PNG primary blip when an svgBlip extension
-      // is present and tries to render the SVG itself, which fails because
-      // its font stack doesn't include the fonts our SVGs reference. By
-      // embedding only the PNG, every viewer renders the same thing.
       let pngRId = null;
       let svgRId = null;
       if (item.pngBuffer) {
@@ -1313,22 +1323,30 @@ async function buildChartsDocx(documentTitle, entries) {
 
       const drawing = buildSvgDrawingXml(pngRId, svgRId, imageCounter, chartWidthEmu, chartHeightEmu, item.chartTitle);
 
-      // Figure caption — bold, in DM Sans, with "Figure N." prefix.
-      // keepNext keeps it attached to the chart drawing below it, so
-      // they're never split across pages.
-      bodyXml += `<w:p><w:pPr><w:keepNext/><w:spacing w:before="120" w:after="60"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="24"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>Figure ${fig.number}. ${xmlEscape(item.chartTitle)}</w:t></w:r></w:p>`;
-      // Chart drawing — its own paragraph
+      // Figure caption with bookmark anchor. The bookmark wraps the caption
+      // text so clicking a TOC hyperlink jumps to this paragraph. Bookmark
+      // IDs must be unique within the document (Word silently breaks
+      // hyperlinks if you reuse IDs).
+      const bmId = bookmarkIdCounter++;
+      bodyXml += `<w:p><w:pPr><w:keepNext/><w:spacing w:before="120" w:after="60"/></w:pPr><w:bookmarkStart w:id="${bmId}" w:name="${fig.bookmarkName}"/><w:r><w:rPr><w:b/><w:sz w:val="24"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>Figure ${fig.number}. ${xmlEscape(item.chartTitle)}</w:t></w:r><w:bookmarkEnd w:id="${bmId}"/></w:p>`;
       bodyXml += `<w:p><w:pPr><w:spacing w:before="0" w:after="240"/></w:pPr><w:r>${drawing}</w:r></w:p>`;
 
       chartsOnCurrentPage++;
-      // After every 2 charts, force a page break so layout stays
-      // predictable regardless of Word version, font metrics, etc.
       if (chartsOnCurrentPage >= 2) {
         bodyXml += `<w:p><w:r><w:br w:type="page"/></w:r></w:p>`;
         chartsOnCurrentPage = 0;
       }
     }
   }
+
+  // === Section properties — references the header on every page ===
+  // <w:headerReference> tells Word to render header1.xml at the top of
+  // every page in this section. The w:type="default" applies it to ALL
+  // pages (not just first/even/odd). Top margin is bumped from 720 (0.5")
+  // to 1440 (1.0") to make room for the header.
+  const sectPrXml = headerLogoPng
+    ? `<w:sectPr><w:headerReference w:type="default" r:id="rIdHeader1"/><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="720" w:bottom="720" w:left="720" w:header="540" w:footer="720" w:gutter="0"/></w:sectPr>`
+    : `<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr>`;
 
   // Compose the full document.xml
   const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -1344,13 +1362,61 @@ async function buildChartsDocx(documentTitle, entries) {
   xmlns:wp14="http://schemas.microsoft.com/office/word/2010/wordprocessingDrawing"
   xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml">
 <w:body>${bodyXml}
-<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr>
+${sectPrXml}
 </w:body></w:document>`;
 
-  // word/_rels/document.xml.rels — references styles.xml and each image
+  // === Header XML (only built if logo loaded) ===
+  // Header is a separate part inside the docx package. It references the
+  // logo image via its own _rels file. Word stitches the header onto every
+  // page in the section that references it via w:headerReference.
+  const headerXml = headerLogoPng ? `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+  xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+  xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
+  xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"
+  xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">
+  <w:p>
+    <w:pPr>
+      <w:spacing w:after="0"/>
+      <w:jc w:val="right"/>
+    </w:pPr>
+    <w:r>
+      <w:rPr><w:noProof/></w:rPr>
+      <w:drawing>
+        <wp:inline distT="0" distB="0" distL="0" distR="0">
+          <wp:extent cx="${headerLogoSize.widthEmu}" cy="${headerLogoSize.heightEmu}"/>
+          <wp:effectExtent l="0" t="0" r="0" b="0"/>
+          <wp:docPr id="9000" name="Header Logo" descr="ConSol logo"/>
+          <wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr>
+          <a:graphic>
+            <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+              <pic:pic>
+                <pic:nvPicPr><pic:cNvPr id="9000" name="Header Logo" descr="ConSol logo"/><pic:cNvPicPr/></pic:nvPicPr>
+                <pic:blipFill>
+                  <a:blip r:embed="rIdHeaderImg"/>
+                  <a:stretch><a:fillRect/></a:stretch>
+                </pic:blipFill>
+                <pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${headerLogoSize.widthEmu}" cy="${headerLogoSize.heightEmu}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>
+              </pic:pic>
+            </a:graphicData>
+          </a:graphic>
+        </wp:inline>
+      </w:drawing>
+    </w:r>
+  </w:p>
+</w:hdr>` : null;
+
+  const headerRelsXml = headerLogoPng ? `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+<Relationship Id="rIdHeaderImg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/header_logo.png"/>
+</Relationships>` : null;
+
+  // word/_rels/document.xml.rels — references styles.xml, the header
+  // (if any), and each chart image
   const docRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-<Relationship Id="rIdStyles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+<Relationship Id="rIdStyles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>${headerLogoPng ? `
+<Relationship Id="rIdHeader1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/>` : ""}
 ${relsXml.join("\n")}
 </Relationships>`;
 
@@ -1360,9 +1426,8 @@ ${relsXml.join("\n")}
 <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
 </Relationships>`;
 
-  // [Content_Types].xml — declares MIME types for files in the package.
-  // <Default Extension> entries cover all files of that extension; with
-  // those, we don't need per-file Override entries for our image media.
+  // [Content_Types].xml — declares MIME types. We need an Override for
+  // the header part since it's a special content type.
   const contentTypesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
 <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
@@ -1370,18 +1435,12 @@ ${relsXml.join("\n")}
 <Default Extension="svg" ContentType="image/svg+xml"/>
 <Default Extension="png" ContentType="image/png"/>
 <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
-<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>
+<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>${headerLogoPng ? `
+<Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/>` : ""}
 </Types>`;
 
-  // styles.xml — matches the Q1 2026 CBIR report aesthetic:
-  // - DM Sans as the default font everywhere
-  // - Heading 1: 24pt bold black (sz val 48 = 24 half-points)
-  // - Heading 2: 16pt teal #5CA9A1 (sz val 32)
-  // - Normal body: 12pt (sz val 24)
-  // - Title style for the cover heading
-  // If DM Sans isn't installed on the reader's system, Word will
-  // substitute the closest sans-serif (typically Calibri or similar),
-  // so the document remains readable everywhere.
+  // styles.xml — adds a Hyperlink character style so the TOC hyperlinks
+  // appear blue and underlined like users expect from Word documents.
   const stylesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
 <w:docDefaults>
@@ -1392,9 +1451,9 @@ ${relsXml.join("\n")}
 <w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:before="240" w:after="240"/></w:pPr><w:rPr><w:b/><w:sz w:val="48"/><w:szCs w:val="48"/><w:color w:val="000000"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr></w:style>
 <w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:before="480" w:after="120"/><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:bCs/><w:color w:val="000000"/><w:sz w:val="48"/><w:szCs w:val="48"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr></w:style>
 <w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:before="240" w:after="100"/><w:outlineLvl w:val="1"/></w:pPr><w:rPr><w:color w:val="5CA9A1"/><w:sz w:val="32"/><w:szCs w:val="32"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr></w:style>
+<w:style w:type="character" w:styleId="Hyperlink"><w:name w:val="Hyperlink"/><w:uiPriority w:val="99"/><w:unhideWhenUsed/><w:rPr><w:color w:val="0563C1"/><w:u w:val="single"/></w:rPr></w:style>
 </w:styles>`;
 
-  // Build the .docx ZIP archive in memory using archiver.
   return new Promise((resolve, reject) => {
     const chunks = [];
     const collector = new stream.Writable({
@@ -1412,6 +1471,11 @@ ${relsXml.join("\n")}
     archive.append(documentXml,     { name: "word/document.xml" });
     archive.append(stylesXml,       { name: "word/styles.xml" });
     archive.append(docRelsXml,      { name: "word/_rels/document.xml.rels" });
+    if (headerLogoPng) {
+      archive.append(headerXml,     { name: "word/header1.xml" });
+      archive.append(headerRelsXml, { name: "word/_rels/header1.xml.rels" });
+      archive.append(headerLogoPng, { name: "word/media/header_logo.png" });
+    }
     for (const m of mediaFiles) archive.append(m.content, { name: m.name });
 
     archive.finalize();
