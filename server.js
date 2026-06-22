@@ -292,14 +292,14 @@ const TABLE_DISPLAY_NAMES = {
 };
 
 const TABLE_DESCRIPTIONS = {
-  hvac: "The HVAC data shows the count of gas, heat pump and other electric (resistance) HVAC systems. Efficiency distributions (AFUE, HSPF2, SEER2) are available as split-by options.",
-  fenestration: "Windows and sliding glass doors are all stored as windows in the Title 24 compliance database. Data includes window counts, total area, U-Factor and SHGC distributions across climate zones.",
-  blower_door: "The blower door test indicates how much air leakage occurs in a home. Holding home size equal, a higher CFM50 value indicates that a home is less tightly sealed than a home with a lower value.",
-  insulation: "Insulation data covers ceiling, wall, and slab insulation. R-value charts represent specific installed values, not ranges. For example, homes in the \"19\" column had R-19 cavity insulation installed. Wall framing and insulation type counts are based on exterior walls, not homes.",
+  hvac: "The HVAC data shows the count of gas, heat pump and other electric (resistance) HVAC systems. Data regarding efficiency distributions (AFUE, HSPF2, SEER2), heating/cooling unit types, and cooling capacity is available.",
+  fenestration: "Windows and sliding glass doors are all stored as windows in the compliance data. Data includes window counts, total area, U-Factor and SHGC distributions across climate zones.",
+  blower_door: "The blower door test indicates how much air leakage occurs in a home. CFM50 represents the cubic feet per minute of air movement at 50 Pascals of pressure. Holding home size equal, a higher CFM50 value indicates that a home is less tightly sealed than a home with a lower value.",
+  insulation: "Insulation data covers ceiling, wall, and slab insulation. R-value charts represent specific installed values, not ranges. For example, homes in the \"19\" column for wall insulation had R-19 cavity insulation installed. Wall framing and insulation type counts are based on exterior walls, not homes.",
   water_heating_combined: "Water heaters are divided into 4 top level categories (heat pump, natural gas, other electric, and propane). The \"other electric\" category represents non-heat pump electric water heating solutions, such as electric resistance.",
   solar_pv: "Solar photovoltaic (PV) array data with system output in kW. Each size band in the distribution represents a 1 kW range.",
-  battery: "Battery storage system data with capacity in kWh. Not all climate zones have every size of battery represented.",
-  all_electric: "The following data features counts of homes in which both the HVAC and water heating systems were installed. Mixed fuel homes have one major appliance (HVAC or water heating) fueled by gas and one powered by electricity.",
+  battery: "Battery storage system data is shown with capacity in kWh. Note that battery storage systems have much lower market penetration than the products in other datasets. Some climate zones have minimal levels of data and many cities and zip codes will not have any data.",
+  all_electric: "This section features counts of homes in which both the HVAC and water heating systems were installed. Mixed fuel homes have one major appliance (HVAC or water heating) fueled by gas and one powered by electricity.",
 };
 
 // VISIBLE_TABLES is the source of truth for which tables the user is allowed
@@ -934,6 +934,7 @@ function pruneExpiredChartJobs() {
     if (now - job.createdAt > CHART_JOB_TTL_MS) {
       try { if (job.zipPath && fs.existsSync(job.zipPath)) fs.unlinkSync(job.zipPath); } catch (e) {}
       try { if (job.quarterlyDocxPath && fs.existsSync(job.quarterlyDocxPath)) fs.unlinkSync(job.quarterlyDocxPath); } catch (e) {}
+      try { if (job.monthlyDocxPath && fs.existsSync(job.monthlyDocxPath)) fs.unlinkSync(job.monthlyDocxPath); } catch (e) {}
       chartJobs.delete(id);
     }
   }
@@ -1678,6 +1679,22 @@ async function runChartGenerationJob(jobId, req) {
         series = ["Count"];
       }
 
+      // Cap the number of time buckets shown on the chart. The data array
+      // is sorted chronologically (oldest → newest); slice(-N) keeps the
+      // most recent N buckets.
+      //   Quarterly charts: last 5 quarters
+      //   Monthly charts:   last 15 months
+      // Counts shown in each bar reflect ONLY the time periods displayed,
+      // not all historical data. This keeps reports focused on recent
+      // trends and prevents the x-axis from getting unmanageably wide
+      // as the dataset grows over years.
+      const timeLimit = w.timeGroup === "yearquarter" ? 5
+                      : w.timeGroup === "yearmonth"   ? 15
+                      : null;
+      if (timeLimit && data.length > timeLimit) {
+        data = data.slice(-timeLimit);
+      }
+
       // Build a friendly chart title and subtitle
       const tableTitle = chartTitleForTable(w.table);
       const attrTitle = w.splitBy ? chartTitleForColumn(w.splitBy) : "Total Counts";
@@ -1746,6 +1763,12 @@ async function runChartGenerationJob(jobId, req) {
       if (monthlyEntries.length) {
         const monthlyDocx = await buildChartsDocx("Monthly Charts — All Categories", monthlyEntries);
         archive.append(monthlyDocx, { name: "Monthly Charts.docx" });
+        // Also save the monthly docx separately so the email-to-subscribers
+        // feature can attach it. Monthly is sent every month; quarterly is
+        // optional and admin-controlled.
+        const monthlyDocxPath = path.join(CHART_JOBS_DIR, `${jobId}_monthly.docx`);
+        fs.writeFileSync(monthlyDocxPath, monthlyDocx);
+        job.monthlyDocxPath = monthlyDocxPath;
       }
       if (quarterlyEntries.length) {
         const quarterlyDocx = await buildChartsDocx("Quarterly Charts — All Categories", quarterlyEntries);
@@ -3525,6 +3548,7 @@ app.delete("/api/admin/charts/job/:id", verifyAuthAPI, requireAdminAPI, (req, re
   if (job.state === "running") job.state = "cancelled";
   try { if (job.zipPath && fs.existsSync(job.zipPath)) fs.unlinkSync(job.zipPath); } catch (e) {}
   try { if (job.quarterlyDocxPath && fs.existsSync(job.quarterlyDocxPath)) fs.unlinkSync(job.quarterlyDocxPath); } catch (e) {}
+      try { if (job.monthlyDocxPath && fs.existsSync(job.monthlyDocxPath)) fs.unlinkSync(job.monthlyDocxPath); } catch (e) {}
   chartJobs.delete(req.params.id);
   res.json({ ok: true });
 });
@@ -3631,21 +3655,35 @@ Sacramento, CA 95811
   return { text, html };
 }
 
-// Send a single monthly report email with the docx attached. Uses SendGrid
-// directly (rather than the existing sendEmail() helper) because we need
-// to attach a binary file, which the helper doesn't support.
-async function sendMonthlyReportEmail(recipientEmail, subject, customIntro, docxPath) {
+// Send a single monthly report email with one or more docx attachments.
+// Uses SendGrid directly (rather than the existing sendEmail() helper)
+// because we need to attach binary files, which the helper doesn't support.
+//
+// attachments: Array of { path, filename } objects. At least one is required.
+// Monthly emails always include the Monthly Charts docx; the Quarterly
+// Charts docx is added only on quarterly-boundary months (Jan/Apr/Jul/Oct)
+// or whenever the admin explicitly checks the "Include Quarterly" box.
+async function sendMonthlyReportEmail(recipientEmail, subject, customIntro, attachments) {
   if (!process.env.SENDGRID_API_KEY) {
     throw new Error("SENDGRID_API_KEY is not configured");
   }
-  if (!fs.existsSync(docxPath)) {
-    throw new Error(`Attachment file not found: ${docxPath}`);
+  if (!attachments || !attachments.length) {
+    throw new Error("At least one attachment is required");
+  }
+  // Validate all attachment files exist before starting the API call.
+  for (const a of attachments) {
+    if (!fs.existsSync(a.path)) {
+      throw new Error(`Attachment file not found: ${a.path}`);
+    }
   }
   const { text, html } = buildMonthlyReportEmail(recipientEmail, customIntro);
   const fromAddr = process.env.EMAIL_FROM || "cbir@consol.org";
-  const docxBuffer = fs.readFileSync(docxPath);
-  const stamp = new Date().toISOString().slice(0, 10);
-  const filename = `CBIR_Monthly_Report_${stamp}.docx`;
+  const sgAttachments = attachments.map(a => ({
+    content: fs.readFileSync(a.path).toString("base64"),
+    filename: a.filename,
+    type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    disposition: "attachment",
+  }));
   const body = {
     personalizations: [{ to: [{ email: recipientEmail }] }],
     from: parseFromAddress(fromAddr),
@@ -3654,12 +3692,7 @@ async function sendMonthlyReportEmail(recipientEmail, subject, customIntro, docx
       { type: "text/plain", value: text },
       { type: "text/html",  value: html  },
     ],
-    attachments: [{
-      content: docxBuffer.toString("base64"),
-      filename,
-      type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-      disposition: "attachment",
-    }],
+    attachments: sgAttachments,
     tracking_settings: { click_tracking: { enable: false } },
   };
   const resp = await fetch("https://api.sendgrid.com/v3/mail/send", {
@@ -3684,10 +3717,14 @@ function parseFromAddress(s) {
 }
 
 // POST /api/admin/email/start-monthly-report
-// Body: { chartJobId, subject, intro (optional), testMode (optional bool) }
+// Body: { chartJobId, subject, intro (optional), testMode (optional bool), includeQuarterly (optional bool) }
 app.post("/api/admin/email/start-monthly-report", verifyAuthAPI, requireAdminAPI, async (req, res) => {
   const { chartJobId, subject, intro } = req.body || {};
   const testMode = !!(req.body && req.body.testMode);
+  // Quarterly attachment is opt-in. The admin UI auto-suggests including
+  // it on Jan/Apr/Jul/Oct (months after a quarter ends), but the admin
+  // can override either way per send.
+  const includeQuarterly = !!(req.body && req.body.includeQuarterly);
 
   // Validate inputs.
   if (!chartJobId) return res.status(400).json({ error: "chartJobId is required" });
@@ -3697,8 +3734,24 @@ app.post("/api/admin/email/start-monthly-report", verifyAuthAPI, requireAdminAPI
   const chartJob = chartJobs.get(chartJobId);
   if (!chartJob) return res.status(404).json({ error: "Chart job not found" });
   if (chartJob.state !== "complete") return res.status(409).json({ error: "Chart job is not complete" });
-  if (!chartJob.quarterlyDocxPath || !fs.existsSync(chartJob.quarterlyDocxPath)) {
-    return res.status(409).json({ error: "Chart job has no quarterly docx to attach" });
+  // Monthly docx is mandatory — every monthly email needs it.
+  if (!chartJob.monthlyDocxPath || !fs.existsSync(chartJob.monthlyDocxPath)) {
+    return res.status(409).json({ error: "Chart job has no monthly docx to attach. Generate a fresh chart export." });
+  }
+  // Quarterly docx is required only when admin chose to include it.
+  if (includeQuarterly && (!chartJob.quarterlyDocxPath || !fs.existsSync(chartJob.quarterlyDocxPath))) {
+    return res.status(409).json({ error: "Chart job has no quarterly docx to attach. Generate a fresh chart export, or uncheck Include Quarterly." });
+  }
+
+  // Build the attachments list. Date stamp goes in the filename so
+  // subscribers can tell which month/quarter they're looking at without
+  // opening the doc.
+  const stamp = new Date().toISOString().slice(0, 10);
+  const attachments = [
+    { path: chartJob.monthlyDocxPath, filename: `CBIR_Monthly_Charts_${stamp}.docx` },
+  ];
+  if (includeQuarterly) {
+    attachments.push({ path: chartJob.quarterlyDocxPath, filename: `CBIR_Quarterly_Charts_${stamp}.docx` });
   }
 
   // Don't start a second send while one is in progress.
@@ -3746,17 +3799,18 @@ app.post("/api/admin/email/start-monthly-report", verifyAuthAPI, requireAdminAPI
     testMode,
     createdAt: Date.now(),
     subject: subject.trim(),
+    includeQuarterly,
   };
   emailJobs.set(jobId, job);
-  logEvent(req, "admin.email.start-monthly-report", { jobId, total: recipients.length, testMode });
+  logEvent(req, "admin.email.start-monthly-report", { jobId, total: recipients.length, testMode, includeQuarterly });
 
   // Run the send in the background. Don't await.
   (async () => {
     for (const recipient of recipients) {
       if (job.state === "cancelled") break;
       try {
-        await sendMonthlyReportEmail(recipient, subject.trim(), intro, chartJob.quarterlyDocxPath);
-        logEvent({user:{email:recipient}}, "email.monthly-report.send", { jobId }, { success: true });
+        await sendMonthlyReportEmail(recipient, subject.trim(), intro, attachments);
+        logEvent({user:{email:recipient}}, "email.monthly-report.send", { jobId, includeQuarterly }, { success: true });
       } catch (e) {
         console.error(`Failed to send to ${recipient}:`, e.message);
         job.errors.push({ recipient, error: e.message });
@@ -3789,6 +3843,109 @@ app.get("/api/admin/email/job/:id/status", verifyAuthAPI, requireAdminAPI, (req,
     testMode: job.testMode,
     subject: job.subject,
   });
+});
+
+// =====================================================
+// getDataFreshness — staleness check before email send
+// =====================================================
+//
+// Compares the database's most recent signature_date against what we
+// would expect given today's date. Two staleness checks are made:
+//
+//   monthlyStale:    true if the latest month present in the data is NOT
+//                    the calendar month immediately before "now". E.g.,
+//                    on April 15 we expect data for March; if the latest
+//                    month is February, monthlyStale = true.
+//
+//   quarterlyStale:  true if the latest complete quarter present in the
+//                    data is NOT the calendar quarter immediately before
+//                    "now". E.g., on April 15 we expect Q1 (Jan-Mar);
+//                    if the latest quarter present is Q4 of the prior
+//                    year, quarterlyStale = true.
+//
+// "Present in the data" means the maximum signature_date across all
+// VISIBLE_TABLES. We use the max across tables (not per-table) because
+// the latest data refresh updates all of them together — if any single
+// table has data through March, the data refresh ran for March.
+//
+// This is a check, not a hard block. The admin sees the result and
+// chooses whether to proceed.
+function getDataFreshness() {
+  // Find the latest signature_date across all visible tables.
+  let latestDate = null;
+  for (const table of VISIBLE_TABLES) {
+    try {
+      const row = db.prepare(`SELECT MAX(substr("${DATE_COL}", 1, 10)) AS d FROM "${table}" WHERE "${DATE_COL}" IS NOT NULL AND "${DATE_COL}" != ''`).get();
+      if (row && row.d && (!latestDate || row.d > latestDate)) {
+        latestDate = row.d;
+      }
+    } catch (e) {
+      // Table doesn't exist or query failed; skip silently
+    }
+  }
+  if (!latestDate) {
+    return { hasData: false };
+  }
+  // Parse YYYY-MM-DD into year/month numbers
+  const dataYear = parseInt(latestDate.slice(0, 4), 10);
+  const dataMonth = parseInt(latestDate.slice(5, 7), 10); // 1-12
+  const dataQuarter = Math.ceil(dataMonth / 3); // 1-4
+
+  // What month/quarter SHOULD the data cover, given today?
+  const now = new Date();
+  const nowYear = now.getFullYear();
+  const nowMonth = now.getMonth() + 1; // 1-12
+  // Expected latest month = month immediately before current.
+  // If current is January, expected is December of previous year.
+  let expectedYear = nowYear;
+  let expectedMonth = nowMonth - 1;
+  if (expectedMonth === 0) { expectedMonth = 12; expectedYear = nowYear - 1; }
+  // Expected latest quarter = quarter immediately before current.
+  // If current quarter is 1, expected is Q4 of previous year.
+  const nowQuarter = Math.ceil(nowMonth / 3); // 1-4
+  let expectedQuarterYear = nowYear;
+  let expectedQuarter = nowQuarter - 1;
+  if (expectedQuarter === 0) { expectedQuarter = 4; expectedQuarterYear = nowYear - 1; }
+
+  // Compare. A simple lexical comparison of year+month strings works
+  // because they sort chronologically.
+  const dataYM = `${dataYear}-${String(dataMonth).padStart(2, "0")}`;
+  const expectedYM = `${expectedYear}-${String(expectedMonth).padStart(2, "0")}`;
+  const monthlyStale = dataYM < expectedYM;
+
+  const dataYQ = `${dataYear}-Q${dataQuarter}`;
+  const expectedYQ = `${expectedQuarterYear}-Q${expectedQuarter}`;
+  // Quarterly comparison needs to account for year+quarter together;
+  // compare numerically.
+  const dataQRank = dataYear * 4 + dataQuarter;
+  const expectedQRank = expectedQuarterYear * 4 + expectedQuarter;
+  const quarterlyStale = dataQRank < expectedQRank;
+
+  return {
+    hasData: true,
+    latestDate,
+    dataLatestMonth: dataYM,
+    dataLatestQuarter: dataYQ,
+    expectedLatestMonth: expectedYM,
+    expectedLatestQuarter: expectedYQ,
+    monthlyStale,
+    quarterlyStale,
+  };
+}
+
+// GET /api/admin/email/data-freshness
+// Returns whether the database's latest data is fresh enough for the
+// monthly and/or quarterly send. The admin UI calls this before showing
+// the send dialog so the admin sees a warning if data is stale before
+// they bother filling out subject/intro.
+app.get("/api/admin/email/data-freshness", verifyAuthAPI, requireAdminAPI, (req, res) => {
+  try {
+    const result = getDataFreshness();
+    res.json(result);
+  } catch (e) {
+    console.error("getDataFreshness failed:", e);
+    res.status(500).json({ error: e.message });
+  }
 });
 
 // GET /api/admin/email/preview-recipients
@@ -5374,6 +5531,20 @@ async function startEmailSend(testMode) {
     alert("Generate a chart export first — the latest one is what gets attached.");
     return;
   }
+
+  // Check data freshness BEFORE prompting for subject/intro, so the admin
+  // sees the warning early and can abort without typing everything first.
+  let freshness = null;
+  try {
+    const fr = await fetch("/api/admin/email/data-freshness");
+    if (fr.ok) freshness = await fr.json();
+  } catch (e) {
+    console.warn("Could not check data freshness:", e);
+    // If the check fails we don't block the send. Worst case the admin
+    // proceeds without a warning. Reporting the failure isn't worth
+    // blocking a legitimate send for.
+  }
+
   const subjectDefault = "CBIR Monthly Report — " + new Date().toLocaleString("en-US", { month: "long", year: "numeric" });
   const subject = prompt("Email subject:", subjectDefault);
   if (!subject) return;
@@ -5381,9 +5552,48 @@ async function startEmailSend(testMode) {
   const intro = prompt("Optional custom intro paragraph (leave blank for default):", introDefault);
   // intro = null means cancelled. Empty string means use default.
   if (intro === null) return;
+  // Quarterly attachment: pre-suggest TRUE when we're in the month after
+  // a quarter ends (Jan, Apr, Jul, Oct), FALSE otherwise. The admin can
+  // override either way per send. JS getMonth() returns 0=Jan, 3=Apr,
+  // 6=Jul, 9=Oct.
+  const m = new Date().getMonth();
+  const isQuarterlyMonth = (m === 0 || m === 3 || m === 6 || m === 9);
+  const quarterlyPrompt = isQuarterlyMonth
+    ? "It's " + new Date().toLocaleString("en-US", { month: "long" }) + " \u2014 a new quarter just ended. Include the Quarterly Charts docx as a second attachment?\\n\\nClick OK to include Quarterly + Monthly. Click Cancel to send Monthly only."
+    : "It's " + new Date().toLocaleString("en-US", { month: "long" }) + " \u2014 no new quarter to report. Send Monthly only?\\n\\nClick OK for Monthly only. Click Cancel to also include the Quarterly Charts docx anyway.";
+  const quarterlyAnswer = confirm(quarterlyPrompt);
+  // For Jan/Apr/Jul/Oct: OK=include quarterly, Cancel=monthly only
+  // For other months: OK=monthly only, Cancel=include quarterly (admin override)
+  const includeQuarterly = isQuarterlyMonth ? quarterlyAnswer : !quarterlyAnswer;
+  const attachmentSummary = includeQuarterly
+    ? "Attachments: Monthly + Quarterly Charts"
+    : "Attachments: Monthly Charts only";
+
+  // Now that we know what the admin wants to send, surface the staleness
+  // warnings that are relevant to THIS particular send. Monthly is always
+  // included, so monthlyStale always matters. Quarterly only matters if
+  // they're including it.
+  if (freshness && freshness.hasData) {
+    const warnings = [];
+    if (freshness.monthlyStale) {
+      warnings.push("\u26A0 MONTHLY DATA IS STALE\\n" +
+        "Expected data through " + freshness.expectedLatestMonth + ", but database only has data through " + freshness.dataLatestMonth + ".\\n" +
+        "The Monthly Charts attachment may be missing the most recent month.");
+    }
+    if (includeQuarterly && freshness.quarterlyStale) {
+      warnings.push("\u26A0 QUARTERLY DATA IS STALE\\n" +
+        "Expected data through " + freshness.expectedLatestQuarter + ", but database only has data through " + freshness.dataLatestQuarter + ".\\n" +
+        "The Quarterly Charts attachment may be missing the most recent quarter.");
+    }
+    if (warnings.length) {
+      const proceed = confirm(warnings.join("\\n\\n") + "\\n\\nProceed with the send anyway?");
+      if (!proceed) return;
+    }
+  }
+
   const confirmMsg = testMode
-    ? "Send a test email (to you only) with subject:\\n\\n" + subject + "\\n\\nProceed?"
-    : "Send the monthly report to ALL active subscribers with subject:\\n\\n" + subject + "\\n\\nThis cannot be undone. Proceed?";
+    ? "Send a test email (to you only) with subject:\\n\\n" + subject + "\\n\\n" + attachmentSummary + "\\n\\nProceed?"
+    : "Send the monthly report to ALL active subscribers with subject:\\n\\n" + subject + "\\n\\n" + attachmentSummary + "\\n\\nThis cannot be undone. Proceed?";
   if (!confirm(confirmMsg)) return;
   emailSetState("running", testMode ? "Sending test..." : "Starting send...");
   $("email-progress-bar").style.width = "0%";
@@ -5391,7 +5601,7 @@ async function startEmailSend(testMode) {
     const r = await fetch("/api/admin/email/start-monthly-report", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ chartJobId: emailLatestChartJobId, subject, intro, testMode }),
+      body: JSON.stringify({ chartJobId: emailLatestChartJobId, subject, intro, testMode, includeQuarterly }),
     });
     const data = await r.json();
     if (!r.ok) throw new Error(data.error || r.statusText);
