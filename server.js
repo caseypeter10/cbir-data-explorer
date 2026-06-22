@@ -1283,8 +1283,7 @@ async function buildChartsDocx(documentTitle, entries) {
 
   // === Introduction ===
   bodyXml += `<w:p><w:pPr><w:pStyle w:val="Heading1"/><w:spacing w:before="0" w:after="120"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="48"/><w:color w:val="000000"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>Introduction</w:t></w:r></w:p>`;
-  bodyXml += `<w:p><w:pPr><w:spacing w:after="240"/></w:pPr><w:r><w:rPr><w:sz w:val="24"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>This report contains charts based on data extracted from California&#x2019;s Title 24 Building Energy Efficiency Standards compliance documents housed by a California Energy Commission approved energy code registry. The data contains key attributes of residential single family home construction covering the building envelope, mechanical equipment, windows, solar panels, and batteries.</w:t></w:r></w:p>`;
-  bodyXml += `<w:p><w:pPr><w:spacing w:after="240"/></w:pPr><w:r><w:rPr><w:sz w:val="24"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>The charts provide insight on the volume of new construction of single family homes within California and each of California&#x2019;s 16 climate zones. Figures are organized by data category, with each category prefaced by a brief description of what the data represents.</w:t></w:r></w:p>`;
+  bodyXml += `<w:p><w:pPr><w:spacing w:after="240"/></w:pPr><w:r><w:rPr><w:sz w:val="24"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>This report contains charts based on data extracted from California&#x2019;s Title 24 Building Energy Efficiency Standards compliance documents housed by a California Energy Commission approved energy code registry. The data contains key attributes of residential single family home construction covering the building envelope, mechanical equipment, windows, solar panels, and batteries. Figures are organized by data category, with each category prefaced by a brief description of what the data represents.</w:t></w:r></w:p>`;
 
   // === Climate Zone Map ===
   // Reference map of California's 16 climate zones. Several charts in
@@ -1297,7 +1296,7 @@ async function buildChartsDocx(documentTitle, entries) {
     // the bottom of the Introduction page with the map pushed to the next.
     bodyXml += `<w:p><w:r><w:br w:type="page"/></w:r></w:p>`;
     bodyXml += `<w:p><w:pPr><w:pStyle w:val="Heading1"/><w:keepNext/><w:spacing w:before="0" w:after="120"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="48"/><w:color w:val="000000"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>Climate Zone Map</w:t></w:r></w:p>`;
-    bodyXml += `<w:p><w:pPr><w:spacing w:after="200"/></w:pPr><w:r><w:rPr><w:sz w:val="24"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>The following map shows California&#x2019;s 16 climate zones as defined by the California Energy Commission. Several charts in this report split data by climate zone.</w:t></w:r></w:p>`;
+    bodyXml += `<w:p><w:pPr><w:spacing w:after="200"/></w:pPr><w:r><w:rPr><w:sz w:val="24"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t xml:space="preserve">The following map shows California&#x2019;s 16 climate zones as defined by the California Energy Commission. The </w:t></w:r><w:hyperlink r:id="rIdCbirLink" w:history="1"><w:r><w:rPr><w:rStyle w:val="Hyperlink"/><w:sz w:val="24"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>CBIR</w:t></w:r></w:hyperlink><w:r><w:rPr><w:sz w:val="24"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t xml:space="preserve"> web application can aggregate and display data for climate zones, cities, or zip codes.</w:t></w:r></w:p>`;
     // Centered map image. Uses its own relationship ID (rIdClimateMap).
     bodyXml += `<w:p><w:pPr><w:spacing w:before="0" w:after="240"/><w:jc w:val="center"/></w:pPr><w:r><w:drawing>
       <wp:inline distT="0" distB="0" distL="0" distR="0">
@@ -1467,12 +1466,14 @@ ${sectPrXml}
 </Relationships>` : null;
 
   // word/_rels/document.xml.rels — references styles.xml, the header
-  // (if any), the climate zone map (if any), and each chart image
+  // (if any), the climate zone map (if any), the external CBIR link,
+  // and each chart image
   const docRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
 <Relationship Id="rIdStyles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>${headerLogoPng ? `
 <Relationship Id="rIdHeader1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/>` : ""}${climateZoneMapPng ? `
 <Relationship Id="rIdClimateMap" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/climate_zone_map.png"/>` : ""}
+<Relationship Id="rIdCbirLink" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="https://cbir.consol.ws" TargetMode="External"/>
 ${relsXml.join("\n")}
 </Relationships>`;
 
