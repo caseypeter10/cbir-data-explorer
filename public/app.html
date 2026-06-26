@@ -81,15 +81,22 @@
   .hidden{display:none !important}
   .spinner-sm{display:inline-block;width:14px;height:14px;border:2px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin .6s linear infinite;vertical-align:middle;margin-right:6px}
   @keyframes spin{to{transform:rotate(360deg)}}
-  /* Header buttons sit on the dark navy body bg, so they need light text
-     instead of the default --text (dark navy meant for pale panels). */
-  .header .btn,.header .btn-outline{color:var(--text-on-bg);background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.18)}
-  .header .btn:hover,.header .btn-outline:hover{background:rgba(255,255,255,.12)}
+  /* Header buttons sit on the dark navy body bg. They use the same sage
+     green styling as the in-content selectable buttons (e.g., HVAC, Fenestration)
+     so the entire UI feels consistent. */
+  .header .btn,.header .btn-outline{background:var(--accent);color:var(--accent-text);border:1.5px solid var(--accent-active);font-weight:600}
+  .header .btn:hover,.header .btn-outline:hover{background:var(--accent-active);color:var(--accent-active-text)}
+  /* Log Out button is the destructive action — red instead of sage. */
+  .header a[href="/logout"]{background:#7A1F1F!important;color:#fff!important;border-color:#5A1414!important}
+  .header a[href="/logout"]:hover{background:#5A1414!important}
   /* Chart-control selects (Time Grouping, Split By) are not inside a panel —
-     they're directly on the body bg. Same fix as header. */
-  .chart-controls .sel,.chart-controls label{color:var(--text-on-bg)}
-  .chart-controls .sel{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.18)}
+     same sage styling for visual consistency. */
+  .chart-controls .sel{background:var(--accent);color:var(--accent-text);border:1.5px solid var(--accent-active);font-weight:600}
   .chart-controls .section-label{color:rgba(255,255,255,.7)}
+  /* Location-filter tabs (Climate Zone, County, City, Zip Code) — sage green
+     default state, darker sage for the active tab. */
+  .tab{background:var(--accent);color:var(--accent-text);font-weight:600}
+  .tab:hover:not(.active){background:var(--accent-active);color:var(--accent-active-text)}
 </style>
 </head>
 <body>
