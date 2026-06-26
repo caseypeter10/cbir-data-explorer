@@ -97,6 +97,10 @@
      default state, darker sage for the active tab. */
   .tab{background:var(--accent);color:var(--accent-text);font-weight:600}
   .tab:hover:not(.active){background:var(--accent-active);color:var(--accent-active-text)}
+  /* Presets bar: select + buttons match the same sage styling. */
+  #presets-bar .btn,#presets-bar .btn-outline{background:var(--accent);color:var(--accent-text);border:1.5px solid var(--accent-active);font-weight:600}
+  #presets-bar .btn:hover:not(:disabled),#presets-bar .btn-outline:hover:not(:disabled){background:var(--accent-active);color:var(--accent-active-text)}
+  #presets-bar .sel{background:var(--accent);color:var(--accent-text);border:1.5px solid var(--accent-active);font-weight:600}
 </style>
 </head>
 <body>
