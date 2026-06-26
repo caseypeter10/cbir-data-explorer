@@ -81,6 +81,15 @@
   .hidden{display:none !important}
   .spinner-sm{display:inline-block;width:14px;height:14px;border:2px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin .6s linear infinite;vertical-align:middle;margin-right:6px}
   @keyframes spin{to{transform:rotate(360deg)}}
+  /* Header buttons sit on the dark navy body bg, so they need light text
+     instead of the default --text (dark navy meant for pale panels). */
+  .header .btn,.header .btn-outline{color:var(--text-on-bg);background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.18)}
+  .header .btn:hover,.header .btn-outline:hover{background:rgba(255,255,255,.12)}
+  /* Chart-control selects (Time Grouping, Split By) are not inside a panel —
+     they're directly on the body bg. Same fix as header. */
+  .chart-controls .sel,.chart-controls label{color:var(--text-on-bg)}
+  .chart-controls .sel{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.18)}
+  .chart-controls .section-label{color:rgba(255,255,255,.7)}
 </style>
 </head>
 <body>
