@@ -291,6 +291,19 @@ const TABLE_DISPLAY_NAMES = {
   all_electric: "Water Heating & HVAC",
 };
 
+// Y-axis label per table. Describes what each row of the table represents,
+// so the chart reader knows what's being counted (homes vs. systems vs. installations).
+const TABLE_Y_AXIS_LABELS = {
+  hvac: "Number of HVAC systems",
+  fenestration: "Number of homes",
+  blower_door: "Number of homes",
+  insulation: "Number of homes",
+  water_heating_combined: "Number of water heaters",
+  solar_pv: "Number of solar installations",
+  battery: "Number of battery installations",
+  all_electric: "Number of homes",
+};
+
 const TABLE_DESCRIPTIONS = {
   hvac: "The HVAC data shows the count of gas, heat pump and other electric (resistance) HVAC systems. Data regarding efficiency distributions (AFUE, HSPF2, SEER2), heating/cooling unit types, and cooling capacity is available.",
   fenestration: "Windows and sliding glass doors are all stored as windows in the compliance data. Data includes window counts, total area, U-Factor and SHGC distributions across climate zones.",
@@ -969,7 +982,7 @@ function svgEscape(s) {
 // The output is a complete <svg>...</svg> document that any browser or
 // image viewer can render. This is a pure-string renderer — no native
 // dependencies, no Canvas, no Chart.js.
-function renderChartSvg(title, subtitle, result, mode) {
+function renderChartSvg(title, subtitle, result, mode, splitByLabel, yAxisLabel) {
   const W = 1200, H = 700;
   const margin = { top: 90, right: 30, bottom: 110, left: 70 };
   const plotW = W - margin.left - margin.right;
@@ -1062,6 +1075,13 @@ function renderChartSvg(title, subtitle, result, mode) {
     svg += `<text x="${margin.left - 8}" y="${y + 4}" font-size="10" fill="#6b7280" text-anchor="end">${fmt(v)}</text>`;
   });
 
+  // Y axis title (rotated 90 degrees, centered vertically along the plot area)
+  if (yAxisLabel) {
+    const yCx = 18;
+    const yCy = margin.top + plotH / 2;
+    svg += `<text x="${yCx}" y="${yCy}" font-size="12" fill="#1a1a2e" font-weight="600" text-anchor="middle" transform="rotate(-90 ${yCx} ${yCy})">${svgEscape(yAxisLabel)}</text>`;
+  }
+
   // Render bars and data labels
   data.forEach((d, i) => {
     const groupX = margin.left + i * groupW;
@@ -1130,6 +1150,13 @@ function renderChartSvg(title, subtitle, result, mode) {
   if (series.length > 1) {
     let lx = margin.left;
     const ly = H - 35;
+    // Legend title (the split-by column name) goes first, in bold, with a colon.
+    // Helps the reader know WHAT the colors represent — e.g., "Window Count: [■] 10  [■] 12 ..."
+    if (splitByLabel) {
+      const labelText = `${splitByLabel}:`;
+      svg += `<text x="${lx}" y="${ly + 10}" font-size="11" font-weight="700" fill="#1a1a2e">${svgEscape(labelText)}</text>`;
+      lx += labelText.length * 7 + 12;
+    }
     series.forEach((s, sIdx) => {
       const color = CHART_COLORS[sIdx % CHART_COLORS.length];
       svg += `<rect x="${lx}" y="${ly}" width="12" height="12" fill="${color}"/>`;
@@ -1706,7 +1733,7 @@ async function runChartGenerationJob(jobId, req) {
       // Quarterly charts use grouped bars (side-by-side per series).
       // Monthly charts use stacked bars (one column per month).
       const chartMode = w.timeGroup === "yearquarter" ? "grouped" : "stacked";
-      const svg = renderChartSvg(title, subtitle, { data, series }, chartMode);
+      const svg = renderChartSvg(title, subtitle, { data, series }, chartMode, w.splitBy ? attrTitle : "", TABLE_Y_AXIS_LABELS[w.table] || "Count");
 
       // File path inside the ZIP: {tableDisplayName}/{attrDisplayName} - {timeGroup}.svg
       const folder = sanitizeFilename(tableTitle);
@@ -2515,7 +2542,7 @@ async function sendPasswordResetEmail(email, token) {
 // planLabel: human-readable plan name ("Quarterly" / "Annual")
 // amountCharged: dollars charged (integer), e.g. 750 or 2500
 // renewalDate: JavaScript Date of when the next charge will occur
-async function sendWelcomeEmail(email, planLabel, amountCharged, renewalDate) {
+async function sendWelcomeEmail(email, planLabel, amountCharged, renewalDate, invoiceUrl) {
   const formattedDate = renewalDate.toLocaleDateString("en-US", {
     year: "numeric",
     month: "long",
@@ -2524,6 +2551,17 @@ async function sendWelcomeEmail(email, planLabel, amountCharged, renewalDate) {
   const amountStr = `$${Number(amountCharged).toLocaleString()}`;
   const subject = `Welcome to the CBIR Data Explorer`;
   const accountUrl = `${APP_URL}/account`;
+
+  // The Stripe-hosted invoice link gives the user a permanent URL to view
+  // and download their official invoice/receipt. We include it directly
+  // in the welcome email so they don't have to wait on Stripe's own email
+  // (which may or may not be enabled in the account's email settings).
+  const invoiceBlockHtml = invoiceUrl
+    ? `<p style="margin:6px 0 0 0;font-size:13px;color:#4B5563"><a href="${escapeHtml(invoiceUrl)}" style="color:#1F193D;font-weight:600">View &amp; download your invoice &rarr;</a></p>`
+    : `<p style="margin:6px 0 0 0;font-size:13px;color:#4B5563">Plan: ${escapeHtml(planLabel)}. Stripe will send you a separate official receipt for your initial payment.</p>`;
+  const invoiceBlockText = invoiceUrl
+    ? `View & download your invoice: ${invoiceUrl}`
+    : `Plan: ${planLabel}\n\nStripe will send you a separate official receipt for your initial payment.`;
 
   const html = `<!DOCTYPE html><html><body style="font-family:Arial,sans-serif;color:#1F193D;max-width:560px;margin:0 auto;padding:24px">
     <h2 style="color:#1F193D">Welcome to the CBIR Data Explorer</h2>
@@ -2542,7 +2580,8 @@ async function sendWelcomeEmail(email, planLabel, amountCharged, renewalDate) {
     <h3 style="color:#1F193D;margin-top:32px;font-size:16px">Your subscription</h3>
     <div style="background:rgba(130,164,103,.12);border-left:3px solid #82A467;padding:14px 16px;margin:14px 0;border-radius:4px">
       <p style="margin:0;font-size:15px"><strong>Your next charge: ${amountStr} on ${formattedDate}</strong></p>
-      <p style="margin:6px 0 0 0;font-size:13px;color:#4B5563">Plan: ${escapeHtml(planLabel)}. Stripe will send you a separate official receipt for your initial payment.</p>
+      <p style="margin:6px 0 0 0;font-size:13px;color:#4B5563">Plan: ${escapeHtml(planLabel)}</p>
+      ${invoiceBlockHtml}
     </div>
     <p style="font-size:13px;line-height:1.6;color:#4B5563">To manage billing, update your payment method, or cancel anytime, visit <a href="${accountUrl}" style="color:#1F193D">Account &rarr; Billing &amp; Subscription</a>.</p>
 
@@ -2574,7 +2613,7 @@ YOUR SUBSCRIPTION
 Your next charge: ${amountStr} on ${formattedDate}
 Plan: ${planLabel}
 
-Stripe will send you a separate official receipt for your initial payment.
+${invoiceBlockText}
 
 To manage billing, update your payment method, or cancel anytime, visit Account → Billing & Subscription at ${accountUrl}.
 
@@ -2619,7 +2658,7 @@ async function sendCancellationConfirmationEmail(email, periodEndDate) {
     <ol style="font-size:14px;line-height:1.7">
       <li>Logging in at <a href="${APP_URL}" style="color:#1F193D">${APP_URL.replace(/^https?:\/\//, "")}</a></li>
       <li>Visiting <a href="${accountUrl}" style="color:#1F193D">Account &rarr; Billing &amp; Subscription</a></li>
-      <li>Clicking "Renew" in the Stripe billing portal</li>
+      <li>Clicking "Don't cancel subscription" in the Stripe billing portal</li>
     </ol>
     <p style="font-size:14px">If you cancelled by mistake or have questions, just reply to this email.</p>
     <p style="font-size:14px;margin-top:24px">Thank you for being a subscriber.</p>
@@ -2633,7 +2672,7 @@ You will not be charged again. You retain access through ${formatted}. After tha
 Changed your mind? You can reactivate before ${formatted}:
 1. Log in at ${APP_URL}
 2. Visit Account → Billing & Subscription (${accountUrl})
-3. Click "Renew" in the Stripe billing portal
+3. Click "Don't cancel subscription" in the Stripe billing portal
 
 If you cancelled by mistake or have questions, just reply to this email.
 
@@ -2895,11 +2934,19 @@ app.post("/webhook", express.raw({type:"application/json"}), async (req,res) => 
           // right after a successful first checkout. We send the welcome
           // email here rather than in the checkout.session.completed handler
           // because the subscription object carries the data we need (price,
-          // current_period_end). Note: if a user cancels and later starts a
-          // brand-new subscription, they'd get the welcome email again — this
-          // is fine since "your renewal date is X" is fresh information each
-          // time and the email is informational, not promotional.
-          if (event.type === "customer.subscription.created" && sub.current_period_end) {
+          // current_period_end).
+          //
+          // Defensive: in practice we've observed Stripe sometimes emitting
+          // `subscription.updated` (status=active) without an accompanying
+          // `subscription.created`. So we also fire the welcome email on
+          // the FIRST `subscription.updated` that has `status=active` if
+          // we haven't already sent one — guarded by `welcomeEmailSentAt`
+          // on the user record so we don't send duplicates.
+          const isCreated = event.type === "customer.subscription.created";
+          const isFirstActiveUpdate = event.type === "customer.subscription.updated"
+            && sub.status === "active"
+            && !users[email].welcomeEmailSentAt;
+          if ((isCreated || isFirstActiveUpdate) && sub.current_period_end && !users[email].welcomeEmailSentAt) {
             try {
               const item = sub.items && sub.items.data && sub.items.data[0];
               const priceId = item && item.price && item.price.id;
@@ -2921,12 +2968,41 @@ app.post("/webhook", express.raw({type:"application/json"}), async (req,res) => 
               }
               if (planAmount === null) planAmount = 0;
               const renewalDate = new Date(sub.current_period_end * 1000);
-              await sendWelcomeEmail(email, planLabel, planAmount, renewalDate);
+
+              // Fetch the Stripe-hosted invoice URL for this subscription's
+              // most recent invoice. We pass it to the welcome email so the
+              // user can view/download their official invoice/receipt.
+              // Falls back gracefully if the API call fails — welcome email
+              // still goes out without the link.
+              let invoiceUrl = "";
+              try {
+                if (sub.latest_invoice) {
+                  const invoiceId = typeof sub.latest_invoice === "string"
+                    ? sub.latest_invoice : sub.latest_invoice.id;
+                  if (invoiceId) {
+                    const invoice = await stripe.invoices.retrieve(invoiceId);
+                    invoiceUrl = invoice.hosted_invoice_url || "";
+                  }
+                }
+              } catch (invErr) {
+                console.warn(`Could not fetch invoice URL for ${email}:`, invErr.message);
+              }
+
+              await sendWelcomeEmail(email, planLabel, planAmount, renewalDate, invoiceUrl);
+              // Mark welcome as sent BEFORE re-saving so concurrent webhooks
+              // don't both fire. Re-load to be safe in case any prior await
+              // staled the in-memory copy.
+              const freshUsers = loadUsers();
+              if (freshUsers[email]) {
+                freshUsers[email].welcomeEmailSentAt = new Date().toISOString();
+                saveUsers(freshUsers);
+              }
               console.log(`Webhook ${event.type}: sent welcome email to ${email} (plan=${planLabel}, amount=$${planAmount}, renews=${renewalDate.toISOString()})`);
               logEvent({user:{email}},"subscription.welcome-email.sent",{
                 plan: planLabel,
                 amount: planAmount,
                 renewalDate: renewalDate.toISOString(),
+                trigger: event.type,
               },{success:true});
             } catch (mailErr) {
               console.error(`Failed to send welcome email to ${email}:`, mailErr.message);
@@ -4262,7 +4338,7 @@ function emailPrefStatusPage({ ok, title, message }){
 function emailPreferencesPage(email, prefs, justSaved){
   const monthlyChecked = prefs.monthlyReport === false ? "" : "checked";
   const savedBanner = justSaved ? '<div class="msg msg-success">Preferences saved.</div>' : '';
-  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Email Preferences &mdash; California Building Industry Research Data Explorer</title><style>${PS}.pref-row{display:flex;align-items:flex-start;gap:10px;margin:14px 0;padding:12px;background:rgba(31,25,61,.04);border-radius:6px}.pref-row input[type=checkbox]{margin-top:3px;flex-shrink:0;width:18px;height:18px;accent-color:var(--accent-active)}.pref-row-content{flex:1;text-align:left}.pref-row-title{font-weight:600;color:var(--text);font-size:14px;margin-bottom:3px}.pref-row-desc{font-size:12px;color:var(--text-sec);line-height:1.5}.always-on{opacity:.6}.always-on-badge{display:inline-block;font-size:10px;background:var(--accent-active);color:#fff;padding:2px 6px;border-radius:3px;margin-left:6px;text-transform:uppercase;letter-spacing:.03em;vertical-align:middle}</style></head><body><div class="card"><div class="logo"><span>C</span><span>B</span><span>I</span><span>R</span></div><h1>Email Preferences</h1><p class="sub">Manage which emails you receive at ${escapeHtml(email)}</p>${savedBanner}<form method="POST" action="/account/preferences">
+  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Email Preferences &mdash; California Building Industry Research Data Explorer</title><style>${PS}.pref-row{display:flex;align-items:flex-start;gap:10px;margin:14px 0;padding:12px;background:rgba(31,25,61,.04);border-radius:6px}.pref-row input[type=checkbox]{margin-top:3px;flex-shrink:0;width:18px;height:18px;accent-color:var(--accent-active)}.pref-row-content{flex:1;text-align:left}.pref-row-title{font-weight:600;color:var(--text);font-size:14px;margin-bottom:3px}.pref-row-desc{font-size:12px;color:var(--text-sec);line-height:1.5}.always-on{opacity:.6}.always-on-badge{display:inline-block;font-size:10px;background:var(--accent-active);color:#fff;padding:2px 6px;border-radius:3px;margin-left:6px;text-transform:uppercase;letter-spacing:.03em;vertical-align:middle}</style></head><body><div class="card"><img class="logo" src="/assets/cbir_logo.png" alt="CBIR" /><h1>Email Preferences</h1><p class="sub">Manage which emails you receive at ${escapeHtml(email)}</p>${savedBanner}<form method="POST" action="/account/preferences">
 
   <div class="pref-row">
     <input type="checkbox" name="monthly_report" id="monthly_report" ${monthlyChecked} />
@@ -4457,7 +4533,10 @@ app.post("/choose-plan",tokenLimiter,async(req,res)=>{
       customer_email:email,
       line_items:[{price:priceId,quantity:1}],
       success_url:`${APP_URL}/checkout-success?session_id={CHECKOUT_SESSION_ID}`,
-      cancel_url:`${APP_URL}/login?error=checkout-cancelled&email=${encodeURIComponent(email)}`,
+      // Cancel returns the user to the plan picker WITH their token still
+      // valid, so they can pick a different plan / change promo code.
+      // The token expires naturally via planSelectionExpiresAt.
+      cancel_url:`${APP_URL}/choose-plan?token=${encodeURIComponent(token)}&plan=${encodeURIComponent(planKey)}${promoCode?"&promo="+encodeURIComponent(promoCode):""}`,
     };
     if(promoCode){
       const v=await validatePromoCode(promoCode);
@@ -4467,15 +4546,10 @@ app.post("/choose-plan",tokenLimiter,async(req,res)=>{
       sessionArgs.allow_promotion_codes=true;
     }
     const session=await stripe.checkout.sessions.create(sessionArgs);
-    // Consume the token. Even if the user abandons Checkout, they can
-    // re-subscribe later via the login flow's "no subscription" path —
-    // we don't keep this token around indefinitely.
-    const users=loadUsers();
-    if(users[email]){
-      delete users[email].planSelectionToken;
-      delete users[email].planSelectionExpiresAt;
-      saveUsers(users);
-    }
+    // NOTE: Token is NOT consumed here. Stripe Checkout may bounce the user
+    // back via cancel_url and they need to pick again. The token expires
+    // on its own when planSelectionExpiresAt is reached, so we don't leak
+    // it indefinitely.
     logEvent(req,"checkout.create",{email,plan:planKey,hasPromoCode:!!promoCode},{success:true});
     res.redirect(303,session.url);
   }catch(e){
@@ -4596,31 +4670,30 @@ app.post("/register",authLimiter,async(req,res)=>{
   logEvent(req,"auth.register",{email},{success:true});
   res.redirect("/verify-sent?email="+encodeURIComponent(email));
 });
+// Subscribe button on the no-subscription login state. Instead of creating
+// a Stripe Checkout session straight off, we mint a plan-selection token
+// and redirect the user to the plan picker, so they can choose between
+// Quarterly and Annual (and optionally enter a promo code) before going
+// to Stripe. The token expires in 30 minutes — same lifetime as the one
+// minted by /verify-email.
 app.post("/create-checkout",tokenLimiter,async(req,res)=>{
   const email=(req.body.email||"").trim().toLowerCase();
-  const planKey=resolvePlan(req.body.plan);
-  const promoCode=(req.body.promo_code||"").trim();
-  try{
-    const priceId = PLAN_CATALOG[planKey].priceId();
-    const sessionArgs = {
-      mode: "subscription",
-      payment_method_types: ["card"],
-      customer_email: email,
-      line_items: [{ price: priceId, quantity: 1 }],
-      success_url: `${APP_URL}/checkout-success?session_id={CHECKOUT_SESSION_ID}`,
-      cancel_url: `${APP_URL}/login?error=checkout-cancelled&email=${encodeURIComponent(email)}`,
-    };
-    if (promoCode) {
-      const v = await validatePromoCode(promoCode);
-      if (v.ok) sessionArgs.discounts = [{ promotion_code: v.promotionCodeId }];
-      else sessionArgs.allow_promotion_codes = true;
-    } else {
-      sessionArgs.allow_promotion_codes = true;
-    }
-    const session = await stripe.checkout.sessions.create(sessionArgs);
-    res.redirect(303,session.url);
+  const users=loadUsers();
+  if(!users[email]){
+    // Email not registered — bounce to register page rather than silently failing
+    return res.redirect("/register?email="+encodeURIComponent(email));
   }
-  catch(e){console.error("Create-checkout failed:",e.message);res.redirect("/login?error=checkout-failed");}
+  try {
+    const planToken=crypto.randomBytes(32).toString("hex");
+    users[email].planSelectionToken=planToken;
+    users[email].planSelectionExpiresAt=new Date(Date.now()+30*60*1000).toISOString();
+    saveUsers(users);
+    logEvent(req,"auth.subscribe-redirect",{email},{success:true});
+    res.redirect(`/choose-plan?token=${planToken}`);
+  } catch(e) {
+    console.error("Subscribe redirect failed:",e.message);
+    res.redirect("/login?error=no-subscription&email="+encodeURIComponent(email));
+  }
 });
 app.get("/logout",(req,res)=>{
   // Best-effort: try to read the session cookie to log who logged out
@@ -4667,6 +4740,56 @@ app.get("/account/billing", verifyAuth, async (req, res) => {
     console.error(`/account/billing: failed to open Customer Portal for ${req.user.email}:`, e.message);
     res.redirect("/account?billing-error=1");
   }
+});
+
+// Change password (logged-in users). Requires the current password as a
+// confirmation step. On success bumps passwordVersion to invalidate all
+// existing sessions (including this one), then redirects the user back to
+// /login with a success message. Mirrors the security model of
+// /reset-password but doesn't require an emailed token because the user
+// has already proven possession of the current password.
+app.get("/account/password", verifyAuth, (req, res) => {
+  logEvent(req, "page.visit", { page: "change-password" });
+  res.send(changePasswordPage(req.user.email, req.query.error));
+});
+
+app.post("/account/password", verifyAuth, authLimiter, (req, res) => {
+  const current = req.body.current || "";
+  const password = req.body.password || "";
+  const confirm = req.body.confirm || "";
+  const users = loadUsers();
+  const user = users[req.user.email];
+  if (!user) {
+    // Shouldn't happen since verifyAuth passed; defensive guard
+    return res.redirect("/login?error=session-invalidated");
+  }
+  if (!verifyPassword(current, user.password)) {
+    logEvent(req, "auth.password-change", { reason: "wrong-current" }, { success: false });
+    return res.redirect("/account/password?error=wrong-current");
+  }
+  if (password.length < 8) {
+    return res.redirect("/account/password?error=short-password");
+  }
+  if (password !== confirm) {
+    return res.redirect("/account/password?error=mismatch");
+  }
+  if (verifyPassword(password, user.password)) {
+    // New password identical to current — reject so the user knows it didn't
+    // actually rotate. Also avoids a confusing "you've been signed out" UX
+    // when nothing meaningfully changed.
+    return res.redirect("/account/password?error=same-password");
+  }
+  user.password = hashPassword(password);
+  user.passwordVersion = (user.passwordVersion || 0) + 1;
+  user.passwordChangedAt = new Date().toISOString();
+  saveUsers(users);
+  logEvent(req, "auth.password-change", { email: req.user.email }, { success: true });
+  // Clear the session cookie so the user is signed out immediately. The
+  // passwordVersion bump above already invalidates the JWT server-side via
+  // checkPasswordVersion, but clearing the cookie improves the UX (no stale
+  // session error on the next request).
+  res.clearCookie("session");
+  res.redirect("/login?success=password-changed&email=" + encodeURIComponent(req.user.email));
 });
 app.get("/explorer",verifyAuth,(req,res)=>{logEvent(req,"page.visit",{page:"explorer"});res.sendFile(path.join(__dirname,"public","app.html"));});
 app.get("/help",verifyAuth,(req,res)=>{logEvent(req,"page.visit",{page:"help"});res.send(helpPage(req));});
@@ -4715,12 +4838,13 @@ try {
   THEME_CSS = `:root{--bg:#1F193D;--bg-alt:#CB631C;--border:#8A4310;--text:#FFFFFF;--text-sec:#FFF1E0;--text-on-bg:#FFFFFF;--accent:#82A467;--accent-light:rgba(130,164,103,.28);--accent-text:#1F193D;--danger:#7A1F1F;--success:#82A467;--warning:#FFE082;--surface-inset:rgba(31,25,61,.18);--bg-chart:#FFFFFF}`;
 }
 
-const PS=`${THEME_CSS}*{box-sizing:border-box;margin:0;padding:0}body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:#fff;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}.card{max-width:420px;width:100%;background:var(--bg-alt);border:2px solid var(--border);border-radius:16px;padding:40px;text-align:center;color:var(--text)}.logo{width:56px;height:56px;border-radius:14px;background:linear-gradient(135deg,#82A467,#6e8e58);display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;margin:0 auto 20px;color:#fff;font-weight:700;font-size:18px;overflow:hidden}.logo span{display:flex;align-items:center;justify-content:center}h1{font-size:22px;margin-bottom:6px;color:var(--text)}.sub{color:var(--text-sec);font-size:14px;margin-bottom:24px}label{display:block;text-align:left;font-size:13px;font-weight:600;color:var(--text-sec);margin-bottom:4px}input[type=email],input[type=password]{width:100%;padding:10px 14px;border:1px solid var(--border);border-radius:8px;font-size:15px;background:#fff;color:#1F193D;margin-bottom:16px}input:focus{outline:none;border-color:var(--accent)}.btn{display:block;width:100%;padding:12px;border:none;border-radius:8px;font-size:15px;font-weight:600;cursor:pointer}.btn-primary{background:var(--accent);color:var(--accent-text)}.btn-subscribe{background:#FFE082;color:#1F193D;margin-top:10px}.msg{padding:12px;border-radius:8px;font-size:13px;margin-bottom:20px;text-align:left}.msg-error{background:#7A1F1F;color:#fff;border:1px solid #5A1414}.msg-warn{background:#FFE082;color:#7A4E0E;border:1px solid #D8A85B}.msg-success{background:#82A467;color:#1F193D;border:1px solid #6e8e58}.divider{margin:20px 0;border-top:1px solid var(--border);position:relative}.divider span{position:absolute;top:-10px;left:50%;transform:translateX(-50%);background:var(--bg-alt);padding:0 12px;font-size:12px;color:var(--text-sec)}.footer{margin-top:24px;font-size:12px;color:var(--text-sec)}a{color:#1F193D;text-decoration:underline;font-weight:600}a:hover{color:var(--accent-active)}.pw-req{font-size:11px;color:var(--text-sec);text-align:left;margin-top:-12px;margin-bottom:16px}`;
+const PS=`${THEME_CSS}*{box-sizing:border-box;margin:0;padding:0}body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:#fff;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}.card{max-width:420px;width:100%;background:var(--bg-alt);border:2px solid var(--border);border-radius:16px;padding:40px;text-align:center;color:var(--text)}.logo{display:block;max-height:72px;width:auto;margin:0 auto 20px;border-radius:14px}.logo-large{max-height:108px;margin-bottom:28px}h1{font-size:22px;margin-bottom:6px;color:var(--text)}.sub{color:var(--text-sec);font-size:14px;margin-bottom:24px}label{display:block;text-align:left;font-size:13px;font-weight:600;color:var(--text-sec);margin-bottom:4px}input[type=email],input[type=password]{width:100%;padding:10px 14px;border:1px solid var(--border);border-radius:8px;font-size:15px;background:#fff;color:#1F193D;margin-bottom:16px}input:focus{outline:none;border-color:var(--accent)}.btn{display:block;width:100%;padding:12px;border:none;border-radius:8px;font-size:15px;font-weight:600;cursor:pointer}.btn-primary{background:var(--accent);color:var(--accent-text)}.btn-subscribe{background:#FFE082;color:#1F193D;margin-top:10px}.msg{padding:12px;border-radius:8px;font-size:13px;margin-bottom:20px;text-align:left}.msg-error{background:#7A1F1F;color:#fff;border:1px solid #5A1414}.msg-warn{background:#FFE082;color:#7A4E0E;border:1px solid #D8A85B}.msg-success{background:#82A467;color:#1F193D;border:1px solid #6e8e58}.divider{margin:20px 0;border-top:1px solid var(--border);position:relative}.divider span{position:absolute;top:-10px;left:50%;transform:translateX(-50%);background:var(--bg-alt);padding:0 12px;font-size:12px;color:var(--text-sec)}.footer{margin-top:24px;font-size:12px;color:var(--text-sec)}a{color:#1F193D;text-decoration:underline;font-weight:600}a:hover{color:var(--accent-active)}.pw-req{font-size:11px;color:var(--text-sec);text-align:left;margin-top:-12px;margin-bottom:16px}`;
 
 function loginPage(error,success,email){
   email=escapeHtml(email||"");let msg="";
   if(success==="subscribed")msg='<div class="msg msg-success">Subscription activated! Log in below.</div>';
   else if(success==="password-reset")msg='<div class="msg msg-success">Password updated. Please log in with your new password.</div>';
+  else if(success==="password-changed")msg='<div class="msg msg-success">Password changed. Please log in with your new password.</div>';
   else if(error==="no-subscription")msg='<div class="msg msg-warn">No active subscription. Subscribe below.</div>';
   else if(error==="no-account")msg=`<div class="msg msg-warn">No account found. <a href="/register?email=${encodeURIComponent(email)}">Create one</a>.</div>`;
   else if(error==="wrong-password")msg='<div class="msg msg-error">Incorrect password.</div>';
@@ -4736,7 +4860,7 @@ function loginPage(error,success,email){
   else if(error==="already-verified")msg='<div class="msg msg-warn">Your email is already verified. Please log in.</div>';
   else if(error==="email-send-failed")msg='<div class="msg msg-error">We couldn\'t send the verification email. Please try again.</div>';
   else if(error)msg='<div class="msg msg-error">Something went wrong.</div>';
-  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>California Building Industry Research Data Explorer</title><style>${PS} .forgot-link{display:block;text-align:right;font-size:12px;margin-top:-12px;margin-bottom:16px}</style></head><body><div class="card"><div class="logo"><span>C</span><span>B</span><span>I</span><span>R</span></div><h1>California Building Industry Research Data Explorer</h1><p class="sub">Log in to access the dashboard</p>${msg}<form method="POST" action="/login"><label>Email</label><input type="email" name="email" placeholder="you@company.com" value="${email}" required autofocus /><label>Password</label><input type="password" name="password" placeholder="Enter password" required /><a href="/forgot-password${email?"?email="+encodeURIComponent(email):""}" class="forgot-link">Forgot password?</a><button class="btn btn-primary">Log In</button></form>${error==="no-subscription"?`<div class="divider"><span>or</span></div><form method="POST" action="/create-checkout"><input type="hidden" name="email" value="${email}"/><button class="btn btn-subscribe">Subscribe</button></form>`:""}<div class="divider"><span>new here?</span></div><a href="/register${email?"?email="+encodeURIComponent(email):""}">Create an account</a><div class="footer">Active subscription required</div></div></body></html>`;
+  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>California Building Industry Research Data Explorer</title><style>${PS} .forgot-link{display:block;text-align:right;font-size:12px;margin-top:-12px;margin-bottom:16px}</style></head><body><div class="card"><img class="logo" src="/assets/cbir_logo.png" alt="CBIR" /><h1>California Building Industry Research Data Explorer</h1><p class="sub">Log in to access the dashboard</p>${msg}<form method="POST" action="/login"><label>Email</label><input type="email" name="email" placeholder="you@company.com" value="${email}" required autofocus /><label>Password</label><input type="password" name="password" placeholder="Enter password" required /><a href="/forgot-password${email?"?email="+encodeURIComponent(email):""}" class="forgot-link">Forgot password?</a><button class="btn btn-primary">Log In</button></form>${error==="no-subscription"?`<div class="divider"><span>or</span></div><form method="POST" action="/create-checkout"><input type="hidden" name="email" value="${email}"/><button class="btn btn-subscribe">Subscribe</button></form>`:""}<div class="divider"><span>new here?</span></div><a href="/register${email?"?email="+encodeURIComponent(email):""}">Create an account</a><div class="footer">Active subscription required</div></div></body></html>`;
 }
 
 function registerPage(error, email){
@@ -4764,7 +4888,7 @@ function registerPage(error, email){
     .policy-reminder a{color:var(--accent);text-decoration:underline}
   `;
 
-  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Create Account &mdash; California Building Industry Research Data Explorer</title><style>${styles}</style></head><body><div class="card"><div class="logo"><span>C</span><span>B</span><span>I</span><span>R</span></div><h1>Create Account</h1><p class="sub">Create your account, then choose a plan</p>${msg}<form method="POST" action="/register">
+  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Create Account &mdash; California Building Industry Research Data Explorer</title><style>${styles}</style></head><body><div class="card"><img class="logo" src="/assets/cbir_logo.png" alt="CBIR" /><h1>Create Account</h1><p class="sub">Create your account, then choose a plan</p>${msg}<form method="POST" action="/register">
   <label>Email</label><input type="email" name="email" placeholder="${emailPlaceholder}" value="${email}" required ${email?"":"autofocus"} />
   ${allowlistInUse ? `<div class="pw-req">Must be a ${allowedText} address</div>` : ""}
   <label>Password</label><input type="password" name="password" placeholder="Create password" required />
@@ -4853,7 +4977,7 @@ function choosePlanPage(error, planParam, promoParam, token, email){
     .policy-reminder a{color:var(--accent);text-decoration:underline}
   `;
 
-  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Choose Your Plan &mdash; California Building Industry Research Data Explorer</title><style>${styles}</style></head><body><div class="card"><div class="logo"><span>C</span><span>B</span><span>I</span><span>R</span></div><h1>Choose Your Plan</h1><p class="sub">You're almost in — pick a subscription to complete signup</p>
+  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Choose Your Plan &mdash; California Building Industry Research Data Explorer</title><style>${styles}</style></head><body><div class="card"><img class="logo" src="/assets/cbir_logo.png" alt="CBIR" /><h1>Choose Your Plan</h1><p class="sub">You're almost in — pick a subscription to complete signup</p>
 ${emailDisplay ? `<div class="verified-banner">Email verified for <strong>${emailDisplay}</strong></div>` : ""}
 ${msg}
 <form method="POST" action="/choose-plan">
@@ -4871,7 +4995,6 @@ ${msg}
     <button type="button" class="promo-toggle" id="promo-toggle">${promoExpanded?"&minus; Hide promo code":"+ Have a promo code?"}</button>
     <div class="promo-input-wrap">
       <input type="text" name="promo_code" id="promo-code" value="${promoValue}" placeholder="Enter promo code" maxlength="80" autocomplete="off" />
-      <div class="promo-help">CBIA member discount: $250 off annual</div>
     </div>
   </div>
 
@@ -4935,23 +5058,23 @@ ${msg}
 function verifySentPage(email,resent){
   email=escapeHtml(email||"");
   const resentMsg=resent?'<div class="msg msg-success">Verification email resent.</div>':'';
-  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Check Your Email - California Building Industry Research Data Explorer</title><style>${PS}</style></head><body><div class="card"><div class="logo"><span>C</span><span>B</span><span>I</span><span>R</span></div><h1>Check your email</h1><p class="sub">We sent a verification link to<br><strong style="color:var(--text)">${email||"your inbox"}</strong></p>${resentMsg}<p style="font-size:13px;color:var(--text-sec);line-height:1.6;margin-bottom:20px">Click the link in the email to verify your address. After verification, you'll be directed to complete your subscription. The link will expire in 24 hours.</p><p style="font-size:13px;color:var(--text-sec);margin-bottom:20px">Didn't receive it? Check your spam folder, or:</p><form method="POST" action="/resend-verification"><input type="hidden" name="email" value="${email}"/><button class="btn btn-primary">Resend Verification Email</button></form><div class="divider"><span>or</span></div><a href="/login">Back to log in</a></div></body></html>`;
+  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Check Your Email - California Building Industry Research Data Explorer</title><style>${PS}</style></head><body><div class="card"><img class="logo" src="/assets/cbir_logo.png" alt="CBIR" /><h1>Check your email</h1><p class="sub">We sent a verification link to<br><strong style="color:var(--text)">${email||"your inbox"}</strong></p>${resentMsg}<p style="font-size:13px;color:var(--text-sec);line-height:1.6;margin-bottom:20px">Click the link in the email to verify your address. After verification, you'll be directed to complete your subscription. The link will expire in 24 hours.</p><p style="font-size:13px;color:var(--text-sec);margin-bottom:20px">Didn't receive it? Check your spam folder, or:</p><form method="POST" action="/resend-verification"><input type="hidden" name="email" value="${email}"/><button class="btn btn-primary">Resend Verification Email</button></form><div class="divider"><span>or</span></div><a href="/login">Back to log in</a></div></body></html>`;
 }
 
 function verifyExpiredPage(email){
   email=escapeHtml(email||"");
-  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Link Expired - California Building Industry Research Data Explorer</title><style>${PS}</style></head><body><div class="card"><div class="logo"><span>C</span><span>B</span><span>I</span><span>R</span></div><h1>Link expired</h1><p class="sub">This verification link has expired.</p><p style="font-size:13px;color:var(--text-sec);line-height:1.6;margin-bottom:20px">Verification links are valid for 24 hours. Click below to request a new one.</p><form method="POST" action="/resend-verification"><input type="hidden" name="email" value="${email}"/><button class="btn btn-primary">Send New Verification Email</button></form><div class="divider"><span>or</span></div><a href="/login">Back to log in</a></div></body></html>`;
+  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Link Expired - California Building Industry Research Data Explorer</title><style>${PS}</style></head><body><div class="card"><img class="logo" src="/assets/cbir_logo.png" alt="CBIR" /><h1>Link expired</h1><p class="sub">This verification link has expired.</p><p style="font-size:13px;color:var(--text-sec);line-height:1.6;margin-bottom:20px">Verification links are valid for 24 hours. Click below to request a new one.</p><form method="POST" action="/resend-verification"><input type="hidden" name="email" value="${email}"/><button class="btn btn-primary">Send New Verification Email</button></form><div class="divider"><span>or</span></div><a href="/login">Back to log in</a></div></body></html>`;
 }
 
 function forgotPasswordPage(error,sent,email){
   email=escapeHtml(email||"");
   if(sent==="1"){
-    return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Check Your Email - California Building Industry Research Data Explorer</title><style>${PS}</style></head><body><div class="card"><div class="logo"><span>C</span><span>B</span><span>I</span><span>R</span></div><h1>Check your email</h1><p class="sub">If an account exists for<br><strong style="color:var(--text)">${email||"that address"}</strong>,<br>we've sent a password reset link.</p><p style="font-size:13px;color:var(--text-sec);line-height:1.6;margin-bottom:20px">Click the link in the email to choose a new password. The link will expire in 1 hour. If you don't see the email, check your spam folder.</p><div class="divider"><span></span></div><a href="/login">Back to log in</a></div></body></html>`;
+    return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Check Your Email - California Building Industry Research Data Explorer</title><style>${PS}</style></head><body><div class="card"><img class="logo" src="/assets/cbir_logo.png" alt="CBIR" /><h1>Check your email</h1><p class="sub">If an account exists for<br><strong style="color:var(--text)">${email||"that address"}</strong>,<br>we've sent a password reset link.</p><p style="font-size:13px;color:var(--text-sec);line-height:1.6;margin-bottom:20px">Click the link in the email to choose a new password. The link will expire in 1 hour. If you don't see the email, check your spam folder.</p><div class="divider"><span></span></div><a href="/login">Back to log in</a></div></body></html>`;
   }
   let msg="";
   if(error==="invalid-email")msg='<div class="msg msg-error">Enter a valid email.</div>';
   else if(error==="expired")msg='<div class="msg msg-warn">That reset link has expired. Request a new one below.</div>';
-  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Forgot Password - California Building Industry Research Data Explorer</title><style>${PS}</style></head><body><div class="card"><div class="logo"><span>C</span><span>B</span><span>I</span><span>R</span></div><h1>Forgot password?</h1><p class="sub">Enter your email and we'll send you a reset link</p>${msg}<form method="POST" action="/forgot-password"><label>Email</label><input type="email" name="email" placeholder="you@company.com" value="${email}" required autofocus /><button class="btn btn-primary">Send Reset Link</button></form><div class="divider"><span>or</span></div><a href="/login">Back to log in</a></div></body></html>`;
+  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Forgot Password - California Building Industry Research Data Explorer</title><style>${PS}</style></head><body><div class="card"><img class="logo" src="/assets/cbir_logo.png" alt="CBIR" /><h1>Forgot password?</h1><p class="sub">Enter your email and we'll send you a reset link</p>${msg}<form method="POST" action="/forgot-password"><label>Email</label><input type="email" name="email" placeholder="you@company.com" value="${email}" required autofocus /><button class="btn btn-primary">Send Reset Link</button></form><div class="divider"><span>or</span></div><a href="/login">Back to log in</a></div></body></html>`;
 }
 
 function resetPasswordPage(token,error){
@@ -4959,7 +5082,19 @@ function resetPasswordPage(token,error){
   let msg="";
   if(error==="short-password")msg='<div class="msg msg-error">Password must be 8+ characters.</div>';
   else if(error==="mismatch")msg='<div class="msg msg-error">Passwords don\'t match.</div>';
-  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Reset Password - California Building Industry Research Data Explorer</title><style>${PS}</style></head><body><div class="card"><div class="logo"><span>C</span><span>B</span><span>I</span><span>R</span></div><h1>Choose a new password</h1><p class="sub">Enter your new password below</p>${msg}<form method="POST" action="/reset-password"><input type="hidden" name="token" value="${safeToken}"/><label>New password</label><input type="password" name="password" placeholder="Create new password" required autofocus /><div class="pw-req">At least 8 characters</div><label>Confirm</label><input type="password" name="confirm" placeholder="Confirm new password" required /><button class="btn btn-primary">Update Password</button></form><p style="font-size:12px;color:var(--text-sec);margin-top:16px;text-align:center">Updating your password will sign you out of all sessions.</p></div></body></html>`;
+  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Reset Password - California Building Industry Research Data Explorer</title><style>${PS}</style></head><body><div class="card"><img class="logo" src="/assets/cbir_logo.png" alt="CBIR" /><h1>Choose a new password</h1><p class="sub">Enter your new password below</p>${msg}<form method="POST" action="/reset-password"><input type="hidden" name="token" value="${safeToken}"/><label>New password</label><input type="password" name="password" placeholder="Create new password" required autofocus /><div class="pw-req">At least 8 characters</div><label>Confirm</label><input type="password" name="confirm" placeholder="Confirm new password" required /><button class="btn btn-primary">Update Password</button></form><p style="font-size:12px;color:var(--text-sec);margin-top:16px;text-align:center">Updating your password will sign you out of all sessions.</p></div></body></html>`;
+}
+
+function changePasswordPage(email, error){
+  // Page shown to logged-in users who want to change their password. Requires
+  // their current password as a confirmation step (analogous to sudo) plus
+  // a new password and a confirmation field.
+  let msg = "";
+  if(error === "wrong-current") msg = '<div class="msg msg-error">Current password is incorrect.</div>';
+  else if(error === "short-password") msg = '<div class="msg msg-error">New password must be 8+ characters.</div>';
+  else if(error === "mismatch") msg = '<div class="msg msg-error">New passwords don\'t match.</div>';
+  else if(error === "same-password") msg = '<div class="msg msg-error">New password must be different from current password.</div>';
+  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Change Password - California Building Industry Research Data Explorer</title><style>${PS}</style></head><body><div class="card"><img class="logo" src="/assets/cbir_logo.png" alt="CBIR" /><h1>Change password</h1><p class="sub">Signed in as <strong>${escapeHtml(email)}</strong></p>${msg}<form method="POST" action="/account/password"><label>Current password</label><input type="password" name="current" placeholder="Enter current password" required autofocus /><label>New password</label><input type="password" name="password" placeholder="Create new password" required /><div class="pw-req">At least 8 characters</div><label>Confirm new password</label><input type="password" name="confirm" placeholder="Confirm new password" required /><button class="btn btn-primary">Update Password</button></form><p style="font-size:12px;color:var(--text-sec);margin-top:16px;text-align:center">Changing your password will sign you out of all sessions.</p><div class="divider"><span>or</span></div><a href="/account">Back to account</a></div></body></html>`;
 }
 
 function tosPage(){
@@ -4986,7 +5121,7 @@ function accountHubPage(email, prefs, hasBilling){
   const billingBody = hasBilling
     ? `<div class="acct-card-desc">Update your payment method, view past invoices, or cancel your subscription. Opens the secure Stripe billing portal.</div><a href="/account/billing" class="acct-card-action">Manage Billing &rarr;</a>`
     : `<div class="acct-card-desc">Billing isn't available for this account because it has no associated Stripe customer (e.g., admin or test account).</div><span class="acct-card-action acct-card-action-disabled">Manage Billing (unavailable)</span>`;
-  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Account &mdash; California Building Industry Research Data Explorer</title><style>${PS}.card{max-width:560px}.acct-email{font-size:13px;color:var(--text-sec);text-align:center;margin:0 0 20px 0}.acct-email strong{color:var(--text)}.acct-card{background:rgba(31,25,61,.04);border:1px solid var(--border);border-radius:8px;padding:18px;margin-bottom:14px;text-align:left;transition:border-color .15s}.acct-card:hover{border-color:var(--accent)}.acct-card-title{font-size:16px;font-weight:600;color:var(--text);margin:0 0 6px 0;display:flex;align-items:center;justify-content:space-between}.acct-card-desc{font-size:13px;color:var(--text-sec);line-height:1.5;margin-bottom:12px}.acct-card-action{display:inline-block;font-size:14px;font-weight:600;color:var(--accent-active);text-decoration:none}.acct-card-action:hover{text-decoration:underline}.acct-card-action-disabled{color:var(--text-sec);font-style:italic;font-weight:400;cursor:not-allowed}.acct-status{display:inline-block;font-size:11px;font-weight:600;padding:3px 8px;border-radius:10px;text-transform:uppercase;letter-spacing:.04em}.acct-status-on{background:rgba(130,164,103,.20);color:#5a7644}.acct-status-off{background:rgba(31,25,61,.08);color:var(--text-sec)}.back-link{display:block;text-align:center;margin-top:18px;font-size:13px}</style></head><body><div class="card"><div class="logo"><span>C</span><span>B</span><span>I</span><span>R</span></div><h1>Account</h1><div class="acct-email">Signed in as <strong>${escapeHtml(email)}</strong></div>
+  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Account &mdash; California Building Industry Research Data Explorer</title><style>${PS}.card{max-width:560px}.acct-email{font-size:13px;color:var(--text-sec);text-align:center;margin:0 0 20px 0}.acct-email strong{color:var(--text)}.acct-card{background:rgba(31,25,61,.04);border:1px solid var(--border);border-radius:8px;padding:18px;margin-bottom:14px;text-align:left;transition:border-color .15s}.acct-card:hover{border-color:var(--accent)}.acct-card-title{font-size:16px;font-weight:600;color:var(--text);margin:0 0 6px 0;display:flex;align-items:center;justify-content:space-between}.acct-card-desc{font-size:13px;color:var(--text-sec);line-height:1.5;margin-bottom:12px}.acct-card-action{display:inline-block;font-size:14px;font-weight:600;color:var(--accent-active);text-decoration:none}.acct-card-action:hover{text-decoration:underline}.acct-card-action-disabled{color:var(--text-sec);font-style:italic;font-weight:400;cursor:not-allowed}.acct-status{display:inline-block;font-size:11px;font-weight:600;padding:3px 8px;border-radius:10px;text-transform:uppercase;letter-spacing:.04em}.acct-status-on{background:rgba(130,164,103,.20);color:#5a7644}.acct-status-off{background:rgba(31,25,61,.08);color:var(--text-sec)}.back-link{display:block;text-align:center;margin-top:18px;font-size:13px}</style></head><body><div class="card"><img class="logo" src="/assets/cbir_logo.png" alt="CBIR" /><h1>Account</h1><div class="acct-email">Signed in as <strong>${escapeHtml(email)}</strong></div>
 
 <div class="acct-card">
   <div class="acct-card-title">Billing &amp; Subscription</div>
@@ -4999,15 +5134,21 @@ function accountHubPage(email, prefs, hasBilling){
   <a href="/account/preferences" class="acct-card-action">Manage Email Preferences &rarr;</a>
 </div>
 
+<div class="acct-card">
+  <div class="acct-card-title">Change Password</div>
+  <div class="acct-card-desc">Update your account password. You'll be signed out of all sessions and need to sign in again with your new password.</div>
+  <a href="/account/password" class="acct-card-action">Change Password &rarr;</a>
+</div>
+
 <a href="/" class="back-link">Back to home</a>
 </div></body></html>`;
 }
 
 function landingPage(){
-  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>California Building Industry Research Data Explorer</title><style>${PS} .landing{max-width:600px;text-align:center} .landing h1{font-size:32px;margin-bottom:12px} .landing .sub{font-size:16px;margin-bottom:40px} .btn-explore{display:inline-block;padding:16px 40px;background:var(--accent);color:#fff;border-radius:10px;font-size:17px;font-weight:600;text-decoration:none;transition:opacity .15s} .btn-explore:hover{opacity:.9} .landing-links{margin-top:32px;display:flex;gap:16px;justify-content:center} .landing-links a{font-size:13px;color:var(--text-sec);text-decoration:none} .landing-links a:hover{color:var(--accent)}</style></head><body><div class="card landing"><div class="logo" style="width:72px;height:72px;border-radius:18px;font-size:22px;margin-bottom:28px"><span>C</span><span>B</span><span>I</span><span>R</span></div><h1>California Building Industry Research Data Explorer</h1><p class="sub">California Building Industry Research<br>Single Family Residential New Construction Energy Code Data</p><a href="/explorer" class="btn-explore">Begin Exploring Data</a><div class="landing-links"><a href="/account">Account</a><a href="/logout" style="color:var(--danger)">Log Out</a></div></div></body></html>`;
+  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>California Building Industry Research Data Explorer</title><style>${PS} .landing{max-width:600px;text-align:center} .landing h1{font-size:32px;margin-bottom:12px} .landing .sub{font-size:16px;margin-bottom:40px} .btn-explore{display:inline-block;padding:16px 40px;background:var(--accent);color:#fff;border-radius:10px;font-size:17px;font-weight:600;text-decoration:none;transition:opacity .15s} .btn-explore:hover{opacity:.9} .landing-links{margin-top:32px;display:flex;gap:16px;justify-content:center} .landing-links a{font-size:13px;color:var(--text-sec);text-decoration:none} .landing-links a:hover{color:var(--accent)}</style></head><body><div class="card landing"><img class="logo logo-large" src="/assets/cbir_logo.png" alt="CBIR" /><h1>California Building Industry Research Data Explorer</h1><p class="sub">California Building Industry Research<br>Single Family Residential New Construction Energy Code Data</p><a href="/explorer" class="btn-explore">Begin Exploring Data</a><div class="landing-links"><a href="/account">Account</a><a href="/logout" style="color:var(--danger)">Log Out</a></div></div></body></html>`;
 }
 
-const NAV_STYLES = `.nav{max-width:1200px;margin:0 auto;padding:16px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;color:#fff} .nav-left{display:flex;align-items:center;gap:12px} .nav-logo{width:36px;height:36px;border-radius:10px;background:linear-gradient(135deg,#82A467,#6e8e58);display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;color:#fff;font-weight:700;font-size:11px;overflow:hidden} .nav-logo span{display:flex;align-items:center;justify-content:center} .nav-title{font-size:16px;font-weight:700;color:#fff} .nav-btn{padding:8px 16px;border-radius:8px;border:1.5px solid var(--accent-active);background:var(--accent);color:var(--accent-text);font-size:13px;font-weight:600;text-decoration:none;display:inline-flex;align-items:center;gap:4px;transition:background .15s,color .15s} .nav-btn:hover{background:var(--accent-active);color:var(--accent-active-text)} .nav-btn-danger{background:#7A1F1F;border-color:#5A1414;color:#fff} .nav-btn-danger:hover{background:#5A1414;color:#fff} .nav-btn-admin{background:var(--accent-active);border-color:var(--accent-active);color:var(--accent-active-text)}`;
+const NAV_STYLES = `.nav{max-width:1200px;margin:0 auto;padding:16px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;color:#fff} .nav-left{display:flex;align-items:center;gap:12px} .nav-logo{display:block;max-height:36px;width:auto} .nav-title{font-size:16px;font-weight:700;color:#fff} .nav-btn{padding:8px 16px;border-radius:8px;border:1.5px solid var(--accent-active);background:var(--accent);color:var(--accent-text);font-size:13px;font-weight:600;text-decoration:none;display:inline-flex;align-items:center;gap:4px;transition:background .15s,color .15s} .nav-btn:hover{background:var(--accent-active);color:var(--accent-active-text)} .nav-btn-danger{background:#7A1F1F;border-color:#5A1414;color:#fff} .nav-btn-danger:hover{background:#5A1414;color:#fff} .nav-btn-admin{background:var(--accent-active);border-color:var(--accent-active);color:var(--accent-active-text)}`;
 
 // Generates the top nav HTML. The Admin link is only included if the
 // current user is in ADMIN_EMAILS — non-admin users never see the link.
@@ -5015,7 +5156,7 @@ function navHtml(req) {
   const adminLink = isAdmin(req)
     ? `<a href="/admin" class="nav-btn nav-btn-admin">Admin</a>`
     : "";
-  return `<div class="nav"><div class="nav-left"><div class="nav-logo"><span>C</span><span>B</span><span>I</span><span>R</span></div><div class="nav-title">California Building Industry Research Data Explorer</div></div><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><a href="/" class="nav-btn">Home</a><a href="/explorer" class="nav-btn">Explorer</a><a href="/terms" class="nav-btn">Key Terms</a><a href="/help" class="nav-btn">Help / FAQ</a>${adminLink}<a href="/account" class="nav-btn">Account</a><a href="/logout" class="nav-btn nav-btn-danger">Log Out</a></div></div>`;
+  return `<div class="nav"><div class="nav-left"><img class="nav-logo" src="/assets/cbir_logo_nav.svg" alt="CBIR" /><div class="nav-title">California Building Industry Research Data Explorer</div></div><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><a href="/" class="nav-btn">Home</a><a href="/explorer" class="nav-btn">Explorer</a><a href="/terms" class="nav-btn">Key Terms</a><a href="/help" class="nav-btn">Help / FAQ</a>${adminLink}<a href="/account" class="nav-btn">Account</a><a href="/logout" class="nav-btn nav-btn-danger">Log Out</a></div></div>`;
 }
 
 // Backward-compat alias for any code paths that referenced the old constant.
