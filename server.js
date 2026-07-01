@@ -1300,11 +1300,19 @@ async function buildChartsDocx(documentTitle, entries) {
   // Lots of vertical space pushed before the title to center it visually
   // on the page.
   bodyXml += `<w:p><w:pPr><w:spacing w:before="3600" w:after="0"/></w:pPr></w:p>`;
-  bodyXml += `<w:p><w:pPr><w:spacing w:before="0" w:after="240"/><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="72"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>${xmlEscape(documentTitle)}</w:t></w:r></w:p>`;
-  bodyXml += `<w:p><w:pPr><w:spacing w:before="0" w:after="120"/><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:sz w:val="32"/><w:color w:val="5CA9A1"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>California Building Industry Research</w:t></w:r></w:p>`;
-  const todayStr = new Date().toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" });
-  bodyXml += `<w:p><w:pPr><w:spacing w:before="0" w:after="480"/><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:sz w:val="24"/><w:color w:val="666666"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>Generated ${xmlEscape(todayStr)}</w:t></w:r></w:p>`;
-  bodyXml += `<w:p><w:pPr><w:spacing w:before="2400" w:after="0"/><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:sz w:val="22"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>${totalFigures} figures across ${byCategory.size} categories</w:t></w:r></w:p>`;
+  bodyXml += `<w:p><w:pPr><w:spacing w:before="0" w:after="240"/><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="72"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>California Building Industry Research (CBIR) Report</w:t></w:r></w:p>`;
+  bodyXml += `<w:p><w:pPr><w:spacing w:before="0" w:after="120"/><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:sz w:val="32"/><w:color w:val="5CA9A1"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>Statewide Residential Housing Data Attributes</w:t></w:r></w:p>`;
+  // Compute the report's date-range window: the previous 15 months of data,
+  // ending with the most recent complete month. E.g. if generated June 29 2026,
+  // the range is "April 2025 – June 2026". Charts include the last 15 months
+  // (monthly view) or last 5 quarters (quarterly view), so this label is an
+  // accurate description for both report types.
+  const _endDate = new Date();
+  const _startDate = new Date(_endDate.getFullYear(), _endDate.getMonth() - 14, 1);
+  const _monthFmt = d => d.toLocaleDateString("en-US", { year: "numeric", month: "long" });
+  const dateRangeStr = `${_monthFmt(_startDate)} \u2013 ${_monthFmt(_endDate)}`;
+  bodyXml += `<w:p><w:pPr><w:spacing w:before="0" w:after="480"/><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:sz w:val="24"/><w:color w:val="666666"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>Data range: ${xmlEscape(dateRangeStr)}</w:t></w:r></w:p>`;
+  bodyXml += `<w:p><w:pPr><w:spacing w:before="2400" w:after="0"/><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:sz w:val="22"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>cbir.consol.ws</w:t></w:r></w:p>`;
   bodyXml += `<w:p><w:pPr><w:spacing w:before="60" w:after="0"/><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:sz w:val="22"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>cbir@consol.org</w:t></w:r></w:p>`;
   bodyXml += `<w:p><w:r><w:br w:type="page"/></w:r></w:p>`;
 
