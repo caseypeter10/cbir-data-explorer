@@ -524,7 +524,7 @@ const BIN_OVERRIDES = {
     {label:"10-11",min:10,max:11},{label:"11-12",min:11,max:12},{label:"12-13",min:12,max:13},{label:"13-14",min:13,max:14},{label:"14-15",min:14,max:15},
     {label:"15-16",min:15,max:16},{label:"16-17",min:16,max:17},{label:"17-18",min:17,max:18},{label:"18-19",min:18,max:19},{label:"19-20",min:19,max:20},
     {label:"20+",min:20,max:999999}
-  ], outlierMax:999999 },
+  ], outlierMax:999999, excludeBelow: true },
   battery_capacity_kwh__installed: { type:"custom", bins:[
     {label:"0-2",min:0,max:2},{label:"2-4",min:2,max:4},{label:"4-6",min:4,max:6},{label:"6-8",min:6,max:8},
     {label:"8-10",min:8,max:10},{label:"10-12",min:10,max:12},{label:"12-14",min:12,max:14},{label:"14-16",min:14,max:16},
@@ -983,8 +983,8 @@ function svgEscape(s) {
 // image viewer can render. This is a pure-string renderer — no native
 // dependencies, no Canvas, no Chart.js.
 function renderChartSvg(title, subtitle, result, mode, splitByLabel, yAxisLabel) {
-  const W = 1200, H = 700;
-  const margin = { top: 90, right: 30, bottom: 110, left: 70 };
+  const W = 1200, H = 730;
+  const margin = { top: 90, right: 30, bottom: 140, left: 70 };
   const plotW = W - margin.left - margin.right;
   const plotH = H - margin.top - margin.bottom;
   const data = result.data || [];
@@ -1149,7 +1149,8 @@ function renderChartSvg(title, subtitle, result, mode, splitByLabel, yAxisLabel)
   // Legend (only if multiple series)
   if (series.length > 1) {
     let lx = margin.left;
-    const ly = H - 35;
+    let ly = H - 55;
+    const maxLegendX = W - margin.right;
     // Legend title (the split-by column name) goes first, in bold, with a colon.
     // Helps the reader know WHAT the colors represent — e.g., "Window Count: [■] 10  [■] 12 ..."
     if (splitByLabel) {
@@ -1159,9 +1160,18 @@ function renderChartSvg(title, subtitle, result, mode, splitByLabel, yAxisLabel)
     }
     series.forEach((s, sIdx) => {
       const color = CHART_COLORS[sIdx % CHART_COLORS.length];
+      const itemWidth = 30 + Math.max(70, String(s).length * 7);
+      // Wrap to a new line if this item would exceed the plot's right edge.
+      // Without wrapping, items get drawn off-screen beyond the SVG viewBox
+      // and the reader never sees them — e.g., "10+" and "20+" on solar
+      // distribution charts with many bins.
+      if (lx + itemWidth > maxLegendX && lx > margin.left) {
+        lx = margin.left;
+        ly += 18;
+      }
       svg += `<rect x="${lx}" y="${ly}" width="12" height="12" fill="${color}"/>`;
       svg += `<text x="${lx + 18}" y="${ly + 10}" font-size="11" fill="#1a1a2e">${svgEscape(s)}</text>`;
-      lx += 30 + Math.max(70, String(s).length * 7);
+      lx += itemWidth;
     });
   }
 
@@ -2023,13 +2033,24 @@ function makeCustomBinExpr(col, ov) {
   const cases = ov.bins.map(b => `WHEN CAST("${col}" AS REAL) >= ${b.min} AND CAST("${col}" AS REAL) < ${b.max} THEN '${b.label}'`).join("\n    ");
   const belowLabel = `< ${first.min}`;
   const aboveLabel = `${last.max}+`;
-  return `CASE\n    WHEN CAST("${col}" AS REAL) < ${first.min} THEN '${belowLabel}'\n    ${cases}\n    WHEN CAST("${col}" AS REAL) >= ${last.min} AND CAST("${col}" AS REAL) <= ${last.max} THEN '${last.label}'\n    ELSE '${aboveLabel}'\n  END`;
+  // When excludeBelow is set on the bin config, values below first.min emit
+  // NULL instead of a "< X" bin label. Downstream aggregation drops NULL
+  // series rows, so those records don't appear in the chart at all.
+  // Used by e.g. the "Detail 10-20 kW" solar chart, which only wants to
+  // show systems in the 10+ kW range and not include everything below.
+  const belowClause = ov.excludeBelow
+    ? `WHEN CAST("${col}" AS REAL) < ${first.min} THEN NULL`
+    : `WHEN CAST("${col}" AS REAL) < ${first.min} THEN '${belowLabel}'`;
+  return `CASE\n    ${belowClause}\n    ${cases}\n    WHEN CAST("${col}" AS REAL) >= ${last.min} AND CAST("${col}" AS REAL) <= ${last.max} THEN '${last.label}'\n    ELSE '${aboveLabel}'\n  END`;
 }
 function makeCustomBinSortExpr(col, ov) {
   const first = ov.bins[0];
   const last = ov.bins[ov.bins.length-1];
   const cases = ov.bins.map((b,i) => `WHEN CAST("${col}" AS REAL) >= ${b.min} AND CAST("${col}" AS REAL) < ${b.max} THEN ${i+1}`).join("\n    ");
-  return `CASE\n    WHEN CAST("${col}" AS REAL) < ${first.min} THEN 0\n    ${cases}\n    WHEN CAST("${col}" AS REAL) >= ${last.min} AND CAST("${col}" AS REAL) <= ${last.max} THEN ${ov.bins.length}\n    ELSE ${ov.bins.length+1}\n  END`;
+  const belowClause = ov.excludeBelow
+    ? `WHEN CAST("${col}" AS REAL) < ${first.min} THEN NULL`
+    : `WHEN CAST("${col}" AS REAL) < ${first.min} THEN 0`;
+  return `CASE\n    ${belowClause}\n    ${cases}\n    WHEN CAST("${col}" AS REAL) >= ${last.min} AND CAST("${col}" AS REAL) <= ${last.max} THEN ${ov.bins.length}\n    ELSE ${ov.bins.length+1}\n  END`;
 }
 function makeBinExpr(col, bs, bm, lf, uf) {
   const fmt = Number.isInteger(bs) ? 0 : 2;
@@ -2279,7 +2300,7 @@ function buildQuery(tableName, filters, splitBy, timeGroup) {
     if (splitBin.isNumeric && splitBin.custom) { splitExpr=makeCustomBinExpr(realSplitBy,splitBin.override); splitSortExpr=makeCustomBinSortExpr(realSplitBy,splitBin.override); }
     else if (splitBin.isNumeric) { splitExpr=makeBinExpr(realSplitBy,splitBin.binSize,splitBin.binMin,splitBin.lowerFence,splitBin.upperFence); splitSortExpr=makeBinSortExpr(realSplitBy,splitBin.binSize,splitBin.binMin,splitBin.lowerFence,splitBin.upperFence); }
     else { const vg=makeValueGroupExpr(realSplitBy,tableName); if(vg){splitExpr=vg;splitSortExpr=vg;}else{splitExpr=`"${realSplitBy}"`;splitSortExpr=`"${realSplitBy}"`;} }
-    const hasNullElse=makeValueGroupExpr(realSplitBy,tableName)&&COLUMN_PATTERN_OVERRIDES[realSplitBy];
+    const hasNullElse=(makeValueGroupExpr(realSplitBy,tableName)&&COLUMN_PATTERN_OVERRIDES[realSplitBy]) || (splitBin.isNumeric && splitBin.custom && (splitBin.override.excludeBelow || splitBin.override.excludeAbove));
     return { sql: `SELECT ${groupExpr} as name, ${sortExpr} as sort_key, ${splitExpr} as series, ${splitSortExpr} as series_sort, COUNT(*) as cnt FROM "${tableName}" ${where} GROUP BY name, series ${hasNullElse?"HAVING series IS NOT NULL":""} ORDER BY sort_key, series_sort`, params, useSplit: true };
   }
   return { sql: `SELECT ${groupExpr} as name, ${sortExpr} as sort_key, COUNT(*) as cnt FROM "${tableName}" ${where} GROUP BY name ORDER BY sort_key`, params, useSplit: false };
