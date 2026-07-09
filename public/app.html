@@ -107,7 +107,7 @@
 <div id="tooltip"></div>
 <div class="container">
   <div class="header">
-    <div class="header-left"><img class="logo" src="/static/assets/cbir_logo_nav.svg" alt="CBIR" /><div><div class="header-title">California Building Industry Research Data Explorer</div><div class="header-sub" id="row-info">Loading...</div></div></div>
+    <div class="header-left"><img class="logo" src="/static/assets/cbir_logo_nav.svg" alt="CBIR" /><div><div class="header-title">California Building Industry Research Data Explorer</div><div class="header-sub" id="row-info"></div></div></div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
       <a href="/" class="btn btn-outline">Home</a>
       <a href="/explorer" class="btn btn-outline">Explorer</a>
@@ -954,7 +954,7 @@ async function selectFile(tableName){
 //   5. Either runs the query immediately, or applies a pending preset
 //      (if the user just loaded one for a different file)
 async function loadMeta(carryOver){
-  $("row-info").textContent="Loading...";
+  $("row-info").textContent="";
   meta=await api("/api/meta/"+encodeURIComponent(currentFile));
   if(!meta)return;
 
@@ -1870,7 +1870,7 @@ async function runQuery(){
   }
 
   const displayName=(fileSheets[currentFile]||[""])[0];
-  $("row-info").textContent=`${result.totalFiltered.toLocaleString()} rows · ${displayName}`;
+  $("row-info").textContent=displayName;
   renderChart(result);
 }
 
