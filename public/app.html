@@ -182,6 +182,7 @@
         <div id="chart-loading" class="loading-msg hidden"><span class="spinner-sm"></span>Loading chart...</div>
         <div id="chart-empty" class="hidden" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;color:var(--text-sec);font-size:14px;line-height:1.5;pointer-events:none">No data is available from the selected dataset for the active time and location filters.</div>
         <canvas id="main-chart"></canvas>
+        <div id="split-legend-label" style="text-align:center;font-size:12px;color:var(--text-sec);margin-top:4px;"></div>
       </div>
     </div>
 
@@ -1919,6 +1920,8 @@ function renderChart(result){
 
   let locationPart="";
   const splitLabel=cs.split&&cs.split!=="__none__"?(meta.splitColumns||[]).find(c=>c.value===cs.split):null;
+  const SPLIT_LEGEND_OVERRIDES={pv_system_output_kw__installed_detail:"System Output (kW)"};
+  const cleanSplitName=splitLabel?(SPLIT_LEGEND_OVERRIDES[cs.split]||splitLabel.label.replace(/\s*\(Detail[^)]*\)/i,"")):"";
   if(appliedZips.length>0){
     if(appliedZips.length<=4){
       locationPart="Zip "+(appliedZips.length>1?"Codes ":"Code ")+appliedZips.join(", ");
@@ -2016,6 +2019,10 @@ function renderChart(result){
       ...(type!=="pie"?{scales:{x:{ticks:{maxRotation:45,color:"#000"},grid:{offset:true}},y:{beginAtZero:true,ticks:{color:"#000"},title:{display:true,text:yAxisTitle(currentFile),color:"#000",font:{size:12,weight:"600"}}}}}:{}),
     }
   });
+  const splitLegendEl=$("split-legend-label");
+  if(splitLegendEl){
+    splitLegendEl.textContent=(multi&&cleanSplitName)?cleanSplitName:"";
+  }
 }
 
 // Y-axis label varies by table. Most tables are one-record-per-home (so
@@ -2026,8 +2033,8 @@ function renderChart(result){
 function yAxisTitle(table){
   const labels={
     hvac:"Number of HVAC Systems",
-    fenestration:"Number of Windows",
-    insulation:"Number of Assemblies",
+    fenestration:"Number of Homes",
+    insulation:"Number of Homes",
     blower_door:"Number of Homes",
     water_heating_combined:"Number of Water Heaters",
     solar_pv:"Number of Homes",
