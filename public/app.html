@@ -182,7 +182,6 @@
         <div id="chart-loading" class="loading-msg hidden"><span class="spinner-sm"></span>Loading chart...</div>
         <div id="chart-empty" class="hidden" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;color:var(--text-sec);font-size:14px;line-height:1.5;pointer-events:none">No data is available from the selected dataset for the active time and location filters.</div>
         <canvas id="main-chart"></canvas>
-        <div id="split-legend-label" style="position:absolute;left:12px;bottom:10px;font-size:12px;color:var(--text-sec);pointer-events:none;"></div>
       </div>
     </div>
 
@@ -1973,7 +1972,18 @@ function renderChart(result){
       responsive:true,
       maintainAspectRatio:false,
       plugins:{
-        legend:{display:multi||type==="pie",position:"bottom",labels:{color:"#000"}},
+        legend:{display:multi||type==="pie",position:"bottom",labels:{color:"#000",font:function(ctx){return ctx.index===0&&cleanSplitName?{weight:"bold"}:{weight:"normal"};},generateLabels:function(chart){
+          const genFn=(Chart.overrides[type]&&Chart.overrides[type].plugins&&Chart.overrides[type].plugins.legend&&Chart.overrides[type].plugins.legend.labels&&Chart.overrides[type].plugins.legend.labels.generateLabels)||Chart.defaults.plugins.legend.labels.generateLabels;
+          const items=genFn(chart);
+          if(cleanSplitName){
+            items.unshift({text:cleanSplitName,fillStyle:"transparent",strokeStyle:"transparent",lineWidth:0,boxWidth:0,fontColor:"#000",datasetIndex:-1,index:-1});
+          }
+          return items;
+        }},onClick:function(e,legendItem,legend){
+          if(legendItem.datasetIndex===-1||legendItem.index===-1)return;
+          const clickFn=(Chart.overrides[type]&&Chart.overrides[type].plugins&&Chart.overrides[type].plugins.legend&&Chart.overrides[type].plugins.legend.onClick)||Chart.defaults.plugins.legend.onClick;
+          clickFn(e,legendItem,legend);
+        }},
         title:{
           display:true,
           text:chartTitle,
@@ -2019,10 +2029,6 @@ function renderChart(result){
       ...(type!=="pie"?{scales:{x:{ticks:{maxRotation:45,color:"#000"},grid:{offset:true}},y:{beginAtZero:true,ticks:{color:"#000"},title:{display:true,text:yAxisTitle(currentFile),color:"#000",font:{size:12,weight:"600"}}}}}:{}),
     }
   });
-  const splitLegendEl=$("split-legend-label");
-  if(splitLegendEl){
-    splitLegendEl.textContent=(multi&&cleanSplitName)?cleanSplitName:"";
-  }
 }
 
 // Y-axis label varies by table. Most tables are one-record-per-home (so
