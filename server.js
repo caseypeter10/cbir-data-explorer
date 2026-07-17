@@ -3659,6 +3659,110 @@ app.delete("/api/admin/charts/job/:id", verifyAuthAPI, requireAdminAPI, (req, re
   res.json({ ok: true });
 });
 
+// ============================================================================
+//  Total Construction Activity by Quarter (admin, single ad-hoc chart)
+// ============================================================================
+//
+// A single stacked-bar chart: one bar per quarter, full bar height is
+// statewide activity, each stacked segment is one climate zone.
+//
+// "Activity" is a proxy — no single table captures every residential
+// compliance filing, so this picks whichever of the 8 visible tables
+// currently has the most climate-zone-complete rows (best coverage for
+// slicing by CZ) and uses its row count as the activity count. This is
+// re-evaluated on every request since which table is most complete can
+// shift as new monthly data lands.
+//
+// climate_zone is not in any table's SPLIT_BY_WHITELIST (it's a fixed
+// reporting dimension here, not a user-selectable split-by), so this
+// uses its own dedicated query rather than buildQuery().
+
+function pickMostCompleteTableForActivity() {
+  let best = null;
+  for (const table of VISIBLE_TABLES) {
+    let allCols;
+    try { allCols = db.prepare(`PRAGMA table_info("${table}")`).all().map(c => c.name); }
+    catch (e) { continue; }
+    if (!allCols.includes(DATE_COL) || !allCols.includes(CLIMATE_COL)) continue;
+    let row;
+    try {
+      row = db.prepare(`
+        SELECT COUNT(*) AS total,
+               SUM(CASE WHEN "${CLIMATE_COL}" IS NOT NULL AND TRIM("${CLIMATE_COL}") != '' THEN 1 ELSE 0 END) AS withCZ
+        FROM "${table}"
+        WHERE "${DATE_COL}" IS NOT NULL AND "${DATE_COL}" != ''
+          AND (CAST(substr("${DATE_COL}",1,4) AS INTEGER)>2024 OR (CAST(substr("${DATE_COL}",1,4) AS INTEGER)=2024 AND CAST(substr("${DATE_COL}",6,2) AS INTEGER)>=10))
+      `).get();
+    } catch (e) { continue; }
+    if (!row) continue;
+    if (!best || row.withCZ > best.withCZ) best = { table, total: row.total, withCZ: row.withCZ };
+  }
+  return best;
+}
+
+function buildConstructionActivityQuery(tableName) {
+  const yqExpr = `substr("${DATE_COL}",1,4)||' Q'||CAST(CEIL(CAST(substr("${DATE_COL}",6,2) AS REAL)/3.0) AS INTEGER)`;
+  const sortExpr = `substr("${DATE_COL}",1,4)||'-'||CAST(CEIL(CAST(substr("${DATE_COL}",6,2) AS REAL)/3.0) AS INTEGER)`;
+  const czExpr = `COALESCE(NULLIF(TRIM("${CLIMATE_COL}"),''),'Unknown')`;
+  const rows = db.prepare(`
+    SELECT ${yqExpr} AS name, ${sortExpr} AS sort_key, ${czExpr} AS series, COUNT(*) AS cnt
+    FROM "${tableName}"
+    WHERE "${DATE_COL}" IS NOT NULL AND "${DATE_COL}" != ''
+      AND (CAST(substr("${DATE_COL}",1,4) AS INTEGER)>2024 OR (CAST(substr("${DATE_COL}",1,4) AS INTEGER)=2024 AND CAST(substr("${DATE_COL}",6,2) AS INTEGER)>=10))
+      AND CAST(substr("${DATE_COL}",6,2) AS INTEGER) BETWEEN 1 AND 12
+    GROUP BY name, series
+    ORDER BY sort_key
+  `).all();
+
+  const buckets = {}, seriesSet = new Set();
+  rows.forEach(r => {
+    if (!buckets[r.name]) buckets[r.name] = { name: r.name, sort_key: r.sort_key };
+    seriesSet.add(r.series);
+    buckets[r.name][r.series] = r.cnt;
+  });
+  // Climate zones are numeric strings ("1".."16") plus a possible "Unknown"
+  // bucket — sort numerically so segment order/colors stay stable and CZ9
+  // doesn't sort ahead of CZ2 the way a plain string sort would.
+  const series = [...seriesSet].sort((a, b) => {
+    if (a === "Unknown") return 1;
+    if (b === "Unknown") return -1;
+    const na = parseFloat(a), nb = parseFloat(b);
+    if (!isNaN(na) && !isNaN(nb)) return na - nb;
+    return String(a).localeCompare(String(b));
+  });
+  const data = Object.values(buckets)
+    .sort((a, b) => String(a.sort_key).localeCompare(String(b.sort_key)))
+    .map(b => { const e = { name: b.name }; series.forEach(s => { e[s] = b[s] || 0; }); return e; });
+  return { data, series };
+}
+
+app.get("/api/admin/charts/construction-activity", verifyAuth, requireAdmin, (req, res) => {
+  try {
+    const best = pickMostCompleteTableForActivity();
+    if (!best) return res.status(500).send("No category has both a signature date and climate zone column.");
+    const { data, series } = buildConstructionActivityQuery(best.table);
+    // Keep the chart readable — last 8 quarters, oldest→newest already.
+    const trimmed = data.length > 8 ? data.slice(-8) : data;
+    const tableLabel = chartTitleForTable(best.table);
+    const subtitle = `Basis: ${tableLabel} (${best.withCZ.toLocaleString()} of ${best.total.toLocaleString()} records have a climate zone — most complete of the 8 categories) · Statewide, all climate zones`;
+    const svg = renderChartSvg(
+      "Total Construction Activity by Quarter",
+      subtitle,
+      { data: trimmed, series },
+      "stacked",
+      "Climate Zone",
+      "Total Activity (Records)"
+    );
+    logEvent(req, "admin.charts.construction-activity", { basisTable: best.table, withCZ: best.withCZ, total: best.total });
+    res.set("Content-Type", "image/svg+xml");
+    res.set("Content-Disposition", 'attachment; filename="construction_activity_by_quarter.svg"');
+    res.send(svg);
+  } catch (e) {
+    console.error("construction-activity chart error:", e.message);
+    res.status(500).send("Failed to generate chart: " + e.message);
+  }
+});
+
 // ============================================================
 // Monthly Report Email — admin-triggered bulk send
 // ============================================================
@@ -5356,6 +5460,14 @@ function adminPage(req){
       <div style="height:8px;background:var(--border);border-radius:4px;overflow:hidden">
         <div id="charts-progress-bar" style="height:100%;width:0%;background:var(--accent);transition:width .25s ease"></div>
       </div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>Total construction activity by climate zone</h2>
+    <p style="font-size:13px;color:var(--text-sec);margin-bottom:14px">Generates a single stacked bar chart — one bar per quarter, full bar height is statewide activity, each stacked segment is one climate zone. Automatically picks whichever of the 8 residential attribute categories currently has the most climate-zone-complete records as the basis, so the chart always reflects the best-covered data available. The chart's subtitle names which category was used and how complete it was. Downloads instantly as an SVG.</p>
+    <div class="panel-row">
+      <a href="/api/admin/charts/construction-activity" class="btn btn-primary">Generate Chart</a>
     </div>
   </div>
 
