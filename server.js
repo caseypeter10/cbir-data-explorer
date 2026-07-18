@@ -959,13 +959,13 @@ setInterval(pruneExpiredChartJobs, 10 * 60 * 1000).unref?.();
 // brighter/neon palette this used to have.
 const CHART_COLORS = ["#82A467","#CB631C","#5C7A9C","#8E6E97","#A4825C","#6E8E58","#B97A45","#7E5C7C","#587890","#9B7340"];
 
-// California has 16 climate zones. CHART_COLORS only has 10 muted, similar-
-// hue colors — fine for typical 2-6 series charts, but stacked segments for
-// up to 16 climate zones need maximum visual separation between adjacent
-// slices, which a small muted palette can't reliably provide. This is a
-// dedicated, high-distinctness qualitative palette (one color per zone)
-// used only for climate-zone-sliced charts.
-const CLIMATE_ZONE_CHART_COLORS = ["#E6194B","#3CB44B","#4363D8","#F58231","#911EB4","#42D4F4","#F032E6","#BFEF45","#FABED4","#469990","#DCBEFF","#9A6324","#800000","#AAFFC3","#808000","#000075"];
+// California has 16 climate zones. CHART_COLORS only has 10 muted colors —
+// fine for typical 2-6 series charts, but repeats too soon across 16 stacked
+// segments. This is a dedicated 16-color palette for climate-zone-sliced
+// charts: pastel/muted like the rest of the app (not neon), but with enough
+// hue variety — and adjacent zones deliberately alternating hue families —
+// that neighboring stacked segments stay visually distinguishable.
+const CLIMATE_ZONE_CHART_COLORS = ["#A9C7E0","#F4B8A0","#A8D5BA","#D8B4DE","#E8D6A0","#E3A6A1","#9FC6C6","#B8A9D9","#C9D9A6","#E6C7D9","#A6A6D9","#D9B896","#D6A6A6","#A6C9D0","#D9CBA0","#B7D9A8"];
 
 // Sanitize a string for use in a filename (drop slashes, control chars, etc.)
 function sanitizeFilename(s) {
@@ -981,6 +981,19 @@ function svgEscape(s) {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&apos;");
+}
+
+// Picks black or white text for legibility against a given hex background
+// color, using a simple perceived-brightness formula. Needed because
+// segment labels are drawn directly on top of the bar's fill color, and a
+// pastel palette (light backgrounds) needs dark text where a saturated
+// palette (dark backgrounds) needs white text — one fixed color doesn't
+// work for both.
+function contrastTextColor(hex) {
+  const c = String(hex).replace("#", "");
+  const r = parseInt(c.substr(0, 2), 16), g = parseInt(c.substr(2, 2), 16), b = parseInt(c.substr(4, 2), 16);
+  const brightness = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  return brightness > 0.6 ? "#1a1a2e" : "#ffffff";
 }
 
 // Render a stacked-bar chart as SVG markup.
@@ -1133,7 +1146,7 @@ function renderChartSvg(title, subtitle, result, mode, splitByLabel, yAxisLabel,
         if (h >= 14) {
           const segLabelX = x + stackedBarW / 2;
           const segLabelY = yTop + h / 2 + 3;
-          svg += `<text x="${segLabelX}" y="${segLabelY}" font-size="10" fill="#ffffff" text-anchor="middle" font-weight="600">${fmt(v)}</text>`;
+          svg += `<text x="${segLabelX}" y="${segLabelY}" font-size="10" fill="${contrastTextColor(color)}" text-anchor="middle" font-weight="600">${fmt(v)}</text>`;
         }
         yCursor = yTop;
       });
