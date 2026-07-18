@@ -954,8 +954,10 @@ function pruneExpiredChartJobs() {
 }
 setInterval(pruneExpiredChartJobs, 10 * 60 * 1000).unref?.();
 
-// Match the front-end's color palette so generated charts look familiar.
-const CHART_COLORS = ["#6366f1","#f43f5e","#10b981","#f59e0b","#3b82f6","#8b5cf6","#ec4899","#14b8a6","#f97316","#06b6d4"];
+// Matches the front-end's COLORS array (app.html) so generated report
+// charts look consistent with the web app's own charts, rather than the
+// brighter/neon palette this used to have.
+const CHART_COLORS = ["#82A467","#CB631C","#5C7A9C","#8E6E97","#A4825C","#6E8E58","#B97A45","#7E5C7C","#587890","#9B7340"];
 
 // Sanitize a string for use in a filename (drop slashes, control chars, etc.)
 function sanitizeFilename(s) {
@@ -3666,20 +3668,29 @@ app.delete("/api/admin/charts/job/:id", verifyAuthAPI, requireAdminAPI, (req, re
 // A single stacked-bar chart: one bar per quarter, full bar height is
 // statewide activity, each stacked segment is one climate zone.
 //
-// "Activity" is a proxy — no single table captures every residential
-// compliance filing, so this picks whichever of the 8 visible tables
-// currently has the most climate-zone-complete rows (best coverage for
-// slicing by CZ) and uses its row count as the activity count. This is
-// re-evaluated on every request since which table is most complete can
-// shift as new monthly data lands.
+// "Activity" here specifically means number of homes, not systems, water
+// heaters, or installations — so the basis table is restricted to the
+// home-level categories (fenestration, blower_door, insulation,
+// all_electric; per TABLE_Y_AXIS_LABELS === "Number of homes"). Among
+// those, this picks whichever currently has the most climate-zone-complete
+// rows (best coverage for slicing by CZ) and uses its row count as the
+// activity count. Re-evaluated on every request since which table is most
+// complete can shift as new monthly data lands.
 //
 // climate_zone is not in any table's SPLIT_BY_WHITELIST (it's a fixed
 // reporting dimension here, not a user-selectable split-by), so this
 // uses its own dedicated query rather than buildQuery().
 
 function pickMostCompleteTableForActivity() {
+  // Restricted to tables that are genuinely one-row-per-home (per
+  // TABLE_Y_AXIS_LABELS), so "activity" here means homes, not systems,
+  // water heaters, or installations. Excludes hvac (systems),
+  // water_heating_combined (water heaters), solar_pv and battery
+  // (installations) — a home can have more than one of any of those,
+  // which would double-count activity.
+  const HOME_LEVEL_TABLES = VISIBLE_TABLES.filter(t => TABLE_Y_AXIS_LABELS[t] === "Number of homes");
   let best = null;
-  for (const table of VISIBLE_TABLES) {
+  for (const table of HOME_LEVEL_TABLES) {
     let allCols;
     try { allCols = db.prepare(`PRAGMA table_info("${table}")`).all().map(c => c.name); }
     catch (e) { continue; }
@@ -5465,7 +5476,7 @@ function adminPage(req){
 
   <div class="panel">
     <h2>Total construction activity by climate zone</h2>
-    <p style="font-size:13px;color:var(--text-sec);margin-bottom:14px">Generates a single stacked bar chart — one bar per quarter, full bar height is statewide activity, each stacked segment is one climate zone. Automatically picks whichever of the 8 residential attribute categories currently has the most climate-zone-complete records as the basis, so the chart always reflects the best-covered data available. The chart's subtitle names which category was used and how complete it was. Downloads instantly as an SVG.</p>
+    <p style="font-size:13px;color:var(--text-sec);margin-bottom:14px">Generates a single stacked bar chart — one bar per quarter, full bar height is statewide activity, each stacked segment is one climate zone. Automatically picks whichever of the home-level categories (Fenestration, Blower Door, Insulation, All-Electric) currently has the most climate-zone-complete records as the basis, so activity here always means number of homes — not HVAC systems, water heaters, or installations, which can be more than one per home. The chart's subtitle names which category was used and how complete it was. Downloads instantly as an SVG.</p>
     <div class="panel-row">
       <a href="/api/admin/charts/construction-activity" class="btn btn-primary">Generate Chart</a>
     </div>
