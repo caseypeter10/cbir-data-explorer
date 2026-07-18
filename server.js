@@ -959,6 +959,14 @@ setInterval(pruneExpiredChartJobs, 10 * 60 * 1000).unref?.();
 // brighter/neon palette this used to have.
 const CHART_COLORS = ["#82A467","#CB631C","#5C7A9C","#8E6E97","#A4825C","#6E8E58","#B97A45","#7E5C7C","#587890","#9B7340"];
 
+// California has 16 climate zones. CHART_COLORS only has 10 muted, similar-
+// hue colors — fine for typical 2-6 series charts, but stacked segments for
+// up to 16 climate zones need maximum visual separation between adjacent
+// slices, which a small muted palette can't reliably provide. This is a
+// dedicated, high-distinctness qualitative palette (one color per zone)
+// used only for climate-zone-sliced charts.
+const CLIMATE_ZONE_CHART_COLORS = ["#E6194B","#3CB44B","#4363D8","#F58231","#911EB4","#42D4F4","#F032E6","#BFEF45","#FABED4","#469990","#DCBEFF","#9A6324","#800000","#AAFFC3","#808000","#000075"];
+
 // Sanitize a string for use in a filename (drop slashes, control chars, etc.)
 function sanitizeFilename(s) {
   return String(s).replace(/[\/\\:*?"<>|\x00-\x1f]/g, "_").trim().slice(0, 100);
@@ -984,7 +992,8 @@ function svgEscape(s) {
 // The output is a complete <svg>...</svg> document that any browser or
 // image viewer can render. This is a pure-string renderer — no native
 // dependencies, no Canvas, no Chart.js.
-function renderChartSvg(title, subtitle, result, mode, splitByLabel, yAxisLabel) {
+function renderChartSvg(title, subtitle, result, mode, splitByLabel, yAxisLabel, colors) {
+  const palette = colors || CHART_COLORS;
   const W = 1200, H = 730;
   const margin = { top: 90, right: 30, bottom: 140, left: 70 };
   const plotW = W - margin.left - margin.right;
@@ -1097,7 +1106,7 @@ function renderChartSvg(title, subtitle, result, mode, splitByLabel, yAxisLabel)
         const x = innerStart + sIdx * (groupedBarW + groupedInnerGap);
         const h = (v / niceMax) * plotH;
         const yTop = margin.top + plotH - h;
-        const color = CHART_COLORS[sIdx % CHART_COLORS.length];
+        const color = palette[sIdx % palette.length];
         svg += `<rect x="${x}" y="${yTop}" width="${groupedBarW}" height="${h}" fill="${color}"/>`;
         // Data label above the bar (only if the bar is wide enough to fit)
         if (groupedBarW >= 14) {
@@ -1117,7 +1126,7 @@ function renderChartSvg(title, subtitle, result, mode, splitByLabel, yAxisLabel)
         total += v;
         const h = (v / niceMax) * plotH;
         const yTop = yCursor - h;
-        const color = CHART_COLORS[sIdx % CHART_COLORS.length];
+        const color = palette[sIdx % palette.length];
         svg += `<rect x="${x}" y="${yTop}" width="${stackedBarW}" height="${h}" fill="${color}"/>`;
         // Per-segment data label (centered within the segment, only if
         // the segment is tall enough to fit the text without overflow)
@@ -1161,7 +1170,7 @@ function renderChartSvg(title, subtitle, result, mode, splitByLabel, yAxisLabel)
       lx += labelText.length * 7 + 12;
     }
     series.forEach((s, sIdx) => {
-      const color = CHART_COLORS[sIdx % CHART_COLORS.length];
+      const color = palette[sIdx % palette.length];
       const itemWidth = 30 + Math.max(70, String(s).length * 7);
       // Wrap to a new line if this item would exceed the plot's right edge.
       // Without wrapping, items get drawn off-screen beyond the SVG viewBox
@@ -3714,13 +3723,13 @@ function pickMostCompleteTableForActivity() {
 function buildConstructionActivityQuery(tableName) {
   const yqExpr = `substr("${DATE_COL}",1,4)||' Q'||CAST(CEIL(CAST(substr("${DATE_COL}",6,2) AS REAL)/3.0) AS INTEGER)`;
   const sortExpr = `substr("${DATE_COL}",1,4)||'-'||CAST(CEIL(CAST(substr("${DATE_COL}",6,2) AS REAL)/3.0) AS INTEGER)`;
-  const czExpr = `COALESCE(NULLIF(TRIM("${CLIMATE_COL}"),''),'Unknown')`;
   const rows = db.prepare(`
-    SELECT ${yqExpr} AS name, ${sortExpr} AS sort_key, ${czExpr} AS series, COUNT(*) AS cnt
+    SELECT ${yqExpr} AS name, ${sortExpr} AS sort_key, TRIM("${CLIMATE_COL}") AS series, COUNT(*) AS cnt
     FROM "${tableName}"
     WHERE "${DATE_COL}" IS NOT NULL AND "${DATE_COL}" != ''
       AND (CAST(substr("${DATE_COL}",1,4) AS INTEGER)>2024 OR (CAST(substr("${DATE_COL}",1,4) AS INTEGER)=2024 AND CAST(substr("${DATE_COL}",6,2) AS INTEGER)>=10))
       AND CAST(substr("${DATE_COL}",6,2) AS INTEGER) BETWEEN 1 AND 12
+      AND "${CLIMATE_COL}" IS NOT NULL AND TRIM("${CLIMATE_COL}") != ''
     GROUP BY name, series
     ORDER BY sort_key
   `).all();
@@ -3731,12 +3740,11 @@ function buildConstructionActivityQuery(tableName) {
     seriesSet.add(r.series);
     buckets[r.name][r.series] = r.cnt;
   });
-  // Climate zones are numeric strings ("1".."16") plus a possible "Unknown"
-  // bucket — sort numerically so segment order/colors stay stable and CZ9
-  // doesn't sort ahead of CZ2 the way a plain string sort would.
+  // Climate zones are numeric strings ("1".."16") — sort numerically (not
+  // alphabetically) so segment/legend order is CZ1→CZ16, not CZ1, CZ10,
+  // CZ11, CZ2... Rows with no climate zone are excluded upstream (in the
+  // query's WHERE clause), so there's no catch-all bucket here.
   const series = [...seriesSet].sort((a, b) => {
-    if (a === "Unknown") return 1;
-    if (b === "Unknown") return -1;
     const na = parseFloat(a), nb = parseFloat(b);
     if (!isNaN(na) && !isNaN(nb)) return na - nb;
     return String(a).localeCompare(String(b));
@@ -3754,15 +3762,23 @@ app.get("/api/admin/charts/construction-activity", verifyAuth, requireAdmin, (re
     const { data, series } = buildConstructionActivityQuery(best.table);
     // Keep the chart readable — last 8 quarters, oldest→newest already.
     const trimmed = data.length > 8 ? data.slice(-8) : data;
-    const tableLabel = chartTitleForTable(best.table);
-    const subtitle = `Basis: ${tableLabel} (${best.withCZ.toLocaleString()} of ${best.total.toLocaleString()} records have a climate zone — most complete of the 8 categories) · Statewide, all climate zones`;
+    // series is sorted ascending by zone number, and renderChartSvg's stacked
+    // mode draws series[0] first (bottom) and stacks upward, so the last
+    // series ends up on top. State that explicitly using the actual lowest/
+    // highest zone present, rather than assuming every zone 1-16 exists in
+    // the data.
+    const bottomZone = series[0], topZone = series[series.length - 1];
+    const splitByLabel = series.length > 1
+      ? `Climate Zone — stacked bottom (CZ${bottomZone}) to top (CZ${topZone})`
+      : "Climate Zone";
     const svg = renderChartSvg(
       "Total Construction Activity by Quarter",
-      subtitle,
+      "",
       { data: trimmed, series },
       "stacked",
-      "Climate Zone",
-      "Total Activity (Records)"
+      splitByLabel,
+      "Total Activity (Records)",
+      CLIMATE_ZONE_CHART_COLORS
     );
     logEvent(req, "admin.charts.construction-activity", { basisTable: best.table, withCZ: best.withCZ, total: best.total });
     res.set("Content-Type", "image/svg+xml");
