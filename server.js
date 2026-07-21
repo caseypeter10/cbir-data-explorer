@@ -4710,6 +4710,9 @@ app.post("/choose-plan",tokenLimiter,async(req,res)=>{
       // valid, so they can pick a different plan / change promo code.
       // The token expires naturally via planSelectionExpiresAt.
       cancel_url:`${APP_URL}/choose-plan?token=${encodeURIComponent(token)}&plan=${encodeURIComponent(planKey)}${promoCode?"&promo="+encodeURIComponent(promoCode):""}`,
+      custom_text:{
+        submit:{message:`Subscriptions are non-refundable. See our [Refund Policy](${APP_URL}/refund-policy) for details.`}
+      },
     };
     if(promoCode){
       const v=await validatePromoCode(promoCode);
