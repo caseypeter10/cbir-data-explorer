@@ -5130,6 +5130,7 @@ function registerPage(error, email){
   ${TURNSTILE_SITE_KEY?`<div class="cf-turnstile" data-sitekey="${TURNSTILE_SITE_KEY}" style="margin-bottom:16px"></div>`:""}
 
   <button class="btn btn-primary">Create Account</button>
+  <div class="policy-reminder">After creating your account, you'll select a plan to unlock full access.</div>
 </form>
 <div class="divider"><span>have an account?</span></div><a href="/login${email?"?email="+encodeURIComponent(email):""}">Log in</a>
 </div>
