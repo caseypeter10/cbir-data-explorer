@@ -2756,6 +2756,9 @@ Sacramento, CA 95811`;
 //   - https://unpkg.com (Leaflet, alt CDN)
 //   - https://*.tile.openstreetmap.org (map tile imagery)
 //   - https://api.stripe.com (XHR to Stripe API from frontend, if needed)
+//   - https://challenges.cloudflare.com (Turnstile CAPTCHA on /register —
+//     needs script-src for the widget script, frame-src since Turnstile
+//     renders in an iframe, and connect-src for its own verification calls)
 app.use(helmet({
   contentSecurityPolicy: {
     directives: {
@@ -2766,6 +2769,7 @@ app.use(helmet({
         "https://js.stripe.com",
         "https://cdnjs.cloudflare.com",
         "https://unpkg.com",
+        "https://challenges.cloudflare.com",
       ],
       styleSrc: [
         "'self'",
@@ -2780,9 +2784,9 @@ app.use(helmet({
         "https://unpkg.com",
         "https://cdnjs.cloudflare.com",
       ],
-      connectSrc: ["'self'", "https://api.stripe.com"],
+      connectSrc: ["'self'", "https://api.stripe.com", "https://challenges.cloudflare.com"],
       fontSrc: ["'self'", "data:"],
-      frameSrc: ["'self'", "https://js.stripe.com", "https://hooks.stripe.com"],
+      frameSrc: ["'self'", "https://js.stripe.com", "https://hooks.stripe.com", "https://challenges.cloudflare.com"],
       objectSrc: ["'none'"],
       baseUri: ["'self'"],
       // formAction defaults to 'self' in helmet's CSP, which blocks form
