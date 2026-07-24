@@ -3221,6 +3221,41 @@ const ADMIN_EMAILS = (process.env.ADMIN_EMAILS || "")
   .map(s => s.trim().toLowerCase())
   .filter(Boolean);
 
+// ----------------------------------------------------------------------------
+//  Cloudflare Turnstile — CAPTCHA on /register to block bot-driven bulk
+//  signups. TURNSTILE_SITE_KEY is public (rendered in the page HTML);
+//  TURNSTILE_SECRET_KEY is private and only used server-side to verify.
+//  Both come from the Cloudflare dashboard (Turnstile > add a site).
+//  If TURNSTILE_SECRET_KEY isn't set, verification is skipped entirely
+//  (registration still works, just unprotected) — this is deliberate so
+//  local/dev environments without Turnstile keys configured don't break,
+//  but it means production MUST have this env var set for the protection
+//  to actually be active.
+// ----------------------------------------------------------------------------
+const TURNSTILE_SITE_KEY = process.env.TURNSTILE_SITE_KEY || "";
+const TURNSTILE_SECRET_KEY = process.env.TURNSTILE_SECRET_KEY || "";
+
+async function verifyTurnstileToken(token, ip) {
+  if (!TURNSTILE_SECRET_KEY) return true; // not configured — see note above
+  if (!token) return false;
+  try {
+    const params = new URLSearchParams();
+    params.append("secret", TURNSTILE_SECRET_KEY);
+    params.append("response", token);
+    if (ip) params.append("remoteip", ip);
+    const resp = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: params,
+    });
+    const data = await resp.json();
+    return !!data.success;
+  } catch (e) {
+    console.error("Turnstile verification request failed:", e.message);
+    return false; // fail closed — a broken verify call should not let bots through
+  }
+}
+
 function isAdmin(req) {
   const email = req && req.user && req.user.email ? String(req.user.email).toLowerCase() : "";
   return !!email && ADMIN_EMAILS.includes(email);
@@ -3262,6 +3297,16 @@ function makeRateLimiter(opts){
 // is enough to absorb legitimate retries and developer testing without
 // being trivially defeated by attackers.
 const authLimiter=makeRateLimiter({windowMs:15*60*1000,max:30,message:"Too many attempts.",standardHeaders:true,legacyHeaders:false});
+// registerLimiter is dedicated to /register specifically, separate from the
+// shared authLimiter above. authLimiter's 30/15min is already per-IP
+// (express-rate-limit's default keyGenerator uses req.ip — nothing
+// account-based about it), but that cap is shared across login,
+// forgot-password, and reset-password too, so it's far too generous
+// specifically for account-creation abuse (bot signup farms churning
+// through disposable emails). 5 signups per hour per IP is enough for any
+// real person creating an account (even a shared office IP registering a
+// few accounts) while meaningfully throttling bulk fake-account creation.
+const registerLimiter=makeRateLimiter({windowMs:60*60*1000,max:5,message:"Too many registration attempts. Please try again later.",standardHeaders:true,legacyHeaders:false});
 // tokenLimiter is for routes where access is already protected by a one-time
 // token (e.g. /verify, /choose-plan, /create-checkout). The token IS the
 // security, so we don't need the aggressive 30-per-15-min limit. 60 requests
@@ -4798,13 +4843,15 @@ app.post("/reset-password",authLimiter,async(req,res)=>{
   saveUsers(users);
   res.redirect("/login?success=password-reset&email="+encodeURIComponent(email));
 });
-app.post("/register",authLimiter,async(req,res)=>{
+app.post("/register",registerLimiter,async(req,res)=>{
   const email=(req.body.email||"").trim().toLowerCase(),password=req.body.password||"",confirm=req.body.confirm||"";
   const tosAccepted=req.body.accept_tos==="on"||req.body.accept_tos==="true"||req.body.accept_tos==="1";
   // Helper that preserves the email when redirecting back on validation
   // errors. Plan and promo code are no longer captured here — they're
   // collected after email verification on /choose-plan.
   const back = (err) => `/register?error=${err}&email=${encodeURIComponent(email)}`;
+  const captchaOk = await verifyTurnstileToken(req.body["cf-turnstile-response"], req.ip);
+  if(!captchaOk) return res.redirect(back("captcha-failed"));
   if(!email||!email.includes("@"))return res.redirect("/register?error=invalid-email");
   const domain=email.split("@")[1]||"";
   // If the allowlist is empty, registration is open to any email. Otherwise
@@ -5056,6 +5103,7 @@ function registerPage(error, email){
   else if (error==="mismatch") msg = '<div class="msg msg-error">Passwords don\'t match.</div>';
   else if (error==="no-tos") msg = '<div class="msg msg-error">You must accept the Terms of Service to continue.</div>';
   else if (error==="email-send-failed") msg = '<div class="msg msg-error">We couldn\'t send the verification email. Please try again.</div>';
+  else if (error==="captcha-failed") msg = '<div class="msg msg-error">CAPTCHA verification failed. Please try again.</div>';
 
   const styles = `
     ${PS}
@@ -5064,7 +5112,7 @@ function registerPage(error, email){
     .policy-reminder a{color:var(--accent);text-decoration:underline}
   `;
 
-  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Create Account &mdash; California Building Industry Research Data Explorer</title><style>${styles}</style></head><body><div class="auth-wrap"><img class="logo" src="/static/assets/cbir_logo.png" alt="CBIR" /><div class="card"><h1>Create Account</h1><p class="sub">Create your account, then choose a plan</p>${msg}<form method="POST" action="/register">
+  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Create Account &mdash; California Building Industry Research Data Explorer</title><style>${styles}</style>${TURNSTILE_SITE_KEY?'<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>':""}</head><body><div class="auth-wrap"><img class="logo" src="/static/assets/cbir_logo.png" alt="CBIR" /><div class="card"><h1>Create Account</h1><p class="sub">Create your account, then choose a plan</p>${msg}<form method="POST" action="/register">
   <label>Email</label><input type="email" name="email" placeholder="${emailPlaceholder}" value="${email}" required ${email?"":"autofocus"} />
   ${allowlistInUse ? `<div class="pw-req">Must be a ${allowedText} address</div>` : ""}
   <label>Password</label><input type="password" name="password" placeholder="Create password" required />
@@ -5074,6 +5122,8 @@ function registerPage(error, email){
   <label class="tos-row"><input type="checkbox" name="accept_tos" required /><span>I have read and agree to the <a href="/tos" target="_blank">Terms of Service</a>.</span></label>
 
   <div class="policy-reminder">Subscriptions auto-renew. No refunds. See <a href="/refund-policy" target="_blank">refund policy</a>.</div>
+
+  ${TURNSTILE_SITE_KEY?`<div class="cf-turnstile" data-sitekey="${TURNSTILE_SITE_KEY}" style="margin-bottom:16px"></div>`:""}
 
   <button class="btn btn-primary">Create Account</button>
 </form>
