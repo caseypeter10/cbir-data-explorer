@@ -2347,11 +2347,17 @@ function ensureEmailPreferences() {
   let migrated = 0;
   for (const email of Object.keys(users)) {
     if (!users[email].emailPreferences || typeof users[email].emailPreferences !== "object") {
-      users[email].emailPreferences = { monthlyReport: true };
+      users[email].emailPreferences = { monthlyReport: true, verificationEmails: true };
       migrated++;
-    } else if (typeof users[email].emailPreferences.monthlyReport === "undefined") {
-      users[email].emailPreferences.monthlyReport = true;
-      migrated++;
+    } else {
+      if (typeof users[email].emailPreferences.monthlyReport === "undefined") {
+        users[email].emailPreferences.monthlyReport = true;
+        migrated++;
+      }
+      if (typeof users[email].emailPreferences.verificationEmails === "undefined") {
+        users[email].emailPreferences.verificationEmails = true;
+        migrated++;
+      }
     }
   }
   if (migrated > 0) {
@@ -2555,6 +2561,14 @@ async function sendEmail({ to, subject, html, text }) {
 async function sendVerificationEmail(email, token) {
   const verifyUrl = `${APP_URL}/verify?token=${token}`;
   const subject = "Verify your California Building Industry Research Data Explorer account";
+  // Anti-harassment escape hatch: someone who never requested this account
+  // (their email was entered into the registration form by a third party)
+  // needs a way to make it stop without needing to log in -- they may never
+  // intend to have an account at all. The token is scoped to the
+  // "verificationEmails" preference only (see signEmailPrefToken), so
+  // clicking it can't affect billing or password-reset emails, and it can
+  // only be obtained by whoever actually received this message.
+  const stopUrl = `${APP_URL}/email-prefs/unsubscribe?token=${signEmailPrefToken(email, "verificationEmails")}`;
   const html = `<!DOCTYPE html><html><body style="font-family:Arial,sans-serif;color:#1a1a2e;max-width:560px;margin:0 auto;padding:24px">
     <h2 style="color:#1F193D">Verify your email address</h2>
     <p>Hi,</p>
@@ -2562,10 +2576,11 @@ async function sendVerificationEmail(email, token) {
     <p style="margin:28px 0"><a href="${verifyUrl}" style="background:#82A467;color:#1F193D;text-decoration:none;padding:12px 24px;border-radius:8px;font-weight:600;display:inline-block">Verify Email</a></p>
     <p style="color:#6b7280;font-size:13px">Or copy this link into your browser:<br><span style="word-break:break-all">${verifyUrl}</span></p>
     <p style="color:#6b7280;font-size:13px">This link will expire in 24 hours. If you didn't create this account, you can ignore this email.</p>
+    <p style="color:#6b7280;font-size:13px">Getting these repeatedly without signing up? <a href="${stopUrl}" style="color:#1F193D">Stop these emails</a>.</p>
     <hr style="border:none;border-top:1px solid #e2e5ea;margin:24px 0"/>
     <p style="color:#9ca3af;font-size:12px">California Building Industry Research &middot; consol.org</p>
   </body></html>`;
-  const text = `Verify your California Building Industry Research Data Explorer account\n\nClick this link to confirm your email and continue to subscription:\n${verifyUrl}\n\nThis link will expire in 24 hours. If you didn't create this account, you can ignore this email.`;
+  const text = `Verify your California Building Industry Research Data Explorer account\n\nClick this link to confirm your email and continue to subscription:\n${verifyUrl}\n\nThis link will expire in 24 hours. If you didn't create this account, you can ignore this email.\n\nGetting these repeatedly without signing up? Stop these emails: ${stopUrl}`;
   await sendEmail({ to: email, subject, html, text });
 }
 
@@ -4508,15 +4523,24 @@ app.get("/email-prefs/unsubscribe", tokenLimiter, (req, res) => {
   user.emailPreferences.unsubscribedAt = new Date().toISOString();
   saveUsers(users);
   logEvent({user:{email:decoded.email}}, "email.unsubscribe", { prefKey: decoded.prefKey }, { success: true });
+  // verificationEmails is a special case: the recipient may not have (or
+  // want) an account, so there's no "log in and visit your preferences
+  // page" to point them to, and the account may be permanently stuck
+  // unverified until support intervenes. Password resets and billing
+  // emails are unaffected either way.
+  const message = decoded.prefKey === "verificationEmails"
+    ? "You will no longer receive verification emails for this address. If someone was repeatedly signing you up without your consent, this should stop it. Password reset and billing emails are unaffected. If you'd like to register for an account in the future, contact cbir@consol.org to have this lifted."
+    : `You will no longer receive ${prefKeyDisplayName(decoded.prefKey)}. You'll still receive essential account emails (verification, password resets, billing). To re-enable, log in and visit your preferences page.`;
   res.send(emailPrefStatusPage({
     ok: true,
     title: "Unsubscribed",
-    message: `You will no longer receive ${prefKeyDisplayName(decoded.prefKey)}. You'll still receive essential account emails (verification, password resets, billing). To re-enable, log in and visit your preferences page.`
+    message
   }));
 });
 
 function prefKeyDisplayName(key){
   if (key === "monthlyReport") return "monthly report emails";
+  if (key === "verificationEmails") return "verification emails";
   return "those emails";
 }
 
@@ -4787,6 +4811,16 @@ app.post("/resend-verification",authLimiter,async(req,res)=>{
   const users=loadUsers();
   const user=users[email];
   if(!user||user.emailVerified)return res.redirect("/login?error=already-verified&email="+encodeURIComponent(email));
+  // If this address opted out of verification emails (via the "Stop these
+  // emails" link -- almost certainly someone being harassed by repeated
+  // registration attempts that aren't theirs), silently skip sending but
+  // still show the normal "sent" page. Responding identically either way
+  // prevents using this endpoint as an oracle to probe which addresses are
+  // suppressed.
+  if(user.emailPreferences && user.emailPreferences.verificationEmails === false){
+    logEvent(req,"auth.resend-verification.suppressed",{email},{success:true});
+    return res.redirect("/verify-sent?resent=1&email="+encodeURIComponent(email));
+  }
   const token=crypto.randomBytes(32).toString("hex");
   user.verifyToken=token;
   user.verifyExpiresAt=new Date(Date.now()+24*60*60*1000).toISOString();
@@ -4873,6 +4907,10 @@ app.post("/register",registerLimiter,async(req,res)=>{
   // If account exists but unverified, overwrite password/TOS and resend verification
   const now=new Date().toISOString();
   const token=crypto.randomBytes(32).toString("hex");
+  // Carry forward an existing opt-out so repeated /register submissions for
+  // an address that already asked to stop verification emails (see
+  // "Stop these emails" link in sendVerificationEmail) can't re-enable it.
+  const verificationSuppressed = !!(existing && existing.emailPreferences && existing.emailPreferences.verificationEmails === false);
   users[email]={
     password:hashPassword(password),
     created:existing?existing.created:now,
@@ -4883,17 +4921,27 @@ app.post("/register",registerLimiter,async(req,res)=>{
     verifyExpiresAt:new Date(Date.now()+24*60*60*1000).toISOString(),
     pendingTier:"pro",
     // Email preferences: monthlyReport defaults to true so new subscribers
-    // get the monthly bulk export sent to them. Transactional emails
-    // (verification, password reset, billing) are NOT controlled by this —
+    // get the monthly bulk export sent to them. verificationEmails defaults
+    // to true (send normally) but can be permanently opted out via the
+    // "Stop these emails" link -- an anti-harassment measure for people
+    // whose address is being repeatedly entered into this form by someone
+    // else. Password reset and billing emails are NOT controlled by this --
     // those always go through regardless of preferences, per CAN-SPAM
     // (transactional/relationship messages are exempt from opt-out rules).
     // Existing users get this field backfilled by ensureEmailPreferences()
     // on the first read of their record.
-    emailPreferences:existing&&existing.emailPreferences ? existing.emailPreferences : { monthlyReport: true },
+    emailPreferences:existing&&existing.emailPreferences ? existing.emailPreferences : { monthlyReport: true, verificationEmails: true },
   };
   saveUsers(users);
-  try{await sendVerificationEmail(email,token);}
-  catch(e){console.error("Email send failed:",e.message);return res.redirect(back("email-send-failed"));}
+  // If this address opted out, skip the send but respond identically to a
+  // normal registration so the endpoint can't be used to probe which
+  // addresses are suppressed.
+  if(!verificationSuppressed){
+    try{await sendVerificationEmail(email,token);}
+    catch(e){console.error("Email send failed:",e.message);return res.redirect(back("email-send-failed"));}
+  } else {
+    logEvent(req,"auth.register.verification-suppressed",{email},{success:true});
+  }
   logEvent(req,"auth.register",{email},{success:true});
   res.redirect("/verify-sent?email="+encodeURIComponent(email));
 });
