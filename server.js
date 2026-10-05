@@ -1697,6 +1697,32 @@ async function runChartGenerationJob(jobId, req) {
       }
     }
   }
+
+  // Per-climate-zone pass: repeat every chart for each zone (1-16) that has
+  // data in the table. Order: statewide first, then zone 1..16, so the single
+  // compiled .docx reads statewide → Climate Zone 1 → ... → Climate Zone 16.
+  const zonesByTable = {};
+  const allZones = new Set();
+  for (const table of VISIBLE_TABLES) {
+    try {
+      const cols = db.prepare(`PRAGMA table_info("${table}")`).all().map(c => c.name);
+      if (!cols.includes(CLIMATE_COL)) continue;
+      const zs = db.prepare(`SELECT DISTINCT "${CLIMATE_COL}" AS cz FROM "${table}" WHERE "${CLIMATE_COL}" IS NOT NULL AND "${CLIMATE_COL}" != ''`).all()
+        .map(r => String(r.cz).trim())
+        .filter(z => /^\d{1,2}$/.test(z) && parseInt(z, 10) >= 1 && parseInt(z, 10) <= 16);
+      zonesByTable[table] = new Set(zs);
+      zs.forEach(z => allZones.add(z));
+    } catch (e) { /* table missing — skipped above too */ }
+  }
+  const zoneList = [...allZones].sort((a, b) => parseInt(a, 10) - parseInt(b, 10));
+  const statewideWork = work.slice();
+  for (const z of zoneList) {
+    for (const w of statewideWork) {
+      if (zonesByTable[w.table] && zonesByTable[w.table].has(z)) {
+        work.push({ ...w, climateZone: z });
+      }
+    }
+  }
   job.total = work.length;
 
   // Initialize the ZIP output stream. Charts are rendered to SVG strings
@@ -1717,7 +1743,8 @@ async function runChartGenerationJob(jobId, req) {
     if (job.state === "cancelled") break;
     try {
       const safeSplit = w.splitBy && validateColumn(w.table, w.splitBy) ? w.splitBy : null;
-      const { sql, params, useSplit } = buildQuery(w.table, {}, safeSplit, w.timeGroup);
+      const zoneFilters = w.climateZone ? { climateZones: [w.climateZone] } : {};
+      const { sql, params, useSplit } = buildQuery(w.table, zoneFilters, safeSplit, w.timeGroup);
       const rows = db.prepare(sql).all(...params);
       let data, series;
       if (useSplit) {
@@ -1764,13 +1791,16 @@ async function runChartGenerationJob(jobId, req) {
       if (timeLimit && data.length > timeLimit) {
         data = data.slice(-timeLimit);
       }
+      // Sparse zones (e.g. batteries) may have no rows — skip blank charts.
+      if (w.climateZone && !data.length) { job.progress++; continue; }
 
       // Build a friendly chart title and subtitle
       const tableTitle = chartTitleForTable(w.table);
       const attrTitle = w.splitBy ? chartTitleForColumn(w.splitBy) : "Total Counts";
       const tgLabel = w.timeGroup === "yearquarter" ? "by Quarter" : "by Month";
-      const title = `${tableTitle} — ${attrTitle}`;
-      const subtitle = `${tgLabel} | All California climate zones | Source: California Building Industry Research`;
+      const zoneLabel = w.climateZone ? `Climate Zone ${w.climateZone}` : "All California climate zones";
+      const title = w.climateZone ? `${tableTitle} — ${attrTitle} — ${zoneLabel}` : `${tableTitle} — ${attrTitle}`;
+      const subtitle = `${tgLabel} | ${zoneLabel} | Source: California Building Industry Research`;
 
       // Quarterly charts use grouped bars (side-by-side per series).
       // Monthly charts use stacked bars (one column per month).
@@ -1780,7 +1810,7 @@ async function runChartGenerationJob(jobId, req) {
       // File path inside the ZIP: {tableDisplayName}/{attrDisplayName} - {timeGroup}.svg
       const folder = sanitizeFilename(tableTitle);
       const fname = sanitizeFilename(`${attrTitle} - ${w.timeLabel}`) + ".svg";
-      archive.append(svg, { name: `${folder}/${fname}` });
+      archive.append(svg, { name: w.climateZone ? `Climate Zone ${w.climateZone}/${folder}/${fname}` : `${folder}/${fname}` });
 
       // If sharp is available, rasterize the SVG to PNG. The PNG goes
       // into the docx as a fallback image for environments that can't
@@ -1805,9 +1835,9 @@ async function runChartGenerationJob(jobId, req) {
       // descriptive paragraph for that category from TABLE_DESCRIPTIONS,
       // rendered once under each category heading in the output document.
       const entry = {
-        categoryTitle: tableTitle,
+        categoryTitle: w.climateZone ? `Climate Zone ${w.climateZone} — ${tableTitle}` : tableTitle,
         categoryDescription: TABLE_DESCRIPTIONS[w.table] || "",
-        chartTitle: `${tableTitle} — ${attrTitle}`,
+        chartTitle: w.climateZone ? `${tableTitle} — ${attrTitle} — Climate Zone ${w.climateZone}` : `${tableTitle} — ${attrTitle}`,
         chartSubtitle: subtitle,
         svg,
         pngBuffer,
