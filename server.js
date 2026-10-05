@@ -1285,8 +1285,8 @@ async function buildChartsDocx(documentTitle, entries) {
   // EMUs (English Metric Units) — Word's internal length unit.
   // 914400 EMU per inch.
   const EMU_PER_INCH = 914400;
-  const chartWidthEmu = Math.round(EMU_PER_INCH * 7.0);
-  const chartHeightEmu = Math.round(EMU_PER_INCH * 7.0 * 7 / 12); // ≈ 4.083"
+  const chartWidthEmu = Math.round(EMU_PER_INCH * 6.5);
+  const chartHeightEmu = Math.round(EMU_PER_INCH * 6.5 * 7 / 12); // ≈ 3.79" — two charts fit per page
 
   // Load the CBIR/ConSol header logo. The file is bundled in
   // public/assets/cbir_header_logo.png — same logo used in the Q1 2026
@@ -1437,7 +1437,7 @@ async function buildChartsDocx(documentTitle, entries) {
     if (section && section !== contentSection) {
       contentSection = section;
       // Start each section on a fresh page (unless the page was just broken).
-      if (!firstContentGroup && chartsOnCurrentPage > 0) {
+      if (!firstContentGroup) {
         bodyXml += `<w:p><w:r><w:br w:type="page"/></w:r></w:p>`;
       }
       bodyXml += `<w:p><w:pPr><w:pStyle w:val="Heading1"/><w:keepNext/><w:spacing w:before="240" w:after="200"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="56"/><w:color w:val="5CA9A1"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>${xmlEscape(section)}</w:t></w:r></w:p>`;
@@ -1452,7 +1452,6 @@ async function buildChartsDocx(documentTitle, entries) {
     if (description) {
       bodyXml += `<w:p><w:pPr><w:keepNext/><w:spacing w:before="0" w:after="240"/></w:pPr><w:r><w:rPr><w:sz w:val="24"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>${xmlEscape(description)}</w:t></w:r></w:p>`;
     }
-    chartsOnCurrentPage = 0;
 
     for (const item of items) {
       const fig = figureMap.get(item);
@@ -1482,11 +1481,8 @@ async function buildChartsDocx(documentTitle, entries) {
       bodyXml += `<w:p><w:pPr><w:keepNext/><w:spacing w:before="120" w:after="60"/></w:pPr><w:bookmarkStart w:id="${bmId}" w:name="${fig.bookmarkName}"/><w:r><w:rPr><w:b/><w:sz w:val="24"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>Figure ${fig.number}. ${xmlEscape(item.chartTitle)}</w:t></w:r><w:bookmarkEnd w:id="${bmId}"/></w:p>`;
       bodyXml += `<w:p><w:pPr><w:spacing w:before="0" w:after="240"/></w:pPr><w:r>${drawing}</w:r></w:p>`;
 
-      chartsOnCurrentPage++;
-      if (chartsOnCurrentPage >= 2) {
-        bodyXml += `<w:p><w:r><w:br w:type="page"/></w:r></w:p>`;
-        chartsOnCurrentPage = 0;
-      }
+      // No forced page breaks: charts flow naturally (captions are keepNext, so a
+      // caption never separates from its chart) and two fit per page.
     }
   }
 
