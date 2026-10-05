@@ -1722,7 +1722,7 @@ async function runChartGenerationJob(jobId, req) {
     sharpLoadError = e.message;
     console.warn(`[chart job ${jobId}] sharp NOT available — Word docs will be SVG-only and won't preview in Teams/Outlook. Error: ${e.message}`);
   }
-  if (sharp) { try { sharp.cache(false); } catch (e) {} }
+  if (sharp) { try { sharp.cache(false); sharp.concurrency(1); } catch (e) {} }
   purgeChartJobFiles(jobId);
   const pngDir = path.join(CHART_JOBS_DIR, `${jobId}_png`);
   fs.mkdirSync(pngDir, { recursive: true });
@@ -1735,7 +1735,6 @@ async function runChartGenerationJob(jobId, req) {
   // Build the work list — every combination we need to render.
   const TIME_GROUPS = [
     { key: "yearquarter", label: "YearQuarter" },
-    { key: "yearmonth",   label: "YearMonth" },
   ];
   const work = [];
   for (const table of VISIBLE_TABLES) {
@@ -1877,7 +1876,6 @@ async function runChartGenerationJob(jobId, req) {
       // File path inside the ZIP: {tableDisplayName}/{attrDisplayName} - {timeGroup}.svg
       const folder = sanitizeFilename(tableTitle);
       const fname = sanitizeFilename(`${attrTitle} - ${w.timeLabel}`) + ".svg";
-      archive.append(svg, { name: w.climateZone ? `Climate Zone ${w.climateZone}/${folder}/${fname}` : `${folder}/${fname}` });
 
       // If sharp is available, rasterize the SVG to PNG. The PNG goes
       // into the docx as a fallback image for environments that can't
@@ -1950,7 +1948,6 @@ async function runChartGenerationJob(jobId, req) {
       if (quarterlyEntries.length) {
         const quarterlyDocxPath = path.join(CHART_JOBS_DIR, `${jobId}_quarterly.docx`);
         await buildChartsDocx("Quarterly Charts — All Categories", quarterlyEntries, quarterlyDocxPath);
-        archive.file(quarterlyDocxPath, { name: "Quarterly Charts.docx" });
         // Also save the quarterly docx separately so the email-to-subscribers
         // feature can attach it directly without extracting from the ZIP.
         // We track the path on the job record; latest-job-with-docx is what
@@ -1964,6 +1961,12 @@ async function runChartGenerationJob(jobId, req) {
     }
   }
 
+  // Drop references to all chart entries / work items so the GC can reclaim them.
+  monthlyEntries.length = 0;
+  quarterlyEntries.length = 0;
+  work.length = 0;
+  if (typeof global.gc === "function") { try { global.gc(); } catch (e) {} }
+
   // Finalize the ZIP — wait for it to fully flush to disk before marking the job complete.
   if (job.state === "error") return;
   await new Promise((resolve, reject) => {
@@ -1974,6 +1977,7 @@ async function runChartGenerationJob(jobId, req) {
   });
 
   try { fs.rmSync(pngDir, { recursive: true, force: true }); } catch (e) {}
+  if (typeof global.gc === "function") { try { global.gc(); } catch (e) {} }
   job.state = "complete";
   job.zipPath = zipPath;
   logEvent(req, "admin.charts.complete", { jobId, total: job.total, errors: (job.errors || []).length });
@@ -3835,12 +3839,12 @@ app.get("/api/admin/charts/job/:id/download", verifyAuth, requireAdmin, (req, re
   const job = chartJobs.get(req.params.id);
   if (!job) return res.status(404).send("Job not found.");
   if (job.state !== "complete") return res.status(409).send("Job is not yet complete.");
-  if (!job.zipPath || !fs.existsSync(job.zipPath)) return res.status(404).send("ZIP file no longer available.");
+  if (!job.quarterlyDocxPath || !fs.existsSync(job.quarterlyDocxPath)) return res.status(404).send("Report no longer available.");
   const stamp = new Date().toISOString().slice(0, 10);
-  const fname = `cbir-charts-${stamp}.zip`;
-  res.setHeader("Content-Type", "application/zip");
+  const fname = `CBIR_Quarterly_Charts_${stamp}.docx`;
+  res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
   res.setHeader("Content-Disposition", `attachment; filename="${fname}"`);
-  fs.createReadStream(job.zipPath).pipe(res);
+  fs.createReadStream(job.quarterlyDocxPath).pipe(res);
   logEvent(req, "admin.charts.download", { jobId: job.id });
 });
 
@@ -4157,12 +4161,12 @@ app.post("/api/admin/email/start-monthly-report", verifyAuthAPI, requireAdminAPI
   if (!chartJob) return res.status(404).json({ error: "Chart job not found" });
   if (chartJob.state !== "complete") return res.status(409).json({ error: "Chart job is not complete" });
   // Monthly docx is mandatory — every monthly email needs it.
-  if (!chartJob.monthlyDocxPath || !fs.existsSync(chartJob.monthlyDocxPath)) {
-    return res.status(409).json({ error: "Chart job has no monthly docx to attach. Generate a fresh chart export." });
-  }
-  // Quarterly docx is required only when admin chose to include it.
-  if (includeQuarterly && (!chartJob.quarterlyDocxPath || !fs.existsSync(chartJob.quarterlyDocxPath))) {
-    return res.status(409).json({ error: "Chart job has no quarterly docx to attach. Generate a fresh chart export, or uncheck Include Quarterly." });
+  // Charts export now only produces the quarterly docx, so it is the main attachment.
+  const mainDocPath = (chartJob.monthlyDocxPath && fs.existsSync(chartJob.monthlyDocxPath))
+    ? chartJob.monthlyDocxPath : chartJob.quarterlyDocxPath;
+  const mainIsQuarterly = mainDocPath === chartJob.quarterlyDocxPath;
+  if (!mainDocPath || !fs.existsSync(mainDocPath)) {
+    return res.status(409).json({ error: "Chart job has no docx to attach. Generate a fresh chart export." });
   }
 
   // Build the attachments list. Date stamp goes in the filename so
@@ -4170,9 +4174,9 @@ app.post("/api/admin/email/start-monthly-report", verifyAuthAPI, requireAdminAPI
   // opening the doc.
   const stamp = new Date().toISOString().slice(0, 10);
   const attachments = [
-    { path: chartJob.monthlyDocxPath, filename: `CBIR_Monthly_Charts_${stamp}.docx` },
+    { path: mainDocPath, filename: mainIsQuarterly ? `CBIR_Quarterly_Charts_${stamp}.docx` : `CBIR_Monthly_Charts_${stamp}.docx` },
   ];
-  if (includeQuarterly) {
+  if (includeQuarterly && !mainIsQuarterly && chartJob.quarterlyDocxPath && fs.existsSync(chartJob.quarterlyDocxPath)) {
     attachments.push({ path: chartJob.quarterlyDocxPath, filename: `CBIR_Quarterly_Charts_${stamp}.docx` });
   }
 
@@ -5702,7 +5706,7 @@ function adminPage(req){
 
   <div class="panel">
     <h2>Bulk chart export</h2>
-    <p style="font-size:13px;color:var(--text-sec);margin-bottom:14px">Generate a bar chart for every (residential attribute category × attribute) combination, in two time groupings (Year-Quarter and Year-Month). Charts are produced for statewide totals and for each of the 16 California climate zones. The download is a ZIP containing two Word documents (Monthly Charts.docx, Quarterly Charts.docx), each with statewide charts followed by Climate Zone 1 through 16, plus all individual SVG files organized into folders (statewide by category; per-zone under Climate Zone N). The Word docs embed each chart as a high-resolution image so previews work in Teams, Outlook, Word desktop, and Word Online. SVG originals are also included for anyone who wants the vector graphics. Generation runs in the background and typically takes several minutes.</p>
+    <p style="font-size:13px;color:var(--text-sec);margin-bottom:14px">Generate a bar chart for every (residential attribute category × attribute) combination, in two time groupings (Year-Quarter and Year-Month). Generates a bar chart for every (residential attribute category × attribute) combination by quarter, for statewide totals and then each of the 16 California climate zones. The download is a single Word document (Quarterly Charts.docx) with one section per area; charts are embedded as high-resolution images so previews work in Teams, Outlook, Word desktop, and Word Online. Generation runs in the background and typically takes several minutes.</p>
     <div class="panel-row">
       <button id="charts-start-btn" class="btn btn-primary">Generate Charts</button>
       <a id="charts-download-btn" class="btn btn-primary hidden" style="display:none">Download ZIP</a>
