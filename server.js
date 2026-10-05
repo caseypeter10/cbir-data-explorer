@@ -1256,10 +1256,17 @@ async function buildChartsDocx(documentTitle, entries) {
 
   // Group entries by categoryTitle, preserving the order the categories
   // first appeared in the input array.
+  // Entries may also carry a sectionTitle (e.g. "Climate Zone 3"); each
+  // section gets its own top-level heading with the categories nested under it.
   const byCategory = new Map();
+  const catMeta = new Map(); // key → { section, category }
   for (const e of entries) {
-    if (!byCategory.has(e.categoryTitle)) byCategory.set(e.categoryTitle, []);
-    byCategory.get(e.categoryTitle).push(e);
+    const key = `${e.sectionTitle || ""}\u0000${e.categoryTitle}`;
+    if (!byCategory.has(key)) {
+      byCategory.set(key, []);
+      catMeta.set(key, { section: e.sectionTitle || null, category: e.categoryTitle });
+    }
+    byCategory.get(key).push(e);
   }
 
   // Assign figure numbers in render order. We need these for the TOC,
@@ -1395,7 +1402,13 @@ async function buildChartsDocx(documentTitle, entries) {
   // click in Word Online and most other viewers).
   bodyXml += `<w:p><w:pPr><w:pStyle w:val="Heading1"/><w:spacing w:before="240" w:after="200"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="48"/><w:color w:val="000000"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>Table of Contents</w:t></w:r></w:p>`;
 
-  for (const [categoryTitle, items] of byCategory) {
+  let tocSection = null;
+  for (const [catKey, items] of byCategory) {
+    const { section: tocSec, category: categoryTitle } = catMeta.get(catKey);
+    if (tocSec && tocSec !== tocSection) {
+      tocSection = tocSec;
+      bodyXml += `<w:p><w:pPr><w:keepNext/><w:spacing w:before="360" w:after="120"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="40"/><w:color w:val="000000"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>${xmlEscape(tocSec)}</w:t></w:r></w:p>`;
+    }
     bodyXml += `<w:p><w:pPr><w:pStyle w:val="Heading2"/><w:spacing w:before="240" w:after="100"/></w:pPr><w:r><w:rPr><w:sz w:val="32"/><w:color w:val="5CA9A1"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>${xmlEscape(categoryTitle)}</w:t></w:r></w:p>`;
     for (const item of items) {
       const fig = figureMap.get(item);
@@ -1417,8 +1430,23 @@ async function buildChartsDocx(documentTitle, entries) {
   // Bookmarks need unique numeric IDs (w:id), separate from name attribute
   let bookmarkIdCounter = 1000;
 
-  for (const [categoryTitle, items] of byCategory) {
-    bodyXml += `<w:p><w:pPr><w:pStyle w:val="Heading1"/><w:keepNext/><w:spacing w:before="360" w:after="120"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="48"/><w:color w:val="000000"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>${xmlEscape(categoryTitle)}</w:t></w:r></w:p>`;
+  let contentSection = null;
+  let firstContentGroup = true;
+  for (const [catKey, items] of byCategory) {
+    const { section, category: categoryTitle } = catMeta.get(catKey);
+    if (section && section !== contentSection) {
+      contentSection = section;
+      // Start each section on a fresh page (unless the page was just broken).
+      if (!firstContentGroup && chartsOnCurrentPage > 0) {
+        bodyXml += `<w:p><w:r><w:br w:type="page"/></w:r></w:p>`;
+      }
+      bodyXml += `<w:p><w:pPr><w:pStyle w:val="Heading1"/><w:keepNext/><w:spacing w:before="240" w:after="200"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="56"/><w:color w:val="5CA9A1"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>${xmlEscape(section)}</w:t></w:r></w:p>`;
+    }
+    firstContentGroup = false;
+    // Inside a section, categories drop to a sub-heading.
+    bodyXml += section
+      ? `<w:p><w:pPr><w:pStyle w:val="Heading2"/><w:keepNext/><w:spacing w:before="240" w:after="120"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="36"/><w:color w:val="000000"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>${xmlEscape(categoryTitle)}</w:t></w:r></w:p>`
+      : `<w:p><w:pPr><w:pStyle w:val="Heading1"/><w:keepNext/><w:spacing w:before="360" w:after="120"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="48"/><w:color w:val="000000"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>${xmlEscape(categoryTitle)}</w:t></w:r></w:p>`;
 
     const description = items[0] && items[0].categoryDescription;
     if (description) {
@@ -1835,7 +1863,8 @@ async function runChartGenerationJob(jobId, req) {
       // descriptive paragraph for that category from TABLE_DESCRIPTIONS,
       // rendered once under each category heading in the output document.
       const entry = {
-        categoryTitle: w.climateZone ? `Climate Zone ${w.climateZone} — ${tableTitle}` : tableTitle,
+        categoryTitle: tableTitle,
+        sectionTitle: w.climateZone ? `Climate Zone ${w.climateZone}` : "Statewide (All Climate Zones)",
         categoryDescription: TABLE_DESCRIPTIONS[w.table] || "",
         chartTitle: w.climateZone ? `${tableTitle} — ${attrTitle} — Climate Zone ${w.climateZone}` : `${tableTitle} — ${attrTitle}`,
         chartSubtitle: subtitle,
@@ -5624,7 +5653,7 @@ function adminPage(req){
 
   <div class="panel">
     <h2>Bulk chart export</h2>
-    <p style="font-size:13px;color:var(--text-sec);margin-bottom:14px">Generate a bar chart for every (residential attribute category × attribute) combination, in two time groupings (Year-Quarter and Year-Month). Statewide totals only (all California climate zones). The download is a ZIP containing two Word documents (Monthly Charts.docx, Quarterly Charts.docx) plus all ~60 individual SVG files organized into folders by category. The Word docs embed each chart as a high-resolution image so previews work in Teams, Outlook, Word desktop, and Word Online. SVG originals are also included for anyone who wants the vector graphics. Generation runs in the background and typically takes 30 seconds.</p>
+    <p style="font-size:13px;color:var(--text-sec);margin-bottom:14px">Generate a bar chart for every (residential attribute category × attribute) combination, in two time groupings (Year-Quarter and Year-Month). Charts are produced for statewide totals and for each of the 16 California climate zones. The download is a ZIP containing two Word documents (Monthly Charts.docx, Quarterly Charts.docx), each with statewide charts followed by Climate Zone 1 through 16, plus all individual SVG files organized into folders (statewide by category; per-zone under Climate Zone N). The Word docs embed each chart as a high-resolution image so previews work in Teams, Outlook, Word desktop, and Word Online. SVG originals are also included for anyone who wants the vector graphics. Generation runs in the background and typically takes several minutes.</p>
     <div class="panel-row">
       <button id="charts-start-btn" class="btn btn-primary">Generate Charts</button>
       <a id="charts-download-btn" class="btn btn-primary hidden" style="display:none">Download ZIP</a>
