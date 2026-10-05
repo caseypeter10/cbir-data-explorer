@@ -954,6 +954,28 @@ function pruneExpiredChartJobs() {
 }
 setInterval(pruneExpiredChartJobs, 10 * 60 * 1000).unref?.();
 
+// Files from jobs that crashed or were lost on restart are no longer tracked
+// in chartJobs, so nothing else ever deletes them — they pile up and fill the
+// disk (ENOSPC). Remove anything in the jobs dir that doesn't belong to a live
+// job, plus the ZIPs / temp PNG folders of other jobs (docx kept for email).
+function purgeChartJobFiles(currentJobId) {
+  try {
+    ensureChartJobsDir();
+    for (const name of fs.readdirSync(CHART_JOBS_DIR)) {
+      const id = name.split(/[_.]/)[0];
+      const full = path.join(CHART_JOBS_DIR, name);
+      const tracked = chartJobs.has(id);
+      const isCurrent = id === currentJobId;
+      if (isCurrent) continue;
+      const isDocx = name.endsWith(".docx");
+      if (!tracked || !isDocx) {
+        try { fs.rmSync(full, { recursive: true, force: true }); } catch (e) {}
+      }
+    }
+  } catch (e) { console.error("purgeChartJobFiles failed:", e.message); }
+}
+purgeChartJobFiles(null);
+
 // Matches the front-end's COLORS array (app.html) so generated report
 // charts look consistent with the web app's own charts, rather than the
 // brighter/neon palette this used to have.
@@ -1250,7 +1272,7 @@ function xmlEscape(s) {
 // grouped by category. `entries` is an array of:
 //   { categoryTitle, chartTitle, chartSubtitle, svg }
 // Returns a Promise that resolves to a Buffer.
-async function buildChartsDocx(documentTitle, entries) {
+async function buildChartsDocx(documentTitle, entries, outPath) {
   const archiver = require("archiver");
   const stream = require("stream");
 
@@ -1457,11 +1479,11 @@ async function buildChartsDocx(documentTitle, entries) {
       const fig = figureMap.get(item);
       let pngRId = null;
       let svgRId = null;
-      if (item.pngBuffer) {
+      if (item.pngBuffer || item.pngPath) {
         imageCounter++;
         pngRId = `rIdImg${imageCounter}`;
         const pngFilename = `image${imageCounter}.png`;
-        mediaFiles.push({ name: `word/media/${pngFilename}`, content: item.pngBuffer });
+        mediaFiles.push({ name: `word/media/${pngFilename}`, content: item.pngBuffer, filePath: item.pngPath });
         relsXml.push(`<Relationship Id="${pngRId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${pngFilename}"/>`);
       } else {
         imageCounter++;
@@ -1605,11 +1627,14 @@ ${relsXml.join("\n")}
 </w:styles>`;
 
   return new Promise((resolve, reject) => {
+    // With outPath, stream the docx straight to disk (resolves to outPath) so
+    // hundreds of embedded charts never sit in memory. Without it, fall back
+    // to the old behaviour and resolve to a Buffer.
     const chunks = [];
-    const collector = new stream.Writable({
-      write(chunk, _enc, cb) { chunks.push(chunk); cb(); },
-    });
-    collector.on("finish", () => resolve(Buffer.concat(chunks)));
+    const collector = outPath
+      ? fs.createWriteStream(outPath)
+      : new stream.Writable({ write(chunk, _enc, cb) { chunks.push(chunk); cb(); } });
+    collector.on(outPath ? "close" : "finish", () => resolve(outPath || Buffer.concat(chunks)));
     collector.on("error", reject);
 
     const archive = archiver("zip", { zlib: { level: 6 } });
@@ -1629,7 +1654,11 @@ ${relsXml.join("\n")}
     if (climateZoneMapPng) {
       archive.append(climateZoneMapPng, { name: "word/media/climate_zone_map.png" });
     }
-    for (const m of mediaFiles) archive.append(m.content, { name: m.name });
+    for (const m of mediaFiles) {
+      // archive.file() opens the file lazily, so we never hold hundreds of fds/buffers.
+      if (m.filePath) archive.file(m.filePath, { name: m.name });
+      else archive.append(m.content, { name: m.name });
+    }
 
     archive.finalize();
   });
@@ -1693,6 +1722,11 @@ async function runChartGenerationJob(jobId, req) {
     sharpLoadError = e.message;
     console.warn(`[chart job ${jobId}] sharp NOT available — Word docs will be SVG-only and won't preview in Teams/Outlook. Error: ${e.message}`);
   }
+  if (sharp) { try { sharp.cache(false); } catch (e) {} }
+  purgeChartJobFiles(jobId);
+  const pngDir = path.join(CHART_JOBS_DIR, `${jobId}_png`);
+  fs.mkdirSync(pngDir, { recursive: true });
+  let pngSeq = 0;
   job.hasPngFallback = !!sharp;
   job.sharpError = sharpLoadError;
   // Track how many charts actually got PNG fallbacks (for diagnostics)
@@ -1755,6 +1789,15 @@ async function runChartGenerationJob(jobId, req) {
   const zipOut = fs.createWriteStream(zipPath);
   const archive = archiver("zip", { zlib: { level: 6 } });
   archive.pipe(zipOut);
+  // Disk-write failures (e.g. ENOSPC) must fail the job, not crash the server.
+  const failJob = (e) => {
+    if (job.state === "error") return;
+    console.error(`[chart job ${jobId}] stream error:`, e.message);
+    job.state = "error";
+    job.error = e.code === "ENOSPC" ? "Server disk is full — could not write the report files." : e.message;
+  };
+  zipOut.on("error", failJob);
+  archive.on("error", failJob);
 
   // Collect chart entries for the two .docx files — one for monthly
   // charts, one for quarterly. Each entry carries the SVG plus enough
@@ -1764,7 +1807,7 @@ async function runChartGenerationJob(jobId, req) {
 
   // Iterate and render each chart.
   for (const w of work) {
-    if (job.state === "cancelled") break;
+    if (job.state === "cancelled" || job.state === "error") break;
     try {
       const safeSplit = w.splitBy && validateColumn(w.table, w.splitBy) ? w.splitBy : null;
       const zoneFilters = w.climateZone ? { climateZones: [w.climateZone] } : {};
@@ -1842,12 +1885,16 @@ async function runChartGenerationJob(jobId, req) {
       // Width 1600 keeps the PNG sharp at the docx's display size of
       // 7 inches (~228 dpi). Failures here log and skip — we'd rather
       // have a docx with SVG-only than abort the whole job.
-      let pngBuffer = null;
+      let pngPath = null;
       if (sharp) {
         try {
-          pngBuffer = await sharp(Buffer.from(svg)).resize({ width: 1600 }).png().toBuffer();
+          // Written to disk (not kept in memory) — ~1000 charts of PNG data
+          // was enough to exhaust RAM and crash the server (502s).
+          pngPath = path.join(pngDir, `c${++pngSeq}.png`);
+          await sharp(Buffer.from(svg)).resize({ width: 1400 }).png({ palette: true, quality: 90, compressionLevel: 9 }).toFile(pngPath);
           job.pngFallbackCount++;
         } catch (rasterErr) {
+          pngPath = null;
           console.warn(`PNG rasterize failed for ${w.table}/${w.splitBy}:`, rasterErr.message);
         }
       }
@@ -1864,8 +1911,8 @@ async function runChartGenerationJob(jobId, req) {
         categoryDescription: TABLE_DESCRIPTIONS[w.table] || "",
         chartTitle: w.climateZone ? `${tableTitle} — ${attrTitle} — Climate Zone ${w.climateZone}` : `${tableTitle} — ${attrTitle}`,
         chartSubtitle: subtitle,
-        svg,
-        pngBuffer,
+        svg: pngPath ? null : svg, // only keep SVG in memory if there's no PNG fallback
+        pngPath,
       };
       if (w.timeGroup === "yearmonth") monthlyEntries.push(entry);
       else if (w.timeGroup === "yearquarter") quarterlyEntries.push(entry);
@@ -1883,27 +1930,31 @@ async function runChartGenerationJob(jobId, req) {
   // at the root of the ZIP alongside the per-category folders. Failures
   // here don't kill the job — the SVGs are still useful even if docx
   // generation has a problem.
+  if (job.state === "error") {
+    try { archive.abort(); } catch (e) {}
+    try { fs.rmSync(pngDir, { recursive: true, force: true }); } catch (e) {}
+    try { fs.unlinkSync(zipPath); } catch (e) {}
+    return;
+  }
   if (job.state !== "cancelled") {
     try {
       if (monthlyEntries.length) {
-        const monthlyDocx = await buildChartsDocx("Monthly Charts — All Categories", monthlyEntries);
-        archive.append(monthlyDocx, { name: "Monthly Charts.docx" });
+        const monthlyDocxPath = path.join(CHART_JOBS_DIR, `${jobId}_monthly.docx`);
+        await buildChartsDocx("Monthly Charts — All Categories", monthlyEntries, monthlyDocxPath);
+        archive.file(monthlyDocxPath, { name: "Monthly Charts.docx" });
         // Also save the monthly docx separately so the email-to-subscribers
         // feature can attach it. Monthly is sent every month; quarterly is
         // optional and admin-controlled.
-        const monthlyDocxPath = path.join(CHART_JOBS_DIR, `${jobId}_monthly.docx`);
-        fs.writeFileSync(monthlyDocxPath, monthlyDocx);
         job.monthlyDocxPath = monthlyDocxPath;
       }
       if (quarterlyEntries.length) {
-        const quarterlyDocx = await buildChartsDocx("Quarterly Charts — All Categories", quarterlyEntries);
-        archive.append(quarterlyDocx, { name: "Quarterly Charts.docx" });
+        const quarterlyDocxPath = path.join(CHART_JOBS_DIR, `${jobId}_quarterly.docx`);
+        await buildChartsDocx("Quarterly Charts — All Categories", quarterlyEntries, quarterlyDocxPath);
+        archive.file(quarterlyDocxPath, { name: "Quarterly Charts.docx" });
         // Also save the quarterly docx separately so the email-to-subscribers
         // feature can attach it directly without extracting from the ZIP.
         // We track the path on the job record; latest-job-with-docx is what
         // /api/admin/email/send-monthly-report uses as the attachment.
-        const quarterlyDocxPath = path.join(CHART_JOBS_DIR, `${jobId}_quarterly.docx`);
-        fs.writeFileSync(quarterlyDocxPath, quarterlyDocx);
         job.quarterlyDocxPath = quarterlyDocxPath;
       }
     } catch (e) {
@@ -1914,6 +1965,7 @@ async function runChartGenerationJob(jobId, req) {
   }
 
   // Finalize the ZIP — wait for it to fully flush to disk before marking the job complete.
+  if (job.state === "error") return;
   await new Promise((resolve, reject) => {
     zipOut.on("close", resolve);
     zipOut.on("error", reject);
@@ -1921,6 +1973,7 @@ async function runChartGenerationJob(jobId, req) {
     archive.finalize();
   });
 
+  try { fs.rmSync(pngDir, { recursive: true, force: true }); } catch (e) {}
   job.state = "complete";
   job.zipPath = zipPath;
   logEvent(req, "admin.charts.complete", { jobId, total: job.total, errors: (job.errors || []).length });
