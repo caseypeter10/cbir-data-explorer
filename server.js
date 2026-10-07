@@ -5180,7 +5180,7 @@ function registerPage(error, email){
   <button class="btn btn-primary">Create Account</button>
   <div class="policy-reminder">After creating your account, you'll select a plan to unlock full access. A verification email will be sent to you; if you don't see it in your inbox, check your spam/junk folder.</div>
 </form>
-<div class="divider"><span>have an account?</span></div><a href="/login${email?"?email="+encodeURIComponent(email):""}">Log in</a>
+<div class="divider"><span>Have an account?</span></div><a href="/login${email?"?email="+encodeURIComponent(email):""}">Log in</a>
 </div>
 </div></body></html>`;
 }
