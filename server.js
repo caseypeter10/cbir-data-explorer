@@ -954,28 +954,6 @@ function pruneExpiredChartJobs() {
 }
 setInterval(pruneExpiredChartJobs, 10 * 60 * 1000).unref?.();
 
-// Files from jobs that crashed or were lost on restart are no longer tracked
-// in chartJobs, so nothing else ever deletes them — they pile up and fill the
-// disk (ENOSPC). Remove anything in the jobs dir that doesn't belong to a live
-// job, plus the ZIPs / temp PNG folders of other jobs (docx kept for email).
-function purgeChartJobFiles(currentJobId) {
-  try {
-    ensureChartJobsDir();
-    for (const name of fs.readdirSync(CHART_JOBS_DIR)) {
-      const id = name.split(/[_.]/)[0];
-      const full = path.join(CHART_JOBS_DIR, name);
-      const tracked = chartJobs.has(id);
-      const isCurrent = id === currentJobId;
-      if (isCurrent) continue;
-      const isDocx = name.endsWith(".docx");
-      if (!tracked || !isDocx) {
-        try { fs.rmSync(full, { recursive: true, force: true }); } catch (e) {}
-      }
-    }
-  } catch (e) { console.error("purgeChartJobFiles failed:", e.message); }
-}
-purgeChartJobFiles(null);
-
 // Matches the front-end's COLORS array (app.html) so generated report
 // charts look consistent with the web app's own charts, rather than the
 // brighter/neon palette this used to have.
@@ -1272,23 +1250,16 @@ function xmlEscape(s) {
 // grouped by category. `entries` is an array of:
 //   { categoryTitle, chartTitle, chartSubtitle, svg }
 // Returns a Promise that resolves to a Buffer.
-async function buildChartsDocx(documentTitle, entries, outPath) {
+async function buildChartsDocx(documentTitle, entries) {
   const archiver = require("archiver");
   const stream = require("stream");
 
   // Group entries by categoryTitle, preserving the order the categories
   // first appeared in the input array.
-  // Entries may also carry a sectionTitle (e.g. "Climate Zone 3"); each
-  // section gets its own top-level heading with the categories nested under it.
   const byCategory = new Map();
-  const catMeta = new Map(); // key → { section, category }
   for (const e of entries) {
-    const key = `${e.sectionTitle || ""}\u0000${e.categoryTitle}`;
-    if (!byCategory.has(key)) {
-      byCategory.set(key, []);
-      catMeta.set(key, { section: e.sectionTitle || null, category: e.categoryTitle });
-    }
-    byCategory.get(key).push(e);
+    if (!byCategory.has(e.categoryTitle)) byCategory.set(e.categoryTitle, []);
+    byCategory.get(e.categoryTitle).push(e);
   }
 
   // Assign figure numbers in render order. We need these for the TOC,
@@ -1307,8 +1278,8 @@ async function buildChartsDocx(documentTitle, entries, outPath) {
   // EMUs (English Metric Units) — Word's internal length unit.
   // 914400 EMU per inch.
   const EMU_PER_INCH = 914400;
-  const chartWidthEmu = Math.round(EMU_PER_INCH * 6.5);
-  const chartHeightEmu = Math.round(EMU_PER_INCH * 6.5 * 7 / 12); // ≈ 3.79" — two charts fit per page
+  const chartWidthEmu = Math.round(EMU_PER_INCH * 7.0);
+  const chartHeightEmu = Math.round(EMU_PER_INCH * 7.0 * 7 / 12); // ≈ 4.083"
 
   // Load the CBIR/ConSol header logo. The file is bundled in
   // public/assets/cbir_header_logo.png — same logo used in the Q1 2026
@@ -1364,7 +1335,7 @@ async function buildChartsDocx(documentTitle, entries, outPath) {
   // on the page.
   bodyXml += `<w:p><w:pPr><w:spacing w:before="3600" w:after="0"/></w:pPr></w:p>`;
   bodyXml += `<w:p><w:pPr><w:spacing w:before="0" w:after="240"/><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="72"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>California Building Industry Research (CBIR) Report</w:t></w:r></w:p>`;
-  bodyXml += `<w:p><w:pPr><w:spacing w:before="0" w:after="120"/><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:sz w:val="32"/><w:color w:val="5CA9A1"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>Statewide Residential New Construction Housing Data Attributes</w:t></w:r></w:p>`;
+  bodyXml += `<w:p><w:pPr><w:spacing w:before="0" w:after="120"/><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:sz w:val="32"/><w:color w:val="5CA9A1"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>Statewide Residential Housing Data Attributes</w:t></w:r></w:p>`;
   // Compute the report's date-range window: the previous 15 months of data,
   // ending with the most recent complete month. E.g. if generated June 29 2026,
   // the range is "April 2025 – June 2026". Charts include the last 15 months
@@ -1375,8 +1346,8 @@ async function buildChartsDocx(documentTitle, entries, outPath) {
   const _monthFmt = d => d.toLocaleDateString("en-US", { year: "numeric", month: "long" });
   const dateRangeStr = `${_monthFmt(_startDate)} \u2013 ${_monthFmt(_endDate)}`;
   bodyXml += `<w:p><w:pPr><w:spacing w:before="0" w:after="480"/><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:sz w:val="24"/><w:color w:val="666666"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>Data range: ${xmlEscape(dateRangeStr)}</w:t></w:r></w:p>`;
-  bodyXml += `<w:p><w:pPr><w:spacing w:before="2400" w:after="0"/><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:sz w:val="22"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>Online Data Portal: cbir.consol.ws</w:t></w:r></w:p>`;
-  bodyXml += `<w:p><w:pPr><w:spacing w:before="60" w:after="0"/><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:sz w:val="22"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>Contact: cbir@consol.org</w:t></w:r></w:p>`;
+  bodyXml += `<w:p><w:pPr><w:spacing w:before="2400" w:after="0"/><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:sz w:val="22"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>cbir.consol.ws</w:t></w:r></w:p>`;
+  bodyXml += `<w:p><w:pPr><w:spacing w:before="60" w:after="0"/><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:sz w:val="22"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>cbir@consol.org</w:t></w:r></w:p>`;
   bodyXml += `<w:p><w:r><w:br w:type="page"/></w:r></w:p>`;
 
   // === Introduction ===
@@ -1424,13 +1395,7 @@ async function buildChartsDocx(documentTitle, entries, outPath) {
   // click in Word Online and most other viewers).
   bodyXml += `<w:p><w:pPr><w:pStyle w:val="Heading1"/><w:spacing w:before="240" w:after="200"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="48"/><w:color w:val="000000"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>Table of Contents</w:t></w:r></w:p>`;
 
-  let tocSection = null;
-  for (const [catKey, items] of byCategory) {
-    const { section: tocSec, category: categoryTitle } = catMeta.get(catKey);
-    if (tocSec && tocSec !== tocSection) {
-      tocSection = tocSec;
-      bodyXml += `<w:p><w:pPr><w:keepNext/><w:spacing w:before="360" w:after="120"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="40"/><w:color w:val="000000"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>${xmlEscape(tocSec)}</w:t></w:r></w:p>`;
-    }
+  for (const [categoryTitle, items] of byCategory) {
     bodyXml += `<w:p><w:pPr><w:pStyle w:val="Heading2"/><w:spacing w:before="240" w:after="100"/></w:pPr><w:r><w:rPr><w:sz w:val="32"/><w:color w:val="5CA9A1"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>${xmlEscape(categoryTitle)}</w:t></w:r></w:p>`;
     for (const item of items) {
       const fig = figureMap.get(item);
@@ -1452,38 +1417,24 @@ async function buildChartsDocx(documentTitle, entries, outPath) {
   // Bookmarks need unique numeric IDs (w:id), separate from name attribute
   let bookmarkIdCounter = 1000;
 
-  let contentSection = null;
-  let firstContentGroup = true;
-  for (const [catKey, items] of byCategory) {
-    const { section, category: categoryTitle } = catMeta.get(catKey);
-    if (section && section !== contentSection) {
-      contentSection = section;
-      // Start each section on a fresh page (unless the page was just broken).
-      if (!firstContentGroup) {
-        bodyXml += `<w:p><w:r><w:br w:type="page"/></w:r></w:p>`;
-      }
-      bodyXml += `<w:p><w:pPr><w:pStyle w:val="Heading1"/><w:keepNext/><w:spacing w:before="240" w:after="200"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="56"/><w:color w:val="5CA9A1"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>${xmlEscape(section)}</w:t></w:r></w:p>`;
-    }
-    firstContentGroup = false;
-    // Inside a section, categories drop to a sub-heading.
-    bodyXml += section
-      ? `<w:p><w:pPr><w:pStyle w:val="Heading2"/><w:keepNext/><w:spacing w:before="240" w:after="120"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="36"/><w:color w:val="000000"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>${xmlEscape(categoryTitle)}</w:t></w:r></w:p>`
-      : `<w:p><w:pPr><w:pStyle w:val="Heading1"/><w:keepNext/><w:spacing w:before="360" w:after="120"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="48"/><w:color w:val="000000"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>${xmlEscape(categoryTitle)}</w:t></w:r></w:p>`;
+  for (const [categoryTitle, items] of byCategory) {
+    bodyXml += `<w:p><w:pPr><w:pStyle w:val="Heading1"/><w:keepNext/><w:spacing w:before="360" w:after="120"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="48"/><w:color w:val="000000"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>${xmlEscape(categoryTitle)}</w:t></w:r></w:p>`;
 
     const description = items[0] && items[0].categoryDescription;
     if (description) {
       bodyXml += `<w:p><w:pPr><w:keepNext/><w:spacing w:before="0" w:after="240"/></w:pPr><w:r><w:rPr><w:sz w:val="24"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>${xmlEscape(description)}</w:t></w:r></w:p>`;
     }
+    chartsOnCurrentPage = 0;
 
     for (const item of items) {
       const fig = figureMap.get(item);
       let pngRId = null;
       let svgRId = null;
-      if (item.pngBuffer || item.pngPath) {
+      if (item.pngBuffer) {
         imageCounter++;
         pngRId = `rIdImg${imageCounter}`;
         const pngFilename = `image${imageCounter}.png`;
-        mediaFiles.push({ name: `word/media/${pngFilename}`, content: item.pngBuffer, filePath: item.pngPath });
+        mediaFiles.push({ name: `word/media/${pngFilename}`, content: item.pngBuffer });
         relsXml.push(`<Relationship Id="${pngRId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${pngFilename}"/>`);
       } else {
         imageCounter++;
@@ -1503,8 +1454,11 @@ async function buildChartsDocx(documentTitle, entries, outPath) {
       bodyXml += `<w:p><w:pPr><w:keepNext/><w:spacing w:before="120" w:after="60"/></w:pPr><w:bookmarkStart w:id="${bmId}" w:name="${fig.bookmarkName}"/><w:r><w:rPr><w:b/><w:sz w:val="24"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>Figure ${fig.number}. ${xmlEscape(item.chartTitle)}</w:t></w:r><w:bookmarkEnd w:id="${bmId}"/></w:p>`;
       bodyXml += `<w:p><w:pPr><w:spacing w:before="0" w:after="240"/></w:pPr><w:r>${drawing}</w:r></w:p>`;
 
-      // No forced page breaks: charts flow naturally (captions are keepNext, so a
-      // caption never separates from its chart) and two fit per page.
+      chartsOnCurrentPage++;
+      if (chartsOnCurrentPage >= 2) {
+        bodyXml += `<w:p><w:r><w:br w:type="page"/></w:r></w:p>`;
+        chartsOnCurrentPage = 0;
+      }
     }
   }
 
@@ -1627,14 +1581,11 @@ ${relsXml.join("\n")}
 </w:styles>`;
 
   return new Promise((resolve, reject) => {
-    // With outPath, stream the docx straight to disk (resolves to outPath) so
-    // hundreds of embedded charts never sit in memory. Without it, fall back
-    // to the old behaviour and resolve to a Buffer.
     const chunks = [];
-    const collector = outPath
-      ? fs.createWriteStream(outPath)
-      : new stream.Writable({ write(chunk, _enc, cb) { chunks.push(chunk); cb(); } });
-    collector.on(outPath ? "close" : "finish", () => resolve(outPath || Buffer.concat(chunks)));
+    const collector = new stream.Writable({
+      write(chunk, _enc, cb) { chunks.push(chunk); cb(); },
+    });
+    collector.on("finish", () => resolve(Buffer.concat(chunks)));
     collector.on("error", reject);
 
     const archive = archiver("zip", { zlib: { level: 6 } });
@@ -1654,11 +1605,7 @@ ${relsXml.join("\n")}
     if (climateZoneMapPng) {
       archive.append(climateZoneMapPng, { name: "word/media/climate_zone_map.png" });
     }
-    for (const m of mediaFiles) {
-      // archive.file() opens the file lazily, so we never hold hundreds of fds/buffers.
-      if (m.filePath) archive.file(m.filePath, { name: m.name });
-      else archive.append(m.content, { name: m.name });
-    }
+    for (const m of mediaFiles) archive.append(m.content, { name: m.name });
 
     archive.finalize();
   });
@@ -1722,11 +1669,6 @@ async function runChartGenerationJob(jobId, req) {
     sharpLoadError = e.message;
     console.warn(`[chart job ${jobId}] sharp NOT available — Word docs will be SVG-only and won't preview in Teams/Outlook. Error: ${e.message}`);
   }
-  if (sharp) { try { sharp.cache(false); sharp.concurrency(1); } catch (e) {} }
-  purgeChartJobFiles(jobId);
-  const pngDir = path.join(CHART_JOBS_DIR, `${jobId}_png`);
-  fs.mkdirSync(pngDir, { recursive: true });
-  let pngSeq = 0;
   job.hasPngFallback = !!sharp;
   job.sharpError = sharpLoadError;
   // Track how many charts actually got PNG fallbacks (for diagnostics)
@@ -1735,6 +1677,7 @@ async function runChartGenerationJob(jobId, req) {
   // Build the work list — every combination we need to render.
   const TIME_GROUPS = [
     { key: "yearquarter", label: "YearQuarter" },
+    { key: "yearmonth",   label: "YearMonth" },
   ];
   const work = [];
   for (const table of VISIBLE_TABLES) {
@@ -1754,32 +1697,6 @@ async function runChartGenerationJob(jobId, req) {
       }
     }
   }
-
-  // Per-climate-zone pass: repeat every chart for each zone (1-16) that has
-  // data in the table. Order: statewide first, then zone 1..16, so the single
-  // compiled .docx reads statewide → Climate Zone 1 → ... → Climate Zone 16.
-  const zonesByTable = {};
-  const allZones = new Set();
-  for (const table of VISIBLE_TABLES) {
-    try {
-      const cols = db.prepare(`PRAGMA table_info("${table}")`).all().map(c => c.name);
-      if (!cols.includes(CLIMATE_COL)) continue;
-      const zs = db.prepare(`SELECT DISTINCT "${CLIMATE_COL}" AS cz FROM "${table}" WHERE "${CLIMATE_COL}" IS NOT NULL AND "${CLIMATE_COL}" != ''`).all()
-        .map(r => String(r.cz).trim())
-        .filter(z => /^\d{1,2}$/.test(z) && parseInt(z, 10) >= 1 && parseInt(z, 10) <= 16);
-      zonesByTable[table] = new Set(zs);
-      zs.forEach(z => allZones.add(z));
-    } catch (e) { /* table missing — skipped above too */ }
-  }
-  const zoneList = [...allZones].sort((a, b) => parseInt(a, 10) - parseInt(b, 10));
-  const statewideWork = work.slice();
-  for (const z of zoneList) {
-    for (const w of statewideWork) {
-      if (zonesByTable[w.table] && zonesByTable[w.table].has(z)) {
-        work.push({ ...w, climateZone: z });
-      }
-    }
-  }
   job.total = work.length;
 
   // Initialize the ZIP output stream. Charts are rendered to SVG strings
@@ -1788,15 +1705,6 @@ async function runChartGenerationJob(jobId, req) {
   const zipOut = fs.createWriteStream(zipPath);
   const archive = archiver("zip", { zlib: { level: 6 } });
   archive.pipe(zipOut);
-  // Disk-write failures (e.g. ENOSPC) must fail the job, not crash the server.
-  const failJob = (e) => {
-    if (job.state === "error") return;
-    console.error(`[chart job ${jobId}] stream error:`, e.message);
-    job.state = "error";
-    job.error = e.code === "ENOSPC" ? "Server disk is full — could not write the report files." : e.message;
-  };
-  zipOut.on("error", failJob);
-  archive.on("error", failJob);
 
   // Collect chart entries for the two .docx files — one for monthly
   // charts, one for quarterly. Each entry carries the SVG plus enough
@@ -1806,11 +1714,10 @@ async function runChartGenerationJob(jobId, req) {
 
   // Iterate and render each chart.
   for (const w of work) {
-    if (job.state === "cancelled" || job.state === "error") break;
+    if (job.state === "cancelled") break;
     try {
       const safeSplit = w.splitBy && validateColumn(w.table, w.splitBy) ? w.splitBy : null;
-      const zoneFilters = w.climateZone ? { climateZones: [w.climateZone] } : {};
-      const { sql, params, useSplit } = buildQuery(w.table, zoneFilters, safeSplit, w.timeGroup);
+      const { sql, params, useSplit } = buildQuery(w.table, {}, safeSplit, w.timeGroup);
       const rows = db.prepare(sql).all(...params);
       let data, series;
       if (useSplit) {
@@ -1857,16 +1764,13 @@ async function runChartGenerationJob(jobId, req) {
       if (timeLimit && data.length > timeLimit) {
         data = data.slice(-timeLimit);
       }
-      // Sparse zones (e.g. batteries) may have no rows — skip blank charts.
-      if (w.climateZone && !data.length) { job.progress++; continue; }
 
       // Build a friendly chart title and subtitle
       const tableTitle = chartTitleForTable(w.table);
       const attrTitle = w.splitBy ? chartTitleForColumn(w.splitBy) : "Total Counts";
       const tgLabel = w.timeGroup === "yearquarter" ? "by Quarter" : "by Month";
-      const zoneLabel = w.climateZone ? `Climate Zone ${w.climateZone}` : "All California climate zones";
-      const title = w.climateZone ? `${tableTitle} — ${attrTitle} — ${zoneLabel}` : `${tableTitle} — ${attrTitle}`;
-      const subtitle = `${tgLabel} | ${zoneLabel} | Source: California Building Industry Research`;
+      const title = `${tableTitle} — ${attrTitle}`;
+      const subtitle = `${tgLabel} | All California climate zones | Source: California Building Industry Research`;
 
       // Quarterly charts use grouped bars (side-by-side per series).
       // Monthly charts use stacked bars (one column per month).
@@ -1876,6 +1780,7 @@ async function runChartGenerationJob(jobId, req) {
       // File path inside the ZIP: {tableDisplayName}/{attrDisplayName} - {timeGroup}.svg
       const folder = sanitizeFilename(tableTitle);
       const fname = sanitizeFilename(`${attrTitle} - ${w.timeLabel}`) + ".svg";
+      archive.append(svg, { name: `${folder}/${fname}` });
 
       // If sharp is available, rasterize the SVG to PNG. The PNG goes
       // into the docx as a fallback image for environments that can't
@@ -1883,16 +1788,12 @@ async function runChartGenerationJob(jobId, req) {
       // Width 1600 keeps the PNG sharp at the docx's display size of
       // 7 inches (~228 dpi). Failures here log and skip — we'd rather
       // have a docx with SVG-only than abort the whole job.
-      let pngPath = null;
+      let pngBuffer = null;
       if (sharp) {
         try {
-          // Written to disk (not kept in memory) — ~1000 charts of PNG data
-          // was enough to exhaust RAM and crash the server (502s).
-          pngPath = path.join(pngDir, `c${++pngSeq}.png`);
-          await sharp(Buffer.from(svg)).resize({ width: 1400 }).png({ palette: true, quality: 90, compressionLevel: 9 }).toFile(pngPath);
+          pngBuffer = await sharp(Buffer.from(svg)).resize({ width: 1600 }).png().toBuffer();
           job.pngFallbackCount++;
         } catch (rasterErr) {
-          pngPath = null;
           console.warn(`PNG rasterize failed for ${w.table}/${w.splitBy}:`, rasterErr.message);
         }
       }
@@ -1905,12 +1806,11 @@ async function runChartGenerationJob(jobId, req) {
       // rendered once under each category heading in the output document.
       const entry = {
         categoryTitle: tableTitle,
-        sectionTitle: w.climateZone ? `Climate Zone ${w.climateZone}` : "Statewide (All Climate Zones)",
         categoryDescription: TABLE_DESCRIPTIONS[w.table] || "",
-        chartTitle: w.climateZone ? `${tableTitle} — ${attrTitle} — Climate Zone ${w.climateZone}` : `${tableTitle} — ${attrTitle}`,
+        chartTitle: `${tableTitle} — ${attrTitle}`,
         chartSubtitle: subtitle,
-        svg: pngPath ? null : svg, // only keep SVG in memory if there's no PNG fallback
-        pngPath,
+        svg,
+        pngBuffer,
       };
       if (w.timeGroup === "yearmonth") monthlyEntries.push(entry);
       else if (w.timeGroup === "yearquarter") quarterlyEntries.push(entry);
@@ -1928,30 +1828,27 @@ async function runChartGenerationJob(jobId, req) {
   // at the root of the ZIP alongside the per-category folders. Failures
   // here don't kill the job — the SVGs are still useful even if docx
   // generation has a problem.
-  if (job.state === "error") {
-    try { archive.abort(); } catch (e) {}
-    try { fs.rmSync(pngDir, { recursive: true, force: true }); } catch (e) {}
-    try { fs.unlinkSync(zipPath); } catch (e) {}
-    return;
-  }
   if (job.state !== "cancelled") {
     try {
       if (monthlyEntries.length) {
-        const monthlyDocxPath = path.join(CHART_JOBS_DIR, `${jobId}_monthly.docx`);
-        await buildChartsDocx("Monthly Charts — All Categories", monthlyEntries, monthlyDocxPath);
-        archive.file(monthlyDocxPath, { name: "Monthly Charts.docx" });
+        const monthlyDocx = await buildChartsDocx("Monthly Charts — All Categories", monthlyEntries);
+        archive.append(monthlyDocx, { name: "Monthly Charts.docx" });
         // Also save the monthly docx separately so the email-to-subscribers
         // feature can attach it. Monthly is sent every month; quarterly is
         // optional and admin-controlled.
+        const monthlyDocxPath = path.join(CHART_JOBS_DIR, `${jobId}_monthly.docx`);
+        fs.writeFileSync(monthlyDocxPath, monthlyDocx);
         job.monthlyDocxPath = monthlyDocxPath;
       }
       if (quarterlyEntries.length) {
-        const quarterlyDocxPath = path.join(CHART_JOBS_DIR, `${jobId}_quarterly.docx`);
-        await buildChartsDocx("Quarterly Charts — All Categories", quarterlyEntries, quarterlyDocxPath);
+        const quarterlyDocx = await buildChartsDocx("Quarterly Charts — All Categories", quarterlyEntries);
+        archive.append(quarterlyDocx, { name: "Quarterly Charts.docx" });
         // Also save the quarterly docx separately so the email-to-subscribers
         // feature can attach it directly without extracting from the ZIP.
         // We track the path on the job record; latest-job-with-docx is what
         // /api/admin/email/send-monthly-report uses as the attachment.
+        const quarterlyDocxPath = path.join(CHART_JOBS_DIR, `${jobId}_quarterly.docx`);
+        fs.writeFileSync(quarterlyDocxPath, quarterlyDocx);
         job.quarterlyDocxPath = quarterlyDocxPath;
       }
     } catch (e) {
@@ -1961,14 +1858,7 @@ async function runChartGenerationJob(jobId, req) {
     }
   }
 
-  // Drop references to all chart entries / work items so the GC can reclaim them.
-  monthlyEntries.length = 0;
-  quarterlyEntries.length = 0;
-  work.length = 0;
-  if (typeof global.gc === "function") { try { global.gc(); } catch (e) {} }
-
   // Finalize the ZIP — wait for it to fully flush to disk before marking the job complete.
-  if (job.state === "error") return;
   await new Promise((resolve, reject) => {
     zipOut.on("close", resolve);
     zipOut.on("error", reject);
@@ -1976,8 +1866,6 @@ async function runChartGenerationJob(jobId, req) {
     archive.finalize();
   });
 
-  try { fs.rmSync(pngDir, { recursive: true, force: true }); } catch (e) {}
-  if (typeof global.gc === "function") { try { global.gc(); } catch (e) {} }
   job.state = "complete";
   job.zipPath = zipPath;
   logEvent(req, "admin.charts.complete", { jobId, total: job.total, errors: (job.errors || []).length });
@@ -2745,7 +2633,7 @@ async function sendWelcomeEmail(email, planLabel, amountCharged, renewalDate, in
 
   const html = `<!DOCTYPE html><html><body style="font-family:Arial,sans-serif;color:#1F193D;max-width:560px;margin:0 auto;padding:24px">
     <h2 style="color:#1F193D">Welcome to the CBIR Data Explorer</h2>
-    <p>Thanks for subscribing. Your account is active and ready to use.</p>
+    <p>Thank you for subscribing. Your account is active and ready to use.</p>
     <p style="margin:24px 0"><a href="${APP_URL}" style="background:#82A467;color:#1F193D;text-decoration:none;padding:12px 24px;border-radius:8px;font-weight:600;display:inline-block">Open the Data Explorer</a></p>
 
     <h3 style="color:#1F193D;margin-top:32px;font-size:16px">What's inside</h3>
@@ -2774,7 +2662,7 @@ async function sendWelcomeEmail(email, planLabel, amountCharged, renewalDate, in
 
   const text = `Welcome to the CBIR Data Explorer.
 
-Thanks for subscribing. Your account is active and ready to use.
+Thank you for subscribing. Your account is active and ready to use.
 
 Open the Data Explorer: ${APP_URL}
 
@@ -3839,12 +3727,12 @@ app.get("/api/admin/charts/job/:id/download", verifyAuth, requireAdmin, (req, re
   const job = chartJobs.get(req.params.id);
   if (!job) return res.status(404).send("Job not found.");
   if (job.state !== "complete") return res.status(409).send("Job is not yet complete.");
-  if (!job.quarterlyDocxPath || !fs.existsSync(job.quarterlyDocxPath)) return res.status(404).send("Report no longer available.");
+  if (!job.zipPath || !fs.existsSync(job.zipPath)) return res.status(404).send("ZIP file no longer available.");
   const stamp = new Date().toISOString().slice(0, 10);
-  const fname = `CBIR_Quarterly_Charts_${stamp}.docx`;
-  res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+  const fname = `cbir-charts-${stamp}.zip`;
+  res.setHeader("Content-Type", "application/zip");
   res.setHeader("Content-Disposition", `attachment; filename="${fname}"`);
-  fs.createReadStream(job.quarterlyDocxPath).pipe(res);
+  fs.createReadStream(job.zipPath).pipe(res);
   logEvent(req, "admin.charts.download", { jobId: job.id });
 });
 
@@ -4029,28 +3917,36 @@ async function listActiveSubscriberEmails() {
 // Build the HTML+text body of a monthly report email for a specific
 // recipient. Includes the CAN-SPAM compliant footer with the unsubscribe
 // link signed for THIS recipient (so the link is single-use per user).
+// Quarter the report covers = the most recently COMPLETED quarter relative
+// to the send date (e.g. sent in Oct 2026 -> Q3 2026; sent in Jan -> Q4 of last year).
+function getReportQuarter(d) {
+  d = d || new Date();
+  let q = Math.floor(d.getMonth() / 3);
+  let y = d.getFullYear();
+  if (q === 0) { q = 4; y -= 1; }
+  return { label: `Q${q} ${y}`, key: `${y}-Q${q}` };
+}
+
 function buildMonthlyReportEmail(recipientEmail, customIntro){
   const unsubToken = signEmailPrefToken(recipientEmail, "monthlyReport");
   const unsubUrl = `${APP_URL}/email-prefs/unsubscribe?token=${encodeURIComponent(unsubToken)}`;
   const prefsUrl = `${APP_URL}/account/preferences`;
   const introBlock = customIntro && customIntro.trim()
     ? customIntro.trim()
-    : `The CBIR Data Explorer monthly report is attached. It contains charts for every current data category and split-by attribute, sourced from the latest CHEERS CF2R compliance data.
-
-You can also explore interactive versions of these charts at https://cbir.consol.ws.`;
+    : `Please see the attached report for ${getReportQuarter().label} data extracted from CBIR.`;
 
   const text = `${introBlock}
 
-If you have questions about the data or the report, reply to this email.
+If you have questions about accessing or receiving the report, reply to this email.
 
 —
 California Building Industry Research Data Explorer
 
 ----------------------------------------------------------------
-You're receiving this monthly report because you have an active
+You're receiving this quarterly report because you have an active
 CBIR Data Explorer subscription.
 
-Unsubscribe from monthly reports: ${unsubUrl}
+Unsubscribe from quarterly reports: ${unsubUrl}
 Manage email preferences: ${prefsUrl}
 
 California Building Industry Research
@@ -4060,13 +3956,13 @@ Sacramento, CA 95811
 
   const html = `<!DOCTYPE html><html><body style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.6;color:#1F193D;max-width:600px;margin:0 auto;padding:24px">
 <div style="white-space:pre-line">${escapeHtml(introBlock)}</div>
-<p>If you have questions about the data or the report, reply to this email.</p>
+<p>If you have questions about accessing or receiving the report, reply to this email.</p>
 <p style="color:#4B5563">&mdash;<br>California Building Industry Research Data Explorer</p>
 <hr style="border:none;border-top:1px solid #B8C3CE;margin:24px 0">
 <div style="font-size:11px;color:#6B7280;line-height:1.7">
-  <p style="margin:0 0 8px 0">You're receiving this monthly report because you have an active CBIR Data Explorer subscription.</p>
+  <p style="margin:0 0 8px 0">You're receiving this quarterly report because you have an active CBIR Data Explorer subscription.</p>
   <p style="margin:0 0 8px 0">
-    <a href="${unsubUrl}" style="color:#1F193D;text-decoration:underline">Unsubscribe from monthly reports</a>
+    <a href="${unsubUrl}" style="color:#1F193D;text-decoration:underline">Unsubscribe from quarterly reports</a>
     &nbsp;&middot;&nbsp;
     <a href="${prefsUrl}" style="color:#1F193D;text-decoration:underline">Manage email preferences</a>
   </p>
@@ -4151,6 +4047,9 @@ app.post("/api/admin/email/start-monthly-report", verifyAuthAPI, requireAdminAPI
   // it on Jan/Apr/Jul/Oct (months after a quarter ends), but the admin
   // can override either way per send.
   const includeQuarterly = !!(req.body && req.body.includeQuarterly);
+  // Only send to subscribers who haven't yet received this quarter's report.
+  const onlyUnsent = !!(req.body && req.body.onlyUnsent);
+  const quarterKey = getReportQuarter().key;
 
   // Validate inputs.
   if (!chartJobId) return res.status(400).json({ error: "chartJobId is required" });
@@ -4161,12 +4060,12 @@ app.post("/api/admin/email/start-monthly-report", verifyAuthAPI, requireAdminAPI
   if (!chartJob) return res.status(404).json({ error: "Chart job not found" });
   if (chartJob.state !== "complete") return res.status(409).json({ error: "Chart job is not complete" });
   // Monthly docx is mandatory — every monthly email needs it.
-  // Charts export now only produces the quarterly docx, so it is the main attachment.
-  const mainDocPath = (chartJob.monthlyDocxPath && fs.existsSync(chartJob.monthlyDocxPath))
-    ? chartJob.monthlyDocxPath : chartJob.quarterlyDocxPath;
-  const mainIsQuarterly = mainDocPath === chartJob.quarterlyDocxPath;
-  if (!mainDocPath || !fs.existsSync(mainDocPath)) {
-    return res.status(409).json({ error: "Chart job has no docx to attach. Generate a fresh chart export." });
+  if (!chartJob.monthlyDocxPath || !fs.existsSync(chartJob.monthlyDocxPath)) {
+    return res.status(409).json({ error: "Chart job has no monthly docx to attach. Generate a fresh chart export." });
+  }
+  // Quarterly docx is required only when admin chose to include it.
+  if (includeQuarterly && (!chartJob.quarterlyDocxPath || !fs.existsSync(chartJob.quarterlyDocxPath))) {
+    return res.status(409).json({ error: "Chart job has no quarterly docx to attach. Generate a fresh chart export, or uncheck Include Quarterly." });
   }
 
   // Build the attachments list. Date stamp goes in the filename so
@@ -4174,9 +4073,9 @@ app.post("/api/admin/email/start-monthly-report", verifyAuthAPI, requireAdminAPI
   // opening the doc.
   const stamp = new Date().toISOString().slice(0, 10);
   const attachments = [
-    { path: mainDocPath, filename: mainIsQuarterly ? `CBIR_Quarterly_Charts_${stamp}.docx` : `CBIR_Monthly_Charts_${stamp}.docx` },
+    { path: chartJob.monthlyDocxPath, filename: `CBIR_Monthly_Charts_${stamp}.docx` },
   ];
-  if (includeQuarterly && !mainIsQuarterly && chartJob.quarterlyDocxPath && fs.existsSync(chartJob.quarterlyDocxPath)) {
+  if (includeQuarterly) {
     attachments.push({ path: chartJob.quarterlyDocxPath, filename: `CBIR_Quarterly_Charts_${stamp}.docx` });
   }
 
@@ -4203,6 +4102,7 @@ app.post("/api/admin/email/start-monthly-report", verifyAuthAPI, requireAdminAPI
         if (!u) return false;
         if (!u.emailVerified) return false;
         if (u.emailPreferences && u.emailPreferences.monthlyReport === false) return false;
+        if (onlyUnsent && u.reportsSent && u.reportsSent[quarterKey]) return false;
         return true;
       });
     }
@@ -4228,7 +4128,7 @@ app.post("/api/admin/email/start-monthly-report", verifyAuthAPI, requireAdminAPI
     includeQuarterly,
   };
   emailJobs.set(jobId, job);
-  logEvent(req, "admin.email.start-monthly-report", { jobId, total: recipients.length, testMode, includeQuarterly });
+  logEvent(req, "admin.email.start-monthly-report", { jobId, total: recipients.length, testMode, includeQuarterly, onlyUnsent, quarterKey });
 
   // Run the send in the background. Don't await.
   (async () => {
@@ -4236,6 +4136,15 @@ app.post("/api/admin/email/start-monthly-report", verifyAuthAPI, requireAdminAPI
       if (job.state === "cancelled") break;
       try {
         await sendMonthlyReportEmail(recipient, subject.trim(), intro, attachments);
+        if (!testMode) {
+          // Record the send so "unsent only" can skip this person next time.
+          const us = loadUsers();
+          if (us[recipient]) {
+            us[recipient].reportsSent = us[recipient].reportsSent || {};
+            us[recipient].reportsSent[quarterKey] = new Date().toISOString();
+            saveUsers(us);
+          }
+        }
         logEvent({user:{email:recipient}}, "email.monthly-report.send", { jobId, includeQuarterly }, { success: true });
       } catch (e) {
         console.error(`Failed to send to ${recipient}:`, e.message);
@@ -4384,6 +4293,8 @@ app.get("/api/admin/email/preview-recipients", verifyAuthAPI, requireAdminAPI, a
     const users = loadUsers();
     const eligible = [];
     const ineligible = [];
+    const quarter = getReportQuarter();
+    let unsentCount = 0;
     for (const email of subscriberEmails) {
       const u = users[email];
       if (!u) { ineligible.push({ email, reason: "no user record" }); continue; }
@@ -4393,8 +4304,9 @@ app.get("/api/admin/email/preview-recipients", verifyAuthAPI, requireAdminAPI, a
         continue;
       }
       eligible.push(email);
+      if (!(u.reportsSent && u.reportsSent[quarter.key])) unsentCount++;
     }
-    res.json({ eligible, ineligible, eligibleCount: eligible.length, ineligibleCount: ineligible.length });
+    res.json({ eligible, ineligible, eligibleCount: eligible.length, ineligibleCount: ineligible.length, unsentCount, quarterLabel: quarter.label });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
@@ -5247,7 +5159,7 @@ function loginPage(error,success,email){
   else if(error==="already-verified")msg='<div class="msg msg-warn">Your email is already verified. Please log in.</div>';
   else if(error==="email-send-failed")msg='<div class="msg msg-error">We couldn\'t send the verification email. Please try again.</div>';
   else if(error)msg='<div class="msg msg-error">Something went wrong.</div>';
-  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>California Building Industry Research Data Explorer</title><style>${PS} .forgot-link{display:block;text-align:right;font-size:12px;margin-top:-12px;margin-bottom:16px}</style></head><body><div class="auth-wrap"><img class="logo" src="/static/assets/cbir_logo.png" alt="CBIR" /><div class="card"><h1>California Building Industry Research Data Explorer</h1><p class="sub">Log in to access the dashboard</p>${msg}<form method="POST" action="/login"><label>Email</label><input type="email" name="email" placeholder="you@company.com" value="${email}" required autofocus /><label>Password</label><input type="password" name="password" placeholder="Enter password" required /><a href="/forgot-password${email?"?email="+encodeURIComponent(email):""}" class="forgot-link">Forgot password?</a><button class="btn btn-primary">Log In</button></form>${error==="no-subscription"?`<div class="divider"><span>or</span></div><form method="POST" action="/create-checkout"><input type="hidden" name="email" value="${email}"/><button class="btn btn-subscribe">Subscribe</button></form>`:""}<div class="divider"><span>new here?</span></div><a href="/register${email?"?email="+encodeURIComponent(email):""}">Create an account</a><div class="policy-reminder">Create an account to select a plan and unlock full access.</div><div class="footer">Active subscription required</div></div></div></body></html>`;
+  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>California Building Industry Research Data Explorer</title><style>${PS} .forgot-link{display:block;text-align:right;font-size:12px;margin-top:-12px;margin-bottom:16px}</style></head><body><div class="auth-wrap"><img class="logo" src="/static/assets/cbir_logo.png" alt="CBIR" /><div class="card"><h1>California Building Industry Research Data Explorer</h1><p class="sub">Log in to access the dashboard</p>${msg}<form method="POST" action="/login"><label>Email</label><input type="email" name="email" placeholder="you@company.com" value="${email}" required autofocus /><label>Password</label><input type="password" name="password" placeholder="Enter password" required /><a href="/forgot-password${email?"?email="+encodeURIComponent(email):""}" class="forgot-link">Forgot password?</a><button class="btn btn-primary">Log In</button></form>${error==="no-subscription"?`<div class="divider"><span>or</span></div><form method="POST" action="/create-checkout"><input type="hidden" name="email" value="${email}"/><button class="btn btn-subscribe">Subscribe</button></form>`:""}<div class="divider"><span>New here?</span></div><a href="/register${email?"?email="+encodeURIComponent(email):""}">Create an account</a><div class="policy-reminder">Create an account to select a plan and unlock full access.</div><div class="footer">Active subscription required</div></div></div></body></html>`;
 }
 
 function registerPage(error, email){
@@ -5285,14 +5197,14 @@ function registerPage(error, email){
 
   <label class="tos-row"><input type="checkbox" name="accept_tos" required /><span>I have read and agree to the <a href="/tos" target="_blank">Terms of Service</a>.</span></label>
 
-  <div class="policy-reminder">Subscriptions auto-renew. No refunds. See <a href="/refund-policy" target="_blank">refund policy</a>.</div>
+  <div class="policy-reminder">Subscriptions auto-renew. All sales are final. See <a href="/refund-policy" target="_blank">refund policy</a>.</div>
 
   ${TURNSTILE_SITE_KEY?`<div class="cf-turnstile" data-sitekey="${TURNSTILE_SITE_KEY}" style="margin-bottom:16px"></div>`:""}
 
   <button class="btn btn-primary">Create Account</button>
-  <div class="policy-reminder">After creating your account, you'll select a plan to unlock full access.</div>
+  <div class="policy-reminder">After creating your account, you'll select a plan to unlock full access. A verification email will be sent to you; if you don't see it in your inbox, check your spam/junk folder.</div>
 </form>
-<div class="divider"><span>have an account?</span></div><a href="/login${email?"?email="+encodeURIComponent(email):""}">Log in</a>
+<div class="divider"><span>Have an account?</span></div><a href="/login${email?"?email="+encodeURIComponent(email):""}">Log in</a>
 </div>
 </div></body></html>`;
 }
@@ -5389,7 +5301,7 @@ ${msg}
     </div>
   </div>
 
-  <div class="policy-reminder">Subscriptions auto-renew. No refunds. See <a href="/refund-policy" target="_blank">refund policy</a>.</div>
+  <div class="policy-reminder">Subscriptions auto-renew. All sales are final. See <a href="/refund-policy" target="_blank">refund policy</a>.</div>
 
   <button class="btn btn-primary">Continue to Checkout</button>
 </form>
@@ -5449,7 +5361,7 @@ ${msg}
 function verifySentPage(email,resent){
   email=escapeHtml(email||"");
   const resentMsg=resent?'<div class="msg msg-success">Verification email resent.</div>':'';
-  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Check Your Email - California Building Industry Research Data Explorer</title><style>${PS}</style></head><body><div class="auth-wrap"><img class="logo" src="/static/assets/cbir_logo.png" alt="CBIR" /><div class="card"><h1>Check your email</h1><p class="sub">We sent a verification link to<br><strong style="color:var(--text)">${email||"your inbox"}</strong></p>${resentMsg}<p style="font-size:13px;color:var(--text-sec);line-height:1.6;margin-bottom:20px">Click the link in the email to verify your address. After verification, you'll be directed to complete your subscription. The link will expire in 24 hours.</p><p style="font-size:13px;color:var(--text-sec);margin-bottom:20px">Didn't receive it? Check your spam folder, or:</p><form method="POST" action="/resend-verification"><input type="hidden" name="email" value="${email}"/><button class="btn btn-primary">Resend Verification Email</button></form><div class="divider"><span>or</span></div><a href="/login">Back to log in</a></div></div></body></html>`;
+  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Check Your Email - California Building Industry Research Data Explorer</title><style>${PS}</style></head><body><div class="auth-wrap"><img class="logo" src="/static/assets/cbir_logo.png" alt="CBIR" /><div class="card"><h1>Check your email</h1><p class="sub">We sent a verification link to<br><strong style="color:var(--text)">${email||"your inbox"}</strong></p>${resentMsg}<p style="font-size:13px;color:var(--text-sec);line-height:1.6;margin-bottom:20px">Click the link in the email to verify your address. After verification, you'll be directed to complete your subscription. The link will expire in 24 hours.</p><p style="font-size:13px;color:var(--text-sec);margin-bottom:20px">Don't see it in your inbox? Check your spam\/junk folder, or:</p><form method="POST" action="/resend-verification"><input type="hidden" name="email" value="${email}"/><button class="btn btn-primary">Resend Verification Email</button></form><div class="divider"><span>or</span></div><a href="/login">Back to log in</a></div></div></body></html>`;
 }
 
 function verifyExpiredPage(email){
@@ -5706,7 +5618,7 @@ function adminPage(req){
 
   <div class="panel">
     <h2>Bulk chart export</h2>
-    <p style="font-size:13px;color:var(--text-sec);margin-bottom:14px">Generate a bar chart for every (residential attribute category × attribute) combination, in two time groupings (Year-Quarter and Year-Month). Generates a bar chart for every (residential attribute category × attribute) combination by quarter, for statewide totals and then each of the 16 California climate zones. The download is a single Word document (Quarterly Charts.docx) with one section per area; charts are embedded as high-resolution images so previews work in Teams, Outlook, Word desktop, and Word Online. Generation runs in the background and typically takes several minutes.</p>
+    <p style="font-size:13px;color:var(--text-sec);margin-bottom:14px">Generate a bar chart for every (residential attribute category × attribute) combination, in two time groupings (Year-Quarter and Year-Month). Statewide totals only (all California climate zones). The download is a ZIP containing two Word documents (Monthly Charts.docx, Quarterly Charts.docx) plus all ~60 individual SVG files organized into folders by category. The Word docs embed each chart as a high-resolution image so previews work in Teams, Outlook, Word desktop, and Word Online. SVG originals are also included for anyone who wants the vector graphics. Generation runs in the background and typically takes 30 seconds.</p>
     <div class="panel-row">
       <button id="charts-start-btn" class="btn btn-primary">Generate Charts</button>
       <a id="charts-download-btn" class="btn btn-primary hidden" style="display:none">Download ZIP</a>
@@ -5740,6 +5652,7 @@ function adminPage(req){
       <button id="email-preview-btn" class="btn btn-primary">Preview Recipients</button>
       <button id="email-test-btn" class="btn btn-primary" disabled>Send Test to Me</button>
       <button id="email-send-btn" class="btn btn-danger" disabled>Send to All Subscribers</button>
+      <button id="email-send-unsent-btn" class="btn btn-danger" disabled>Send to Unsent Only</button>
       <button id="email-cancel-btn" class="btn btn-danger hidden" style="display:none">Cancel</button>
       <div style="flex:1"></div>
       <span id="email-status" style="font-size:13px;color:var(--text-sec)"></span>
@@ -5985,6 +5898,7 @@ function emailSetState(state, msg) {
     $("email-preview-btn").disabled = true;
     $("email-test-btn").disabled = true;
     $("email-send-btn").disabled = true;
+    $("email-send-unsent-btn").disabled = true;
   } else {
     wrap.classList.add("hidden");
     wrap.style.display = "none";
@@ -5995,6 +5909,7 @@ function emailSetState(state, msg) {
     const ready = !!emailLatestChartJobId;
     $("email-test-btn").disabled = !ready;
     $("email-send-btn").disabled = !ready;
+    $("email-send-unsent-btn").disabled = !ready;
   }
 }
 
@@ -6052,7 +5967,7 @@ $("email-preview-btn").onclick = async () => {
     const r = await fetch("/api/admin/email/preview-recipients");
     const data = await r.json();
     if (!r.ok) throw new Error(data.error || r.statusText);
-    let html = "<strong>" + data.eligibleCount + "</strong> eligible recipients";
+    let html = "<strong>" + data.eligibleCount + "</strong> eligible recipients"; html += " (" + data.unsentCount + " not yet sent " + escHtml(data.quarterLabel) + ")";
     if (data.ineligibleCount) {
       html += " (" + data.ineligibleCount + " ineligible: " + data.ineligible.map(i => i.reason).filter((v,i,a)=>a.indexOf(v)===i).join(", ") + ")";
     }
@@ -6067,7 +5982,7 @@ $("email-preview-btn").onclick = async () => {
   }
 };
 
-async function startEmailSend(testMode) {
+async function startEmailSend(testMode, onlyUnsent) {
   if (!emailLatestChartJobId) {
     alert("Generate a chart export first — the latest one is what gets attached.");
     return;
@@ -6086,7 +6001,10 @@ async function startEmailSend(testMode) {
     // blocking a legitimate send for.
   }
 
-  const subjectDefault = "CBIR Monthly Report — " + new Date().toLocaleString("en-US", { month: "long", year: "numeric" });
+  const _now = new Date();
+  let _q = Math.floor(_now.getMonth() / 3), _y = _now.getFullYear();
+  if (_q === 0) { _q = 4; _y -= 1; }
+  const subjectDefault = "CBIR Quarterly Report — Q" + _q + " " + _y;
   const subject = prompt("Email subject:", subjectDefault);
   if (!subject) return;
   const introDefault = "";
@@ -6134,7 +6052,7 @@ async function startEmailSend(testMode) {
 
   const confirmMsg = testMode
     ? "Send a test email (to you only) with subject:\\n\\n" + subject + "\\n\\n" + attachmentSummary + "\\n\\nProceed?"
-    : "Send the monthly report to ALL active subscribers with subject:\\n\\n" + subject + "\\n\\n" + attachmentSummary + "\\n\\nThis cannot be undone. Proceed?";
+    : "Send the report to " + (onlyUnsent ? "active subscribers who have NOT yet received this quarter's report" : "ALL active subscribers") + " with subject:\\n\\n" + subject + "\\n\\n" + attachmentSummary + "\\n\\nThis cannot be undone. Proceed?";
   if (!confirm(confirmMsg)) return;
   emailSetState("running", testMode ? "Sending test..." : "Starting send...");
   $("email-progress-bar").style.width = "0%";
@@ -6142,7 +6060,7 @@ async function startEmailSend(testMode) {
     const r = await fetch("/api/admin/email/start-monthly-report", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ chartJobId: emailLatestChartJobId, subject, intro, testMode, includeQuarterly }),
+      body: JSON.stringify({ chartJobId: emailLatestChartJobId, subject, intro, testMode, includeQuarterly, onlyUnsent: !!onlyUnsent }),
     });
     const data = await r.json();
     if (!r.ok) throw new Error(data.error || r.statusText);
@@ -6155,7 +6073,8 @@ async function startEmailSend(testMode) {
 }
 
 $("email-test-btn").onclick = () => startEmailSend(true);
-$("email-send-btn").onclick = () => startEmailSend(false);
+$("email-send-btn").onclick = () => startEmailSend(false, false);
+$("email-send-unsent-btn").onclick = () => startEmailSend(false, true);
 
 $("email-cancel-btn").onclick = async () => {
   if (!emailCurrentJobId) return;
