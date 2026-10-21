@@ -1250,6 +1250,23 @@ function xmlEscape(s) {
 // grouped by category. `entries` is an array of:
 //   { categoryTitle, chartTitle, chartSubtitle, svg }
 // Returns a Promise that resolves to a Buffer.
+const PREPARED_FOR_MARKER = "__CBIR_PREPARED_FOR__";
+
+// Returns a copy of a docx buffer with the cover's "Prepared for" line filled
+// in with `email`, or removed entirely when email is falsy.
+async function personalizeDocx(buf, email) {
+  const JSZip = require("jszip");
+  const zip = await JSZip.loadAsync(buf);
+  let xml = await zip.file("word/document.xml").async("string");
+  if (email) {
+    xml = xml.split(PREPARED_FOR_MARKER).join(xmlEscape(email));
+  } else {
+    xml = xml.replace(new RegExp(`<w:p>(?:(?!</w:p>).)*${PREPARED_FOR_MARKER}.*?</w:p>`, "s"), "");
+  }
+  zip.file("word/document.xml", xml);
+  return zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE" });
+}
+
 async function buildChartsDocx(documentTitle, entries) {
   const archiver = require("archiver");
   const stream = require("stream");
@@ -1346,6 +1363,10 @@ async function buildChartsDocx(documentTitle, entries) {
   const _monthFmt = d => d.toLocaleDateString("en-US", { year: "numeric", month: "long" });
   const dateRangeStr = `${_monthFmt(_startDate)} \u2013 ${_monthFmt(_endDate)}`;
   bodyXml += `<w:p><w:pPr><w:spacing w:before="0" w:after="480"/><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:sz w:val="24"/><w:color w:val="666666"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>Data range: ${xmlEscape(dateRangeStr)}</w:t></w:r></w:p>`;
+  // Per-recipient line. The marker is swapped for the subscriber's email by
+  // personalizeDocx() at send time (or the whole paragraph is removed for
+  // non-personalized copies, e.g. the ZIP download).
+  bodyXml += `<w:p><w:pPr><w:spacing w:before="0" w:after="480"/><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="26"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>Prepared for: ${PREPARED_FOR_MARKER}</w:t></w:r></w:p>`;
   bodyXml += `<w:p><w:pPr><w:spacing w:before="2400" w:after="0"/><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:sz w:val="22"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>cbir.consol.ws</w:t></w:r></w:p>`;
   bodyXml += `<w:p><w:pPr><w:spacing w:before="60" w:after="0"/><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:sz w:val="22"/><w:rFonts w:ascii="DM Sans" w:hAnsi="DM Sans"/></w:rPr><w:t>cbir@consol.org</w:t></w:r></w:p>`;
   bodyXml += `<w:p><w:r><w:br w:type="page"/></w:r></w:p>`;
@@ -1832,7 +1853,7 @@ async function runChartGenerationJob(jobId, req) {
     try {
       if (monthlyEntries.length) {
         const monthlyDocx = await buildChartsDocx("Monthly Charts — All Categories", monthlyEntries);
-        archive.append(monthlyDocx, { name: "Monthly Charts.docx" });
+        archive.append(await personalizeDocx(monthlyDocx, null), { name: "Monthly Charts.docx" });
         // Also save the monthly docx separately so the email-to-subscribers
         // feature can attach it. Monthly is sent every month; quarterly is
         // optional and admin-controlled.
@@ -1842,7 +1863,7 @@ async function runChartGenerationJob(jobId, req) {
       }
       if (quarterlyEntries.length) {
         const quarterlyDocx = await buildChartsDocx("Quarterly Charts — All Categories", quarterlyEntries);
-        archive.append(quarterlyDocx, { name: "Quarterly Charts.docx" });
+        archive.append(await personalizeDocx(quarterlyDocx, null), { name: "Quarterly Charts.docx" });
         // Also save the quarterly docx separately so the email-to-subscribers
         // feature can attach it directly without extracting from the ZIP.
         // We track the path on the job record; latest-job-with-docx is what
@@ -2633,7 +2654,7 @@ async function sendWelcomeEmail(email, planLabel, amountCharged, renewalDate, in
 
   const html = `<!DOCTYPE html><html><body style="font-family:Arial,sans-serif;color:#1F193D;max-width:560px;margin:0 auto;padding:24px">
     <h2 style="color:#1F193D">Welcome to the CBIR Data Explorer</h2>
-    <p>Thank you for subscribing. Your account is active and ready to use.</p>
+    <p>Thanks for subscribing. Your account is active and ready to use.</p>
     <p style="margin:24px 0"><a href="${APP_URL}" style="background:#82A467;color:#1F193D;text-decoration:none;padding:12px 24px;border-radius:8px;font-weight:600;display:inline-block">Open the Data Explorer</a></p>
 
     <h3 style="color:#1F193D;margin-top:32px;font-size:16px">What's inside</h3>
@@ -2662,7 +2683,7 @@ async function sendWelcomeEmail(email, planLabel, amountCharged, renewalDate, in
 
   const text = `Welcome to the CBIR Data Explorer.
 
-Thank you for subscribing. Your account is active and ready to use.
+Thanks for subscribing. Your account is active and ready to use.
 
 Open the Data Explorer: ${APP_URL}
 
@@ -3917,36 +3938,28 @@ async function listActiveSubscriberEmails() {
 // Build the HTML+text body of a monthly report email for a specific
 // recipient. Includes the CAN-SPAM compliant footer with the unsubscribe
 // link signed for THIS recipient (so the link is single-use per user).
-// Quarter the report covers = the most recently COMPLETED quarter relative
-// to the send date (e.g. sent in Oct 2026 -> Q3 2026; sent in Jan -> Q4 of last year).
-function getReportQuarter(d) {
-  d = d || new Date();
-  let q = Math.floor(d.getMonth() / 3);
-  let y = d.getFullYear();
-  if (q === 0) { q = 4; y -= 1; }
-  return { label: `Q${q} ${y}`, key: `${y}-Q${q}` };
-}
-
 function buildMonthlyReportEmail(recipientEmail, customIntro){
   const unsubToken = signEmailPrefToken(recipientEmail, "monthlyReport");
   const unsubUrl = `${APP_URL}/email-prefs/unsubscribe?token=${encodeURIComponent(unsubToken)}`;
   const prefsUrl = `${APP_URL}/account/preferences`;
   const introBlock = customIntro && customIntro.trim()
     ? customIntro.trim()
-    : `Please see the attached report for ${getReportQuarter().label} data extracted from CBIR.`;
+    : `The CBIR Data Explorer monthly report is attached. It contains charts for every current data category and split-by attribute, sourced from the latest CHEERS CF2R compliance data.
+
+You can also explore interactive versions of these charts at https://cbir.consol.ws.`;
 
   const text = `${introBlock}
 
-If you have questions about accessing or receiving the report, reply to this email.
+If you have questions about the data or the report, reply to this email.
 
 —
 California Building Industry Research Data Explorer
 
 ----------------------------------------------------------------
-You're receiving this quarterly report because you have an active
+You're receiving this monthly report because you have an active
 CBIR Data Explorer subscription.
 
-Unsubscribe from quarterly reports: ${unsubUrl}
+Unsubscribe from monthly reports: ${unsubUrl}
 Manage email preferences: ${prefsUrl}
 
 California Building Industry Research
@@ -3956,13 +3969,13 @@ Sacramento, CA 95811
 
   const html = `<!DOCTYPE html><html><body style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.6;color:#1F193D;max-width:600px;margin:0 auto;padding:24px">
 <div style="white-space:pre-line">${escapeHtml(introBlock)}</div>
-<p>If you have questions about accessing or receiving the report, reply to this email.</p>
+<p>If you have questions about the data or the report, reply to this email.</p>
 <p style="color:#4B5563">&mdash;<br>California Building Industry Research Data Explorer</p>
 <hr style="border:none;border-top:1px solid #B8C3CE;margin:24px 0">
 <div style="font-size:11px;color:#6B7280;line-height:1.7">
-  <p style="margin:0 0 8px 0">You're receiving this quarterly report because you have an active CBIR Data Explorer subscription.</p>
+  <p style="margin:0 0 8px 0">You're receiving this monthly report because you have an active CBIR Data Explorer subscription.</p>
   <p style="margin:0 0 8px 0">
-    <a href="${unsubUrl}" style="color:#1F193D;text-decoration:underline">Unsubscribe from quarterly reports</a>
+    <a href="${unsubUrl}" style="color:#1F193D;text-decoration:underline">Unsubscribe from monthly reports</a>
     &nbsp;&middot;&nbsp;
     <a href="${prefsUrl}" style="color:#1F193D;text-decoration:underline">Manage email preferences</a>
   </p>
@@ -4047,9 +4060,6 @@ app.post("/api/admin/email/start-monthly-report", verifyAuthAPI, requireAdminAPI
   // it on Jan/Apr/Jul/Oct (months after a quarter ends), but the admin
   // can override either way per send.
   const includeQuarterly = !!(req.body && req.body.includeQuarterly);
-  // Only send to subscribers who haven't yet received this quarter's report.
-  const onlyUnsent = !!(req.body && req.body.onlyUnsent);
-  const quarterKey = getReportQuarter().key;
 
   // Validate inputs.
   if (!chartJobId) return res.status(400).json({ error: "chartJobId is required" });
@@ -4102,7 +4112,6 @@ app.post("/api/admin/email/start-monthly-report", verifyAuthAPI, requireAdminAPI
         if (!u) return false;
         if (!u.emailVerified) return false;
         if (u.emailPreferences && u.emailPreferences.monthlyReport === false) return false;
-        if (onlyUnsent && u.reportsSent && u.reportsSent[quarterKey]) return false;
         return true;
       });
     }
@@ -4128,22 +4137,27 @@ app.post("/api/admin/email/start-monthly-report", verifyAuthAPI, requireAdminAPI
     includeQuarterly,
   };
   emailJobs.set(jobId, job);
-  logEvent(req, "admin.email.start-monthly-report", { jobId, total: recipients.length, testMode, includeQuarterly, onlyUnsent, quarterKey });
+  logEvent(req, "admin.email.start-monthly-report", { jobId, total: recipients.length, testMode, includeQuarterly });
 
   // Run the send in the background. Don't await.
   (async () => {
     for (const recipient of recipients) {
       if (job.state === "cancelled") break;
       try {
-        await sendMonthlyReportEmail(recipient, subject.trim(), intro, attachments);
-        if (!testMode) {
-          // Record the send so "unsent only" can skip this person next time.
-          const us = loadUsers();
-          if (us[recipient]) {
-            us[recipient].reportsSent = us[recipient].reportsSent || {};
-            us[recipient].reportsSent[quarterKey] = new Date().toISOString();
-            saveUsers(us);
+        // Build a personalized copy of each docx for this recipient.
+        const tmpFiles = [];
+        try {
+          const personal = [];
+          for (const a of attachments) {
+            const buf = await personalizeDocx(fs.readFileSync(a.path), recipient);
+            const tmp = path.join(CHART_JOBS_DIR, `${jobId}_${crypto.randomBytes(6).toString("hex")}.docx`);
+            fs.writeFileSync(tmp, buf);
+            tmpFiles.push(tmp);
+            personal.push({ path: tmp, filename: a.filename });
           }
+          await sendMonthlyReportEmail(recipient, subject.trim(), intro, personal);
+        } finally {
+          for (const t of tmpFiles) { try { fs.unlinkSync(t); } catch (e) {} }
         }
         logEvent({user:{email:recipient}}, "email.monthly-report.send", { jobId, includeQuarterly }, { success: true });
       } catch (e) {
@@ -4293,8 +4307,6 @@ app.get("/api/admin/email/preview-recipients", verifyAuthAPI, requireAdminAPI, a
     const users = loadUsers();
     const eligible = [];
     const ineligible = [];
-    const quarter = getReportQuarter();
-    let unsentCount = 0;
     for (const email of subscriberEmails) {
       const u = users[email];
       if (!u) { ineligible.push({ email, reason: "no user record" }); continue; }
@@ -4304,9 +4316,8 @@ app.get("/api/admin/email/preview-recipients", verifyAuthAPI, requireAdminAPI, a
         continue;
       }
       eligible.push(email);
-      if (!(u.reportsSent && u.reportsSent[quarter.key])) unsentCount++;
     }
-    res.json({ eligible, ineligible, eligibleCount: eligible.length, ineligibleCount: ineligible.length, unsentCount, quarterLabel: quarter.label });
+    res.json({ eligible, ineligible, eligibleCount: eligible.length, ineligibleCount: ineligible.length });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
@@ -5159,7 +5170,7 @@ function loginPage(error,success,email){
   else if(error==="already-verified")msg='<div class="msg msg-warn">Your email is already verified. Please log in.</div>';
   else if(error==="email-send-failed")msg='<div class="msg msg-error">We couldn\'t send the verification email. Please try again.</div>';
   else if(error)msg='<div class="msg msg-error">Something went wrong.</div>';
-  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>California Building Industry Research Data Explorer</title><style>${PS} .forgot-link{display:block;text-align:right;font-size:12px;margin-top:-12px;margin-bottom:16px}</style></head><body><div class="auth-wrap"><img class="logo" src="/static/assets/cbir_logo.png" alt="CBIR" /><div class="card"><h1>California Building Industry Research Data Explorer</h1><p class="sub">Log in to access the dashboard</p>${msg}<form method="POST" action="/login"><label>Email</label><input type="email" name="email" placeholder="you@company.com" value="${email}" required autofocus /><label>Password</label><input type="password" name="password" placeholder="Enter password" required /><a href="/forgot-password${email?"?email="+encodeURIComponent(email):""}" class="forgot-link">Forgot password?</a><button class="btn btn-primary">Log In</button></form>${error==="no-subscription"?`<div class="divider"><span>or</span></div><form method="POST" action="/create-checkout"><input type="hidden" name="email" value="${email}"/><button class="btn btn-subscribe">Subscribe</button></form>`:""}<div class="divider"><span>New here?</span></div><a href="/register${email?"?email="+encodeURIComponent(email):""}">Create an account</a><div class="policy-reminder">Create an account to select a plan and unlock full access.</div><div class="footer">Active subscription required</div></div></div></body></html>`;
+  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>California Building Industry Research Data Explorer</title><style>${PS} .forgot-link{display:block;text-align:right;font-size:12px;margin-top:-12px;margin-bottom:16px}</style></head><body><div class="auth-wrap"><img class="logo" src="/static/assets/cbir_logo.png" alt="CBIR" /><div class="card"><h1>California Building Industry Research Data Explorer</h1><p class="sub">Log in to access the dashboard</p>${msg}<form method="POST" action="/login"><label>Email</label><input type="email" name="email" placeholder="you@company.com" value="${email}" required autofocus /><label>Password</label><input type="password" name="password" placeholder="Enter password" required /><a href="/forgot-password${email?"?email="+encodeURIComponent(email):""}" class="forgot-link">Forgot password?</a><button class="btn btn-primary">Log In</button></form>${error==="no-subscription"?`<div class="divider"><span>or</span></div><form method="POST" action="/create-checkout"><input type="hidden" name="email" value="${email}"/><button class="btn btn-subscribe">Subscribe</button></form>`:""}<div class="divider"><span>new here?</span></div><a href="/register${email?"?email="+encodeURIComponent(email):""}">Create an account</a><div class="policy-reminder">Create an account to select a plan and unlock full access.</div><div class="footer">Active subscription required</div></div></div></body></html>`;
 }
 
 function registerPage(error, email){
@@ -5197,14 +5208,14 @@ function registerPage(error, email){
 
   <label class="tos-row"><input type="checkbox" name="accept_tos" required /><span>I have read and agree to the <a href="/tos" target="_blank">Terms of Service</a>.</span></label>
 
-  <div class="policy-reminder">Subscriptions auto-renew. All sales are final. See <a href="/refund-policy" target="_blank">refund policy</a>.</div>
+  <div class="policy-reminder">Subscriptions auto-renew. No refunds. See <a href="/refund-policy" target="_blank">refund policy</a>.</div>
 
   ${TURNSTILE_SITE_KEY?`<div class="cf-turnstile" data-sitekey="${TURNSTILE_SITE_KEY}" style="margin-bottom:16px"></div>`:""}
 
   <button class="btn btn-primary">Create Account</button>
-  <div class="policy-reminder">After creating your account, you'll select a plan to unlock full access. A verification email will be sent to you; if you don't see it in your inbox, check your spam/junk folder.</div>
+  <div class="policy-reminder">After creating your account, you'll select a plan to unlock full access.</div>
 </form>
-<div class="divider"><span>Have an account?</span></div><a href="/login${email?"?email="+encodeURIComponent(email):""}">Log in</a>
+<div class="divider"><span>have an account?</span></div><a href="/login${email?"?email="+encodeURIComponent(email):""}">Log in</a>
 </div>
 </div></body></html>`;
 }
@@ -5301,7 +5312,7 @@ ${msg}
     </div>
   </div>
 
-  <div class="policy-reminder">Subscriptions auto-renew. All sales are final. See <a href="/refund-policy" target="_blank">refund policy</a>.</div>
+  <div class="policy-reminder">Subscriptions auto-renew. No refunds. See <a href="/refund-policy" target="_blank">refund policy</a>.</div>
 
   <button class="btn btn-primary">Continue to Checkout</button>
 </form>
@@ -5361,7 +5372,7 @@ ${msg}
 function verifySentPage(email,resent){
   email=escapeHtml(email||"");
   const resentMsg=resent?'<div class="msg msg-success">Verification email resent.</div>':'';
-  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Check Your Email - California Building Industry Research Data Explorer</title><style>${PS}</style></head><body><div class="auth-wrap"><img class="logo" src="/static/assets/cbir_logo.png" alt="CBIR" /><div class="card"><h1>Check your email</h1><p class="sub">We sent a verification link to<br><strong style="color:var(--text)">${email||"your inbox"}</strong></p>${resentMsg}<p style="font-size:13px;color:var(--text-sec);line-height:1.6;margin-bottom:20px">Click the link in the email to verify your address. After verification, you'll be directed to complete your subscription. The link will expire in 24 hours.</p><p style="font-size:13px;color:var(--text-sec);margin-bottom:20px">Don't see it in your inbox? Check your spam\/junk folder, or:</p><form method="POST" action="/resend-verification"><input type="hidden" name="email" value="${email}"/><button class="btn btn-primary">Resend Verification Email</button></form><div class="divider"><span>or</span></div><a href="/login">Back to log in</a></div></div></body></html>`;
+  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Check Your Email - California Building Industry Research Data Explorer</title><style>${PS}</style></head><body><div class="auth-wrap"><img class="logo" src="/static/assets/cbir_logo.png" alt="CBIR" /><div class="card"><h1>Check your email</h1><p class="sub">We sent a verification link to<br><strong style="color:var(--text)">${email||"your inbox"}</strong></p>${resentMsg}<p style="font-size:13px;color:var(--text-sec);line-height:1.6;margin-bottom:20px">Click the link in the email to verify your address. After verification, you'll be directed to complete your subscription. The link will expire in 24 hours.</p><p style="font-size:13px;color:var(--text-sec);margin-bottom:20px">Didn't receive it? Check your spam folder, or:</p><form method="POST" action="/resend-verification"><input type="hidden" name="email" value="${email}"/><button class="btn btn-primary">Resend Verification Email</button></form><div class="divider"><span>or</span></div><a href="/login">Back to log in</a></div></div></body></html>`;
 }
 
 function verifyExpiredPage(email){
@@ -5652,7 +5663,6 @@ function adminPage(req){
       <button id="email-preview-btn" class="btn btn-primary">Preview Recipients</button>
       <button id="email-test-btn" class="btn btn-primary" disabled>Send Test to Me</button>
       <button id="email-send-btn" class="btn btn-danger" disabled>Send to All Subscribers</button>
-      <button id="email-send-unsent-btn" class="btn btn-danger" disabled>Send to Unsent Only</button>
       <button id="email-cancel-btn" class="btn btn-danger hidden" style="display:none">Cancel</button>
       <div style="flex:1"></div>
       <span id="email-status" style="font-size:13px;color:var(--text-sec)"></span>
@@ -5898,7 +5908,6 @@ function emailSetState(state, msg) {
     $("email-preview-btn").disabled = true;
     $("email-test-btn").disabled = true;
     $("email-send-btn").disabled = true;
-    $("email-send-unsent-btn").disabled = true;
   } else {
     wrap.classList.add("hidden");
     wrap.style.display = "none";
@@ -5909,7 +5918,6 @@ function emailSetState(state, msg) {
     const ready = !!emailLatestChartJobId;
     $("email-test-btn").disabled = !ready;
     $("email-send-btn").disabled = !ready;
-    $("email-send-unsent-btn").disabled = !ready;
   }
 }
 
@@ -5967,7 +5975,7 @@ $("email-preview-btn").onclick = async () => {
     const r = await fetch("/api/admin/email/preview-recipients");
     const data = await r.json();
     if (!r.ok) throw new Error(data.error || r.statusText);
-    let html = "<strong>" + data.eligibleCount + "</strong> eligible recipients"; html += " (" + data.unsentCount + " not yet sent " + escHtml(data.quarterLabel) + ")";
+    let html = "<strong>" + data.eligibleCount + "</strong> eligible recipients";
     if (data.ineligibleCount) {
       html += " (" + data.ineligibleCount + " ineligible: " + data.ineligible.map(i => i.reason).filter((v,i,a)=>a.indexOf(v)===i).join(", ") + ")";
     }
@@ -5982,7 +5990,7 @@ $("email-preview-btn").onclick = async () => {
   }
 };
 
-async function startEmailSend(testMode, onlyUnsent) {
+async function startEmailSend(testMode) {
   if (!emailLatestChartJobId) {
     alert("Generate a chart export first — the latest one is what gets attached.");
     return;
@@ -6001,10 +6009,7 @@ async function startEmailSend(testMode, onlyUnsent) {
     // blocking a legitimate send for.
   }
 
-  const _now = new Date();
-  let _q = Math.floor(_now.getMonth() / 3), _y = _now.getFullYear();
-  if (_q === 0) { _q = 4; _y -= 1; }
-  const subjectDefault = "CBIR Quarterly Report — Q" + _q + " " + _y;
+  const subjectDefault = "CBIR Monthly Report — " + new Date().toLocaleString("en-US", { month: "long", year: "numeric" });
   const subject = prompt("Email subject:", subjectDefault);
   if (!subject) return;
   const introDefault = "";
@@ -6052,7 +6057,7 @@ async function startEmailSend(testMode, onlyUnsent) {
 
   const confirmMsg = testMode
     ? "Send a test email (to you only) with subject:\\n\\n" + subject + "\\n\\n" + attachmentSummary + "\\n\\nProceed?"
-    : "Send the report to " + (onlyUnsent ? "active subscribers who have NOT yet received this quarter's report" : "ALL active subscribers") + " with subject:\\n\\n" + subject + "\\n\\n" + attachmentSummary + "\\n\\nThis cannot be undone. Proceed?";
+    : "Send the monthly report to ALL active subscribers with subject:\\n\\n" + subject + "\\n\\n" + attachmentSummary + "\\n\\nThis cannot be undone. Proceed?";
   if (!confirm(confirmMsg)) return;
   emailSetState("running", testMode ? "Sending test..." : "Starting send...");
   $("email-progress-bar").style.width = "0%";
@@ -6060,7 +6065,7 @@ async function startEmailSend(testMode, onlyUnsent) {
     const r = await fetch("/api/admin/email/start-monthly-report", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ chartJobId: emailLatestChartJobId, subject, intro, testMode, includeQuarterly, onlyUnsent: !!onlyUnsent }),
+      body: JSON.stringify({ chartJobId: emailLatestChartJobId, subject, intro, testMode, includeQuarterly }),
     });
     const data = await r.json();
     if (!r.ok) throw new Error(data.error || r.statusText);
@@ -6073,8 +6078,7 @@ async function startEmailSend(testMode, onlyUnsent) {
 }
 
 $("email-test-btn").onclick = () => startEmailSend(true);
-$("email-send-btn").onclick = () => startEmailSend(false, false);
-$("email-send-unsent-btn").onclick = () => startEmailSend(false, true);
+$("email-send-btn").onclick = () => startEmailSend(false);
 
 $("email-cancel-btn").onclick = async () => {
   if (!emailCurrentJobId) return;

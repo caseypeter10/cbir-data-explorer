@@ -8,7 +8,6 @@
     "dev": "node server.js"
   },
   "dependencies": {
-    "sharp": "^0.33.0",
     "archiver": "^7.0.1",
     "better-sqlite3": "^11.0.0",
     "cookie-parser": "^1.4.6",
@@ -16,6 +15,8 @@
     "express-rate-limit": "^7.1.5",
     "helmet": "^7.1.0",
     "jsonwebtoken": "^9.0.2",
+    "jszip": "^3.10.2",
+    "sharp": "^0.33.0",
     "stripe": "^14.11.0"
   }
 }
