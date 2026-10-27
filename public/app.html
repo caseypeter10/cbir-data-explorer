@@ -167,6 +167,19 @@
     </div>
   </div>
 
+  <div id="cfa-panel" class="panel" style="margin-bottom:16px">
+    <button class="panel-header" id="cfa-toggle"><span>Floor Area Filter <span id="cfa-badge" class="badge badge-accent hidden"></span></span><span id="cfa-arrow">▾</span></button>
+    <div class="panel-body" id="cfa-body">
+      <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;margin-bottom:8px">
+        <div style="flex:1 1 140px"><label class="section-label">Min (sq ft)</label><input type="number" min="0" step="50" inputmode="numeric" class="zip-input" id="cfa-min" placeholder="e.g. 1200" style="width:100%;font-family:inherit"/></div>
+        <div style="flex:1 1 140px"><label class="section-label">Max (sq ft)</label><input type="number" min="0" step="50" inputmode="numeric" class="zip-input" id="cfa-max" placeholder="e.g. 2500" style="width:100%;font-family:inherit"/></div>
+        <button class="link-btn link-accent hidden" id="clear-cfa">Clear</button>
+      </div>
+      <div class="zip-error" id="cfa-error"></div>
+      <p style="font-size:11px;color:var(--text-sec);margin-bottom:6px">Conditioned floor area per home. Homes with no HVAC floor-area record are excluded while this filter is on.</p>
+    </div>
+  </div>
+
   <div style="display:flex;align-items:flex-start;gap:16px;flex-wrap:wrap;margin-bottom:16px">
     <div style="flex:2 1 0;min-width:400px">
       <div class="chart-controls" id="chart-controls" style="align-items:flex-end">
@@ -373,6 +386,7 @@ let currentFile="",fileSheets={},meta=null,chartI=null;
 let appliedYears=[],appliedQuarters=[],appliedMonths=[],appliedClimate=[],appliedYearQuarters=[],appliedZips=[];
 let appliedCounties=[],appliedCities=[];
 let appliedDateFrom="",appliedDateTo="";
+let appliedCfaMin="",appliedCfaMax="";   // conditioned floor area filter (sq ft), strings; "" = unset
 
 // Staged (pending) filter state. The user's clicks update these
 // immediately. The "unsaved" badge shows when stg differs from applied.
@@ -500,6 +514,8 @@ function captureCurrentPreset(){
     appliedMonths:[...appliedMonths],
     appliedDateFrom:appliedDateFrom||"",
     appliedDateTo:appliedDateTo||"",
+    appliedCfaMin:appliedCfaMin||"",
+    appliedCfaMax:appliedCfaMax||"",
     timeMode:timeMode,
     chartType:cs.type,
     timeGroup:cs.time,
@@ -530,6 +546,8 @@ function applyPreset(p){
   appliedMonths=[...(p.appliedMonths||[])];
   appliedDateFrom=p.appliedDateFrom||"";
   appliedDateTo=p.appliedDateTo||"";
+  appliedCfaMin=p.appliedCfaMin||"";
+  appliedCfaMax=p.appliedCfaMax||"";
   timeMode=p.timeMode==="range"?"range":"quarters";
   stgClimate=new Set(appliedClimate);
   stgZips=new Set(appliedZips);
@@ -924,6 +942,8 @@ async function selectFile(tableName){
     appliedCities: [...appliedCities],
     appliedDateFrom,
     appliedDateTo,
+    appliedCfaMin,
+    appliedCfaMax,
     timeMode,
     activeLocationTab,
     // Only carry filters over on file switch (not on first load). hasCurrent
@@ -936,6 +956,7 @@ async function selectFile(tableName){
   appliedYears=[];appliedQuarters=[];appliedMonths=[];appliedClimate=[];appliedYearQuarters=[];appliedZips=[];
   appliedCounties=[];appliedCities=[];
   appliedDateFrom="";appliedDateTo="";
+  appliedCfaMin="";appliedCfaMax="";
   stgYears=new Set;stgQuarters=new Set;stgMonths=new Set;stgClimate=new Set;stgYearQuarters=new Set;stgZips=new Set;
   stgCounties=new Set;stgCities=new Set;
   stgDateFrom="";stgDateTo="";
@@ -1047,6 +1068,8 @@ async function loadMeta(carryOver){
     // Date range and time/location-tab state — straight carryover
     appliedDateFrom=carryOver.appliedDateFrom||"";
     appliedDateTo=carryOver.appliedDateTo||"";
+    appliedCfaMin=carryOver.appliedCfaMin||"";
+    appliedCfaMax=carryOver.appliedCfaMax||"";
     stgDateFrom=appliedDateFrom;
     stgDateTo=appliedDateTo;
     timeMode=carryOver.timeMode||"quarters";
@@ -1781,6 +1804,35 @@ function updateBadges(){
   const lb=$("location-badge");if(lb){locCount?lb.classList.remove("hidden"):lb.classList.add("hidden");lb.textContent=locLabel;}
   const lp=$("location-pending");if(lp)lp.classList.add("hidden");
   const ccl=$("clear-climate");if(ccl)appliedClimate.length>0?ccl.classList.remove("hidden"):ccl.classList.add("hidden");
+  // Floor-area badge, Clear button, and input sync (skip an input the user is typing in)
+  const cfaOn=appliedCfaMin!==""||appliedCfaMax!=="";
+  const cb=$("cfa-badge");if(cb){cfaOn?cb.classList.remove("hidden"):cb.classList.add("hidden");cb.textContent=cfaLabel();}
+  const ccf=$("clear-cfa");if(ccf)cfaOn?ccf.classList.remove("hidden"):ccf.classList.add("hidden");
+  const cmn=$("cfa-min"),cmx=$("cfa-max");
+  if(cmn&&document.activeElement!==cmn)cmn.value=appliedCfaMin;
+  if(cmx&&document.activeElement!==cmx)cmx.value=appliedCfaMax;
+}
+
+// Human-readable floor-area filter label, e.g. "1,200–2,500 sq ft", "≥ 2,000 sq ft", "" when unset.
+function cfaLabel(){
+  const f=v=>Number(v).toLocaleString("en-US");
+  const hasMin=appliedCfaMin!=="",hasMax=appliedCfaMax!=="";
+  if(hasMin&&hasMax)return f(appliedCfaMin)+"–"+f(appliedCfaMax)+" sq ft";
+  if(hasMin)return "≥ "+f(appliedCfaMin)+" sq ft";
+  if(hasMax)return "≤ "+f(appliedCfaMax)+" sq ft";
+  return "";
+}
+
+// Validate and apply the floor-area inputs (same auto-apply + debounce model as the time filter).
+function applyCfa(){
+  const err=$("cfa-error");if(err)err.textContent="";
+  const mn=($("cfa-min").value||"").trim(),mx=($("cfa-max").value||"").trim();
+  const nmn=mn===""?null:Number(mn),nmx=mx===""?null:Number(mx);
+  if((nmn!==null&&(!isFinite(nmn)||nmn<0))||(nmx!==null&&(!isFinite(nmx)||nmx<0))){if(err)err.textContent="Enter a positive number of square feet.";return;}
+  if(nmn!==null&&nmx!==null&&nmn>nmx){if(err)err.textContent="Min must be less than or equal to Max.";return;}
+  appliedCfaMin=mn;appliedCfaMax=mx;
+  updateBadges();
+  scheduleQuery();
 }
 
 // ============================================================================
@@ -1826,7 +1878,7 @@ async function runQuery(){
   // these field names; see server.js for the full schema.
   const body={
     filename:currentFile,
-    filters:{climateZones:appliedClimate,zipCodes:appliedZips,counties:appliedCounties,cities:appliedCities,years:appliedYears,quarters:appliedQuarters,yearQuarters:appliedYearQuarters,months:appliedMonths,dateFrom:appliedDateFrom,dateTo:appliedDateTo},
+    filters:{climateZones:appliedClimate,zipCodes:appliedZips,counties:appliedCounties,cities:appliedCities,years:appliedYears,quarters:appliedQuarters,yearQuarters:appliedYearQuarters,months:appliedMonths,dateFrom:appliedDateFrom,dateTo:appliedDateTo,cfaMin:appliedCfaMin,cfaMax:appliedCfaMax},
     splitBy:cs.split,
     timeGroup:cs.time,
   };
@@ -1944,6 +1996,7 @@ function renderChart(result){
   } else {
     locationPart="All Climate Zones";
   }
+  if(appliedCfaMin!==""||appliedCfaMax!=="")locationPart+=" · "+cfaLabel();
   // Split-by label leads when present (e.g. "Heating Unit Type — All Climate Zones");
   // when there's no split, fall back to just the location summary.
   let chartTitle=splitLabel?(splitLabel.label+" — "+locationPart):locationPart;
@@ -2074,6 +2127,12 @@ $("download-chart").onclick=()=>{
   link.click();
 };
 
+$("cfa-toggle").onclick=()=>{const b=$("cfa-body");b.classList.toggle("hidden");$("cfa-arrow").textContent=b.classList.contains("hidden")?"▸":"▾";};
+$("cfa-min").onchange=applyCfa;
+$("cfa-max").onchange=applyCfa;
+$("cfa-min").onkeydown=e=>{if(e.key==="Enter")applyCfa();};
+$("cfa-max").onkeydown=e=>{if(e.key==="Enter")applyCfa();};
+$("clear-cfa").onclick=()=>{$("cfa-min").value="";$("cfa-max").value="";applyCfa();};
 $("time-toggle").onclick=()=>{const b=$("time-body");b.classList.toggle("hidden");$("time-arrow").textContent=b.classList.contains("hidden")?"▸":"▾";};
 $("location-toggle").onclick=()=>{const b=$("location-body");b.classList.toggle("hidden");$("location-arrow").textContent=b.classList.contains("hidden")?"▸":"▾";if(activeLocationTab==="zip"&&zipMap)setTimeout(()=>zipMap.invalidateSize(),50);};
 // ============================================================================
