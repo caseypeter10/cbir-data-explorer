@@ -1237,11 +1237,21 @@ function updateZipLayerStyle(layer){
 // It downloads the California zip code GeoJSON (~4.4 MB), initializes a
 // Leaflet map, and renders one polygon per zip. Each polygon's style is
 // driven by `availableZipsSet` (zips with data) and `stgZips` (selected).
+let zipHoverLayer=null;   // the one zip polygon currently hovered (at most one tooltip at a time)
+function clearZipHover(){
+  // Safety net: close the hovered zip's tooltip and restore its style. Called when the mouse
+  // leaves the map, on click, and while panning/zooming, since a missed mouseout would
+  // otherwise leave the label stuck on the map.
+  const l=zipHoverLayer;zipHoverLayer=null;
+  if(l){l.closeTooltip();updateZipLayerStyle(l);}
+}
 async function initZipMap(){
   if(zipMap)return;
   zipMap=L.map("zip-map",{center:[37.3,-119.5],zoom:6,zoomControl:true,attributionControl:false});
   L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager_nolabels/{z}/{x}/{y}{r}.png",{maxZoom:14,subdomains:"abcd"}).addTo(zipMap);
   L.control.attribution({prefix:false}).addAttribution("&copy; OpenStreetMap, &copy; CARTO").addTo(zipMap);
+  zipMap.getContainer().addEventListener("mouseleave",clearZipHover);
+  zipMap.on("movestart zoomstart",clearZipHover);
   try{
     const r=await fetch("/static/ca-zips.geojson");
     const gj=await r.json();
@@ -1257,6 +1267,7 @@ async function initZipMap(){
         layer.on({
           click:()=>{
             const z=feature.properties.zip;
+            clearZipHover();   // the layout can shift after a click (chips), so drop the label now
             if(!availableZipsSet.has(z))return; // can't select empty zips
             stgZips.has(z)?stgZips.delete(z):stgZips.add(z);
             updateZipLayerStyle(layer);
@@ -1268,10 +1279,14 @@ async function initZipMap(){
             const l=e.target;
             const z=feature.properties.zip;
             const has=availableZipsSet.has(z);
+            // Only one label at a time: close the previously hovered zip first.
+            if(zipHoverLayer&&zipHoverLayer!==l)clearZipHover();
+            zipHoverLayer=l;
             // Refresh the tooltip so it reflects current availability — meta
             // changes when the user switches data files.
             l.setTooltipContent(has?z:`${z} (no data)`);
-            l.bringToFront();
+            // No bringToFront(): re-inserting the SVG path under the cursor can swallow the
+            // mouseout event, which is what left labels stuck on the map.
             l.setStyle({weight:2.5,color:"#3D4D2E"});
             // Cursor signals that unavailable zips can't be selected
             const el=l.getElement();
@@ -1283,6 +1298,7 @@ async function initZipMap(){
             // this just guarantees no stragglers.
             e.target.closeTooltip();
             updateZipLayerStyle(e.target);
+            if(zipHoverLayer===e.target)zipHoverLayer=null;
           }
         });
       }
@@ -1469,6 +1485,12 @@ async function initGeoMap(kind){
   mapEl.innerHTML = "";
   cfg.map = L.map(cfg.mapEl, { zoomControl: true, attributionControl: false });
   cfg.map.fitBounds(CA_BOUNDS);
+  // Safety net against stuck hover labels: close the hovered polygon's tooltip when the mouse
+  // leaves the map or the map starts moving.
+  cfg.hover = null;
+  cfg.clearHover = () => { const l = cfg.hover; cfg.hover = null; if (l) { l.closeTooltip(); updateGeoLayerStyle(kind, l); } };
+  cfg.map.getContainer().addEventListener("mouseleave", cfg.clearHover);
+  cfg.map.on("movestart zoomstart", cfg.clearHover);
   L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
     maxZoom: 18,
     subdomains: "abcd",
@@ -1487,6 +1509,7 @@ async function initGeoMap(kind){
         // mouse moves rapidly between polygons.
         layer.bindTooltip(name, { direction: "top", offset: [0, -8] });
         layer.on("click", () => {
+          cfg.clearHover();
           const avail = cfg.available();
           if (!avail.has(name)) return; // Don't allow selecting items with no data
           const stg = cfg.staged();
@@ -1501,6 +1524,8 @@ async function initGeoMap(kind){
           // Refresh tooltip + cursor based on current availability
           const avail = cfg.available();
           const has = avail.has(name);
+          if (cfg.hover && cfg.hover !== layer) cfg.clearHover();   // one label at a time
+          cfg.hover = layer;
           layer.setTooltipContent(has ? name : `${name} (no data)`);
           layer.setStyle({ weight: 3 });
           const el = layer.getElement();
@@ -1509,6 +1534,7 @@ async function initGeoMap(kind){
         layer.on("mouseout", () => {
           layer.closeTooltip();
           updateGeoLayerStyle(kind, layer);
+          if (cfg.hover === layer) cfg.hover = null;
         });
       },
     }).addTo(cfg.map);
