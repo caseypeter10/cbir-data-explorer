@@ -2234,6 +2234,8 @@ function makeBinSortExpr(col, bs, bm, lf, uf) {
 //                  months       — array of "YYYY-MM" strings
 //                  dateFrom     — ISO date string (YYYY-MM-DD)
 //                  dateTo       — ISO date string (YYYY-MM-DD)
+//                  cfaMin/cfaMax — conditioned floor area range in sq ft (either/both;
+//                                  matched via the home_cfa lookup table)
 //   splitBy    — column name to break the chart into series (or "__none__")
 //   timeGroup  — how to group rows along the time axis. One of:
 //                  none / full     — no time grouping (single value)
@@ -2276,6 +2278,15 @@ function makeBinSortExpr(col, bs, bm, lf, uf) {
 //   * `tableName` is also concatenated, but it's been validated against
 //     VISIBLE_TABLES before this function is called.
 // ============================================================================
+// True if the home_cfa lookup table exists (cached once found; re-checked while missing).
+let _homeCfaOk = false;
+function hasHomeCfaTable() {
+  if (_homeCfaOk) return true;
+  try { _homeCfaOk = !!db.prepare(`SELECT 1 FROM sqlite_master WHERE type='table' AND name='home_cfa'`).get(); }
+  catch (e) { _homeCfaOk = false; }
+  return _homeCfaOk;
+}
+
 function buildQuery(tableName, filters, splitBy, timeGroup) {
   // Time grouping is one of a fixed set of strings — anything unrecognized
   // falls back to "full" (no grouping) for safety.
@@ -2325,6 +2336,29 @@ function buildQuery(tableName, filters, splitBy, timeGroup) {
       params.push(...zipsForCities);
     } else {
       conditions.push(`1 = 0`);
+    }
+  }
+  // Conditioned floor area (sq ft) filter. Matched through the one-row-per-home
+  // home_cfa table (built from hvac at extraction) using an IN-subquery, so it
+  // never duplicates rows for multi-system homes and needs no column qualification.
+  // Homes with no HVAC floor-area record are excluded whenever this filter is on.
+  {
+    const cfaMin = (filters.cfaMin === "" || filters.cfaMin == null) ? NaN : Number(filters.cfaMin);
+    const cfaMax = (filters.cfaMax === "" || filters.cfaMax == null) ? NaN : Number(filters.cfaMax);
+    if (Number.isFinite(cfaMin) || Number.isFinite(cfaMax)) {
+      const keyExpr = allCols.includes("registration_number") ? `substr("registration_number",1,23)`
+                    : allCols.includes("home_key_23_char") ? `"home_key_23_char"` : null;
+      if (!keyExpr) {
+        conditions.push(`1 = 0`);
+      } else if (!hasHomeCfaTable()) {
+        console.warn("[cfa filter] home_cfa table missing — re-run the extractor to build it.");
+        conditions.push(`1 = 0`);
+      } else {
+        const c = [];
+        if (Number.isFinite(cfaMin)) { c.push(`cfa >= ?`); params.push(cfaMin); }
+        if (Number.isFinite(cfaMax)) { c.push(`cfa <= ?`); params.push(cfaMax); }
+        conditions.push(`${keyExpr} IN (SELECT home_key FROM home_cfa WHERE ${c.join(" AND ")})`);
+      }
     }
   }
   if (allCols.includes(DATE_COL) && filters.years && filters.years.length > 0) {
@@ -3618,6 +3652,7 @@ app.post("/api/query",verifyAuthAPI,apiLimiter,(req,res)=>{
         quarters:filters&&filters.quarters?filters.quarters.length:0,
       },
       hasDateRange:!!(filters&&(filters.dateFrom||filters.dateTo)),
+      hasCfaRange:!!(filters&&(filters.cfaMin||filters.cfaMax)),
       totalRows:totalFiltered,
       groups:data.length,
     },{durationMs,success:true});

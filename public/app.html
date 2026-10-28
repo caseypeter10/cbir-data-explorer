@@ -167,6 +167,19 @@
     </div>
   </div>
 
+  <div id="cfa-panel" class="panel" style="margin-bottom:16px">
+    <button class="panel-header" id="cfa-toggle"><span>Floor Area Filter <span id="cfa-badge" class="badge badge-accent hidden"></span></span><span id="cfa-arrow">▾</span></button>
+    <div class="panel-body" id="cfa-body">
+      <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;margin-bottom:8px">
+        <div style="flex:1 1 140px"><label class="section-label">Min (sq ft)</label><input type="number" min="0" step="50" inputmode="numeric" class="zip-input" id="cfa-min" placeholder="e.g. 1200" style="width:100%;font-family:inherit"/></div>
+        <div style="flex:1 1 140px"><label class="section-label">Max (sq ft)</label><input type="number" min="0" step="50" inputmode="numeric" class="zip-input" id="cfa-max" placeholder="e.g. 2500" style="width:100%;font-family:inherit"/></div>
+        <button class="link-btn link-accent hidden" id="clear-cfa">Clear</button>
+      </div>
+      <div class="zip-error" id="cfa-error"></div>
+      <p style="font-size:11px;color:var(--text-sec);margin-bottom:6px">Conditioned floor area per home. Homes with no HVAC floor-area record are excluded while this filter is on.</p>
+    </div>
+  </div>
+
   <div style="display:flex;align-items:flex-start;gap:16px;flex-wrap:wrap;margin-bottom:16px">
     <div style="flex:2 1 0;min-width:400px">
       <div class="chart-controls" id="chart-controls" style="align-items:flex-end">
@@ -373,6 +386,7 @@ let currentFile="",fileSheets={},meta=null,chartI=null;
 let appliedYears=[],appliedQuarters=[],appliedMonths=[],appliedClimate=[],appliedYearQuarters=[],appliedZips=[];
 let appliedCounties=[],appliedCities=[];
 let appliedDateFrom="",appliedDateTo="";
+let appliedCfaMin="",appliedCfaMax="";   // conditioned floor area filter (sq ft), strings; "" = unset
 
 // Staged (pending) filter state. The user's clicks update these
 // immediately. The "unsaved" badge shows when stg differs from applied.
@@ -500,6 +514,8 @@ function captureCurrentPreset(){
     appliedMonths:[...appliedMonths],
     appliedDateFrom:appliedDateFrom||"",
     appliedDateTo:appliedDateTo||"",
+    appliedCfaMin:appliedCfaMin||"",
+    appliedCfaMax:appliedCfaMax||"",
     timeMode:timeMode,
     chartType:cs.type,
     timeGroup:cs.time,
@@ -530,6 +546,8 @@ function applyPreset(p){
   appliedMonths=[...(p.appliedMonths||[])];
   appliedDateFrom=p.appliedDateFrom||"";
   appliedDateTo=p.appliedDateTo||"";
+  appliedCfaMin=p.appliedCfaMin||"";
+  appliedCfaMax=p.appliedCfaMax||"";
   timeMode=p.timeMode==="range"?"range":"quarters";
   stgClimate=new Set(appliedClimate);
   stgZips=new Set(appliedZips);
@@ -924,6 +942,8 @@ async function selectFile(tableName){
     appliedCities: [...appliedCities],
     appliedDateFrom,
     appliedDateTo,
+    appliedCfaMin,
+    appliedCfaMax,
     timeMode,
     activeLocationTab,
     // Only carry filters over on file switch (not on first load). hasCurrent
@@ -936,6 +956,7 @@ async function selectFile(tableName){
   appliedYears=[];appliedQuarters=[];appliedMonths=[];appliedClimate=[];appliedYearQuarters=[];appliedZips=[];
   appliedCounties=[];appliedCities=[];
   appliedDateFrom="";appliedDateTo="";
+  appliedCfaMin="";appliedCfaMax="";
   stgYears=new Set;stgQuarters=new Set;stgMonths=new Set;stgClimate=new Set;stgYearQuarters=new Set;stgZips=new Set;
   stgCounties=new Set;stgCities=new Set;
   stgDateFrom="";stgDateTo="";
@@ -1047,6 +1068,8 @@ async function loadMeta(carryOver){
     // Date range and time/location-tab state — straight carryover
     appliedDateFrom=carryOver.appliedDateFrom||"";
     appliedDateTo=carryOver.appliedDateTo||"";
+    appliedCfaMin=carryOver.appliedCfaMin||"";
+    appliedCfaMax=carryOver.appliedCfaMax||"";
     stgDateFrom=appliedDateFrom;
     stgDateTo=appliedDateTo;
     timeMode=carryOver.timeMode||"quarters";
@@ -1214,11 +1237,21 @@ function updateZipLayerStyle(layer){
 // It downloads the California zip code GeoJSON (~4.4 MB), initializes a
 // Leaflet map, and renders one polygon per zip. Each polygon's style is
 // driven by `availableZipsSet` (zips with data) and `stgZips` (selected).
+let zipHoverLayer=null;   // the one zip polygon currently hovered (at most one tooltip at a time)
+function clearZipHover(){
+  // Safety net: close the hovered zip's tooltip and restore its style. Called when the mouse
+  // leaves the map, on click, and while panning/zooming, since a missed mouseout would
+  // otherwise leave the label stuck on the map.
+  const l=zipHoverLayer;zipHoverLayer=null;
+  if(l){l.closeTooltip();updateZipLayerStyle(l);}
+}
 async function initZipMap(){
   if(zipMap)return;
   zipMap=L.map("zip-map",{center:[37.3,-119.5],zoom:6,zoomControl:true,attributionControl:false});
   L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager_nolabels/{z}/{x}/{y}{r}.png",{maxZoom:14,subdomains:"abcd"}).addTo(zipMap);
   L.control.attribution({prefix:false}).addAttribution("&copy; OpenStreetMap, &copy; CARTO").addTo(zipMap);
+  zipMap.getContainer().addEventListener("mouseleave",clearZipHover);
+  zipMap.on("movestart zoomstart",clearZipHover);
   try{
     const r=await fetch("/static/ca-zips.geojson");
     const gj=await r.json();
@@ -1234,6 +1267,7 @@ async function initZipMap(){
         layer.on({
           click:()=>{
             const z=feature.properties.zip;
+            clearZipHover();   // the layout can shift after a click (chips), so drop the label now
             if(!availableZipsSet.has(z))return; // can't select empty zips
             stgZips.has(z)?stgZips.delete(z):stgZips.add(z);
             updateZipLayerStyle(layer);
@@ -1245,10 +1279,14 @@ async function initZipMap(){
             const l=e.target;
             const z=feature.properties.zip;
             const has=availableZipsSet.has(z);
+            // Only one label at a time: close the previously hovered zip first.
+            if(zipHoverLayer&&zipHoverLayer!==l)clearZipHover();
+            zipHoverLayer=l;
             // Refresh the tooltip so it reflects current availability — meta
             // changes when the user switches data files.
             l.setTooltipContent(has?z:`${z} (no data)`);
-            l.bringToFront();
+            // No bringToFront(): re-inserting the SVG path under the cursor can swallow the
+            // mouseout event, which is what left labels stuck on the map.
             l.setStyle({weight:2.5,color:"#3D4D2E"});
             // Cursor signals that unavailable zips can't be selected
             const el=l.getElement();
@@ -1260,6 +1298,7 @@ async function initZipMap(){
             // this just guarantees no stragglers.
             e.target.closeTooltip();
             updateZipLayerStyle(e.target);
+            if(zipHoverLayer===e.target)zipHoverLayer=null;
           }
         });
       }
@@ -1446,6 +1485,12 @@ async function initGeoMap(kind){
   mapEl.innerHTML = "";
   cfg.map = L.map(cfg.mapEl, { zoomControl: true, attributionControl: false });
   cfg.map.fitBounds(CA_BOUNDS);
+  // Safety net against stuck hover labels: close the hovered polygon's tooltip when the mouse
+  // leaves the map or the map starts moving.
+  cfg.hover = null;
+  cfg.clearHover = () => { const l = cfg.hover; cfg.hover = null; if (l) { l.closeTooltip(); updateGeoLayerStyle(kind, l); } };
+  cfg.map.getContainer().addEventListener("mouseleave", cfg.clearHover);
+  cfg.map.on("movestart zoomstart", cfg.clearHover);
   L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
     maxZoom: 18,
     subdomains: "abcd",
@@ -1464,6 +1509,7 @@ async function initGeoMap(kind){
         // mouse moves rapidly between polygons.
         layer.bindTooltip(name, { direction: "top", offset: [0, -8] });
         layer.on("click", () => {
+          cfg.clearHover();
           const avail = cfg.available();
           if (!avail.has(name)) return; // Don't allow selecting items with no data
           const stg = cfg.staged();
@@ -1478,6 +1524,8 @@ async function initGeoMap(kind){
           // Refresh tooltip + cursor based on current availability
           const avail = cfg.available();
           const has = avail.has(name);
+          if (cfg.hover && cfg.hover !== layer) cfg.clearHover();   // one label at a time
+          cfg.hover = layer;
           layer.setTooltipContent(has ? name : `${name} (no data)`);
           layer.setStyle({ weight: 3 });
           const el = layer.getElement();
@@ -1486,6 +1534,7 @@ async function initGeoMap(kind){
         layer.on("mouseout", () => {
           layer.closeTooltip();
           updateGeoLayerStyle(kind, layer);
+          if (cfg.hover === layer) cfg.hover = null;
         });
       },
     }).addTo(cfg.map);
@@ -1781,6 +1830,35 @@ function updateBadges(){
   const lb=$("location-badge");if(lb){locCount?lb.classList.remove("hidden"):lb.classList.add("hidden");lb.textContent=locLabel;}
   const lp=$("location-pending");if(lp)lp.classList.add("hidden");
   const ccl=$("clear-climate");if(ccl)appliedClimate.length>0?ccl.classList.remove("hidden"):ccl.classList.add("hidden");
+  // Floor-area badge, Clear button, and input sync (skip an input the user is typing in)
+  const cfaOn=appliedCfaMin!==""||appliedCfaMax!=="";
+  const cb=$("cfa-badge");if(cb){cfaOn?cb.classList.remove("hidden"):cb.classList.add("hidden");cb.textContent=cfaLabel();}
+  const ccf=$("clear-cfa");if(ccf)cfaOn?ccf.classList.remove("hidden"):ccf.classList.add("hidden");
+  const cmn=$("cfa-min"),cmx=$("cfa-max");
+  if(cmn&&document.activeElement!==cmn)cmn.value=appliedCfaMin;
+  if(cmx&&document.activeElement!==cmx)cmx.value=appliedCfaMax;
+}
+
+// Human-readable floor-area filter label, e.g. "1,200–2,500 sq ft", "≥ 2,000 sq ft", "" when unset.
+function cfaLabel(){
+  const f=v=>Number(v).toLocaleString("en-US");
+  const hasMin=appliedCfaMin!=="",hasMax=appliedCfaMax!=="";
+  if(hasMin&&hasMax)return f(appliedCfaMin)+"–"+f(appliedCfaMax)+" sq ft";
+  if(hasMin)return "≥ "+f(appliedCfaMin)+" sq ft";
+  if(hasMax)return "≤ "+f(appliedCfaMax)+" sq ft";
+  return "";
+}
+
+// Validate and apply the floor-area inputs (same auto-apply + debounce model as the time filter).
+function applyCfa(){
+  const err=$("cfa-error");if(err)err.textContent="";
+  const mn=($("cfa-min").value||"").trim(),mx=($("cfa-max").value||"").trim();
+  const nmn=mn===""?null:Number(mn),nmx=mx===""?null:Number(mx);
+  if((nmn!==null&&(!isFinite(nmn)||nmn<0))||(nmx!==null&&(!isFinite(nmx)||nmx<0))){if(err)err.textContent="Enter a positive number of square feet.";return;}
+  if(nmn!==null&&nmx!==null&&nmn>nmx){if(err)err.textContent="Min must be less than or equal to Max.";return;}
+  appliedCfaMin=mn;appliedCfaMax=mx;
+  updateBadges();
+  scheduleQuery();
 }
 
 // ============================================================================
@@ -1826,7 +1904,7 @@ async function runQuery(){
   // these field names; see server.js for the full schema.
   const body={
     filename:currentFile,
-    filters:{climateZones:appliedClimate,zipCodes:appliedZips,counties:appliedCounties,cities:appliedCities,years:appliedYears,quarters:appliedQuarters,yearQuarters:appliedYearQuarters,months:appliedMonths,dateFrom:appliedDateFrom,dateTo:appliedDateTo},
+    filters:{climateZones:appliedClimate,zipCodes:appliedZips,counties:appliedCounties,cities:appliedCities,years:appliedYears,quarters:appliedQuarters,yearQuarters:appliedYearQuarters,months:appliedMonths,dateFrom:appliedDateFrom,dateTo:appliedDateTo,cfaMin:appliedCfaMin,cfaMax:appliedCfaMax},
     splitBy:cs.split,
     timeGroup:cs.time,
   };
@@ -1944,6 +2022,7 @@ function renderChart(result){
   } else {
     locationPart="All Climate Zones";
   }
+  if(appliedCfaMin!==""||appliedCfaMax!=="")locationPart+=" · "+cfaLabel();
   // Split-by label leads when present (e.g. "Heating Unit Type — All Climate Zones");
   // when there's no split, fall back to just the location summary.
   let chartTitle=splitLabel?(splitLabel.label+" — "+locationPart):locationPart;
@@ -2074,6 +2153,12 @@ $("download-chart").onclick=()=>{
   link.click();
 };
 
+$("cfa-toggle").onclick=()=>{const b=$("cfa-body");b.classList.toggle("hidden");$("cfa-arrow").textContent=b.classList.contains("hidden")?"▸":"▾";};
+$("cfa-min").onchange=applyCfa;
+$("cfa-max").onchange=applyCfa;
+$("cfa-min").onkeydown=e=>{if(e.key==="Enter")applyCfa();};
+$("cfa-max").onkeydown=e=>{if(e.key==="Enter")applyCfa();};
+$("clear-cfa").onclick=()=>{$("cfa-min").value="";$("cfa-max").value="";applyCfa();};
 $("time-toggle").onclick=()=>{const b=$("time-body");b.classList.toggle("hidden");$("time-arrow").textContent=b.classList.contains("hidden")?"▸":"▾";};
 $("location-toggle").onclick=()=>{const b=$("location-body");b.classList.toggle("hidden");$("location-arrow").textContent=b.classList.contains("hidden")?"▸":"▾";if(activeLocationTab==="zip"&&zipMap)setTimeout(()=>zipMap.invalidateSize(),50);};
 // ============================================================================
